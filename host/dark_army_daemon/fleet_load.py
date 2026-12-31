@@ -38,6 +38,8 @@ from .process_memory import fair_memory
 
 try:  # psutil is in requirements.txt; a missing wheel only disables the gate.
     import psutil
+
+    from . import process_table
 except Exception:  # pragma: no cover - the bundle always freezes it
     psutil = None
 
@@ -141,8 +143,8 @@ class FleetLoad:
         if psutil is None:
             return self.reading
         try:
-            parent_of = {p.info["pid"]: p.info["ppid"] or 0
-                         for p in psutil.process_iter(["pid", "ppid"])}
+            parent_of = {pid: row.ppid
+                         for pid, row in process_table.rows().items()}
         except Exception:
             return self.reading
         named = dict(roots) if isinstance(roots, Mapping) else {}

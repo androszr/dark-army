@@ -838,3 +838,23 @@ def test_the_cap_on_account_files_a_pass_is_carried_on(
     assert scan(store, projects, extra_dirs=[root])["extra_pending"] == 1
     assert scan(store, projects, extra_dirs=[root])["extra_pending"] == 0
     assert store.scan_mark("mark:extra-caught-up")
+
+
+def test_old_estimates_are_priced_once_more(store, projects):
+    now = time.time()
+    for sid in ("old", "real"):
+        store.add_turn(sid, now, message_id=sid, model="claude-opus-4-8",
+                       cache_creation=1_000_000, cache_write_5m=0,
+                       cache_write_1h=1_000_000, provider="claude")
+    store.upsert_session("old", cost_usd=6.25, cost_source=COST_ESTIMATED,
+                         provider="claude")
+    store.upsert_session("real", cost_usd=6.25, cost_source=COST_MEASURED,
+                         provider="claude")
+    scan(store, projects)
+    assert store.session_cost("old")["cost_usd"] == pytest.approx(10.0)
+    assert store.session_cost("real")["cost_usd"] == 6.25
+    store.upsert_session("old", cost_usd=1.0, cost_source=COST_ESTIMATED)
+    scan(store, projects)
+    store.prune(90)
+    scan(store, projects)
+    assert store.session_cost("old")["cost_usd"] == 1.0

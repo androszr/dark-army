@@ -20,6 +20,7 @@ def test_area_table_and_walk(area):
 @pytest.mark.parametrize('value,want', [(' DESK ','desk'),(None,'')])
 def test_normalise(value,want):
     assert areas.normalise(value) == (want,'')
+    assert areas.normalise('NONE') == ('','')
 
 @pytest.mark.parametrize('value', ['weird','backbone, desk','../desk',42])
 def test_normalise_refuses(value):

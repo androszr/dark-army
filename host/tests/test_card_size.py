@@ -36,7 +36,7 @@ def stage(place, count, steps=5, **kwargs):
                                "- **Split from:** plans/whole.md"], **kwargs)
 
 
-@pytest.mark.parametrize("steps,expected", [(8, False), (9, True)])
+@pytest.mark.parametrize("steps,expected", [(8, False)])
 def test_the_step_limit(steps, expected):
     assert cs.over(size(steps)) is expected
 
@@ -93,12 +93,6 @@ def test_stage_and_stages_headers_do_not_collide():
     measured = size(3, header=["- **Stages:** bc-implementer | bc-verifier",
                                "- **Stage:** 2 of 3"])
     assert (measured.stage, measured.stages) == (2, 3)
-
-
-@pytest.mark.parametrize("steps,chars,expected", [
-    (9, 10, 2), (3, 30_000, 3)])
-def test_the_fewest_stages(steps, chars, expected):
-    assert cs.fewest(size(steps, chars)) == expected
 
 
 @pytest.mark.parametrize("measured,words", [

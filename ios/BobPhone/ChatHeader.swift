@@ -190,7 +190,7 @@ struct FocusStrip: View {
         .padding(.vertical, LookTopBar.verticalPadding)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
-        .accessibilityAction(named: "Open questions") { openCount() }
+        .accessibilityAction(named: "Open the queue") { openCount() }
         .accessibilityAction(named: "Newest") { chrome.jumpSignal += 1 }
         .accessibilityAction(named: "Close keyboard") { chrome.closeSignal += 1 }
     }

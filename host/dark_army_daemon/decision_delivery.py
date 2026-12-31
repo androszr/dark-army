@@ -15,11 +15,18 @@ SENDING = "sending"
 NOT_SENT = "not_sent"
 UNCONFIRMED = "unconfirmed"
 FAILED = (NOT_SENT, UNCONFIRMED)
-#: Kept on the card while every run place of the project is taken; sent when
-#: one is free. Not a failure.
+#: Dark Army cannot see the agent just now: kept on the card and sent when
+#: it is seen. Not a failure.
 HELD = "held"
-#: The states both screens draw a sentence for.
-DRAWN = FAILED + (HELD,)
+#: The person wrote to the agent themselves while the answer was kept, so it
+#: was not sent after their words. Not a failure; Send now sends it.
+OWN = "own_words"
+#: The states both screens draw a sentence for (a late `SENDING` besides).
+DRAWN = FAILED + (HELD, OWN)
+
+#: How long an answer may stay unsent before it is under Needs you. A pass
+#: runs every 10 s, so it is said inside two minutes.
+LATE_SECONDS = 100
 
 #: The longest typed line, unless the answer alone is longer: under the
 #: length Claude Code wraps as pasted material.
@@ -30,32 +37,36 @@ LINE_CHARS = 780
 TURN_SECONDS = 30.0
 TURN_POLL_SECONDS = 1.0
 
-NOT_SENT_LINE = "This answer did not reach the agent."
-UNCONFIRMED_LINE = ("This answer was sent, but the agent has not reacted. "
-                    "It may not have arrived.")
-#: Why a `not_sent` answer was not typed, where Dark Army knows: a window of
-#: Claude Code's covered the agent's input box.
+#: Why an answer has not arrived, in one place for every sentence.
 WINDOW = "window"
-WINDOW_LINE = ("This answer was not sent: a window is open in the agent's "
-               "terminal. Close it there, then press Send again.")
-HELD_LINE = ("Your answer is kept. The agent gets it as soon as a run place "
-             "is free.")
+WHY_WORDS = {
+    WINDOW: "a window is open in its terminal",
+    "unseen": "Dark Army cannot see the agent just now",
+    "lane": "other messages go first",
+    "failed": "it could not be sent",
+}
+STUCK_LINE = "Your answer has not reached it yet: {}."
+NOT_SENT_LINE = STUCK_LINE.format(WHY_WORDS["failed"])
+WINDOW_LINE = STUCK_LINE.format(WHY_WORDS[WINDOW])
+UNCONFIRMED_LINE = "Your answer was sent, but the agent has not reacted."
+#: `why` for an `unconfirmed` mark this process did not see made (a restart cut
+#: the send off): it may never have left.
+UNOBSERVED = "unobserved"
+UNOBSERVED_LINE = ("Your answer may not have arrived, and the agent has not "
+                   "reacted.")
+OWN_LINE = ("You wrote to the agent yourself, so this answer was not sent.")
 
-#: What Send again is told while the answer waits for a place.
-STILL_WAITING = ("Every run place in this project is taken. The answer goes to "
-                 "the agent as soon as one is free.")
-
-#: What Send again is told where a place is not the reason.
-STARTING_WAITING = ("A start is under way. The answer goes after it, once a "
-                    "run place is free.")
+#: What a press is told while the answer is kept or in line.
 UNSEEN_WAITING = ("Dark Army cannot see that agent just now. The answer stays "
                   "on the card and goes when the agent is seen again.")
+LANE_WAITING = ("Other messages go first. Your answer is in line and goes by "
+                "itself.")
 SEND_FAILED_WAITING = ("The answer could not be sent just now. It is still "
                        "kept on the card.")
 
-#: A Lead's own tool reply when its answer waits for a place.
-LEAD_HELD_NOTE = ("Answered on the card. The agent gets it as soon as a run "
-                  "place is free.")
+#: A Lead's own tool reply when its answer is kept.
+LEAD_HELD_NOTE = ("Answered on the card. Dark Army cannot see the agent just "
+                  "now, so the answer goes when it is seen again.")
 
 #: What a resend of an answer to an ended agent is told.
 ENDED_REFUSAL = ("That agent has ended. The answer waits on the card for the "
@@ -90,23 +101,59 @@ def undelivered(card: dict) -> bool:
 
 
 def waiting(card: dict) -> bool:
-    """An answer that waits for a free run place. A card in Done runs no
-    more: its answer stays on the card and is not sent."""
+    """A kept answer. A card in Done runs no more: its answer stays on the
+    card and is not sent."""
     return (_owed(card, (HELD,))
             and str(card.get("column_name") or "") != "done")
 
 
+def on_its_way(card: dict) -> bool:
+    """An answer Dark Army still has to type: kept, or in line."""
+    return (_owed(card, (HELD, SENDING))
+            and str(card.get("column_name") or "") != "done")
+
+
+def own_words(card: dict) -> bool:
+    """An answer left unsent because the person wrote to the agent."""
+    return _owed(card, (OWN,))
+
+
+def not_arrived(card: dict) -> bool:
+    """Any answer of a live card's session that the agent has not had."""
+    return _owed(card, (HELD, SENDING, OWN) + FAILED)
+
+
+def why_kind(card: dict, why: str = "") -> str:
+    """The closed word for why an answer is stuck, by its state."""
+    state = str(card.get("decision_delivery") or "")
+    if state == HELD:
+        return "unseen"
+    if state == SENDING:
+        return "lane"
+    if state == UNCONFIRMED:
+        return "no_reaction"
+    return WINDOW if why == WINDOW else "failed"
+
+
 def line(card: dict, why: str = "") -> str:
     """The sentence for the card's mark, `""` where there is none. `why` is
-    read for `not_sent` alone."""
+    read for `not_sent` and `unconfirmed`. The caller says when a `sending`
+    one is late."""
     state = str(card.get("decision_delivery") or "")
-    if state == NOT_SENT:
-        return WINDOW_LINE if why == WINDOW else NOT_SENT_LINE
     if state == UNCONFIRMED:
-        return UNCONFIRMED_LINE
-    if state == HELD:
-        return HELD_LINE
+        return UNOBSERVED_LINE if why == UNOBSERVED else UNCONFIRMED_LINE
+    if state == OWN:
+        return OWN_LINE
+    if state in (NOT_SENT, HELD, SENDING):
+        return STUCK_LINE.format(WHY_WORDS[why_kind(card, why)])
     return ""
+
+
+def send_word(card: dict) -> str:
+    """The card's button: the answer never left, or left and got no answer."""
+    return ("Send again"
+            if str(card.get("decision_delivery") or "") == UNCONFIRMED
+            else "Send now")
 
 
 def _one_line(text) -> str:

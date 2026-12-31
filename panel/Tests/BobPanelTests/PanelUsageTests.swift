@@ -51,6 +51,12 @@ final class PanelUsageTests: XCTestCase {
         XCTAssertEqual(PanelUsageRules.rail(tab: "Map", hidden: false), .map)
         XCTAssertEqual(PanelUsageRules.rail(tab: "Agents", hidden: false), .agents)
         XCTAssertEqual(PanelUsageRules.rail(tab: "Inbox", hidden: true), .hidden)
+        XCTAssertEqual(PanelUsageRules.rail(tab: "Agents", hidden: false, chiefQueue: true),
+                       .chiefQueue)
+        XCTAssertEqual(PanelUsageRules.rail(tab: "Agents", hidden: true, chiefQueue: true), .hidden)
+        XCTAssertEqual(PanelUsageRules.screen(
+            dashboardOpen: false, pane: .terminals, detailTab: .summary, terminalsMission: true,
+            terminalsGit: false, chiefQueue: true), .chiefQueue)
     }
 
     func testBoardToTerminalAndBackEmitsTwoDwells() {
@@ -269,6 +275,12 @@ final class PanelUsageTests: XCTestCase {
         XCTAssertEqual(sent[2].1["on"] as? Bool, false)
         XCTAssertNil(sent[3].1["on"])
         XCTAssertEqual(string(4, "setting"), "other")
+        XCTAssertEqual(string(2, "where"), "settings")
+        u.settingChanged("set_board_show_epics", control: .toggle, on: false,
+                         from: .viewMenu)
+        XCTAssertEqual(string(5, "where"), "view_menu")
+        u.settingChanged("set_board_compact", control: .toggle, on: true, from: .needsYou)
+        XCTAssertEqual(string(6, "where"), "needs_you")
     }
 
     func testIdentifierMatchesThePythonPattern() {

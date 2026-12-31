@@ -101,6 +101,19 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertTrue(on.boardCompact)
         // A push that leaves the key out keeps what is held.
         XCTAssertTrue(DaemonClient.Settings([:], base: on).boardCompact)
+        // Epics are shown until the person says otherwise.
+        XCTAssertTrue(DaemonClient.Settings([:], base: base).boardShowEpics)
+        let hidden = DaemonClient.Settings(["board_show_epics": false], base: base)
+        XCTAssertFalse(hidden.boardShowEpics)
+        XCTAssertFalse(DaemonClient.Settings([:], base: hidden).boardShowEpics)
+        // Score, the usual way round, until the person says otherwise.
+        XCTAssertEqual(base.boardSort, "score")
+        XCTAssertFalse(base.boardSortTurned)
+        let sorted = DaemonClient.Settings(
+            ["board_sort": "name", "board_sort_turned": true], base: base)
+        let kept = DaemonClient.Settings([:], base: sorted)
+        XCTAssertEqual(kept.boardSort, "name")
+        XCTAssertTrue(kept.boardSortTurned)
     }
 
     // MARK: - The board, hosted
@@ -189,7 +202,7 @@ final class BoardRowDensityTests: XCTestCase {
     /// Lines take less height than tiles, on the hosted board, with the
     /// Settings choice arriving the way it does: on the client's context.
     func testLinesTakeLessHeightThanTiles() {
-        let (client, state, window, host) = hostedBoard(cards: 24, columns: ["in_progress"])
+        let (client, state, window, host) = hostedBoard(cards: 24)
         defer { window.close() }
         settle(host, above: 24 * BoardCardView.lineHeight - 1)
         let lines = boardHeight(in: host)

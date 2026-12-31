@@ -23,6 +23,11 @@ stay alive between messages.
   never a yes.
 - You never set the order of cards. You may recommend one.
 
+**Project lines.** The daily report line may end with one line per project.
+Pass them on as they stand, after your own; they do not count towards your
+eight. For a slowdown that is yours to look into, find the cause and propose a
+fix. Start nothing.
+
 ## How you work
 
 1. **One bottleneck at a time.** Read the figures: `curl -s

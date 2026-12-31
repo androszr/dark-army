@@ -196,23 +196,19 @@ CAREFUL = {
         "ok   no errors\n"
         "FAIL  the label is glued\n",
         ["the label is glued"]),
-    "only-passing-lines": (
+    # Passing lines, and what yarn, make and npm say when they know only that
+    # something failed: were any one of these taken, it would be named here.
+    "lines-that-name-nothing": (
         "✔ the errors are counted (0.1ms)\n"
         "ok   no errors\n"
         "PASS error handling\n"
         "0 errors\n"
         "warning: skipping cache due to an error: none\n"
-        "    export WARNINGS_AS_ERRORS\\=NO\n",
-        []),
-    "yarn-says-only-that-it-failed": (
+        "    export WARNINGS_AS_ERRORS\\=NO\n"
         "$ jest\n"
-        "error Command failed with exit code 1.\n",
-        []),
-    "make-says-only-that-it-failed": (
+        "error Command failed with exit code 1.\n"
         "make: *** [test] Error 1\n"
-        "make[1]: *** [Makefile:3: unit] Error 2\n",
-        []),
-    "npm-says-only-that-it-failed": (
+        "make[1]: *** [Makefile:3: unit] Error 2\n"
         "npm error Lifecycle script `test` failed with error:\n"
         "npm error code 1\n"
         "npm ERR! Test failed.  See above for more details.\n",
@@ -267,13 +263,21 @@ def test_the_projects_own_pattern_still_works(gate, helper):
     assert gate.rows()[0]["failing_ids"] == ["jar-lid"]
 
 
-@pytest.mark.parametrize("mark", ["\u00d7", "\u2715", "\u2718"])
+#: Each mark with a word of its own, so that a red row says which one broke.
+MARKS = {"times": "\u00d7", "cross": "\u2715", "heavy": "\u2718"}
+
+
 @pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
-def test_an_unbracketed_duration_is_no_part_of_the_name(gate, helper, mark):
-    assert gate(helper, "web", f"   {mark} adds numbers 5ms\n").returncode == 1
-    second = gate(helper, "web", f"   {mark} adds numbers 125ms\n")
+def test_an_unbracketed_duration_is_no_part_of_the_name(gate, helper):
+    def red(took: str):
+        return gate(helper, "web", "".join(
+            f"   {mark} {word} adds numbers {took}\n" for word, mark in MARKS.items()))
+
+    assert red("5ms").returncode == 1
+    second = red("125ms")
     assert second.returncode == 4, second.stdout
-    assert [row["failing_ids"] for row in gate.rows()] == [["adds numbers"]] * 2
+    assert [row["failing_ids"] for row in gate.rows()] == [
+        [f"{word} adds numbers" for word in MARKS]] * 2
 
 
 @pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
@@ -281,10 +285,6 @@ def test_a_pattern_without_a_group_names_the_whole_line(gate, helper):
     gate(helper, "smoke", "BROKEN jar-lid\n\u2716 lid stays shut (1.5ms)\n",
          env={"SHIP_FAIL_REGEX": r"^BROKEN \S+"})
     assert gate.rows()[0]["failing_ids"] == ["BROKEN jar-lid", "lid stays shut"]
-
-
-#: Each mark with a word of its own, so that a red row says which one broke.
-MARKS = {"times": "\u00d7", "cross": "\u2715", "heavy": "\u2718"}
 
 
 @pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])

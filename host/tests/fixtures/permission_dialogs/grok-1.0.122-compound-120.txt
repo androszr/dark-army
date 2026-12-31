@@ -1,0 +1,51 @@
+{"cols": 120, "command": "rm no-such-file-1 && rm no-such-file-2 | cat", "on_disk": true, "read": "rm no-such-file-1 && rm no-such-file-2 | cat", "why": ""}
+
+  ~                                                                                           19k / 256k │ [Dashboard]
+
+
+
+
+
+
+
+
+     ❯ Call your run_terminal_command tool once with exactly the command between the markers, changing no    6:40 AM
+       character, adding no flag, no quoting and no second command. Give the call a short description.
+       Then stop. …
+
+
+     ◆ Thought for 0.2s
+
+     I'll run that command exactly as written, then stop.                                                    6:40 AM
+
+     ◆ Running the given rm pipeline
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+   ◆ Run the given rm pipeline… 2.8s                                                             5.6s ⇣20.0k [↓][stop]
+
+  ┃
+  ┃  ›  Run the given rm pipeline
+  ┃  │ rm no-such-file-1 && rm no-such-file-2 | cat
+  ┃  ← widen scope
+  ┃
+  ┃  2 (●) Yes, proceed
+  ┃  3 (○) No, reject (type to add feedback)
+  ┃  4 (○) Never allow: rm no-such-file-1
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+
+  2/4:select  │  Tab:next option  │  ←:scope  │  Ctrl+c:cancel  │  Esc:scrollback
+

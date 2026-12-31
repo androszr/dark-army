@@ -379,6 +379,15 @@ async def test_a_lead_answers_a_routine_parked_question(words):
     # No channel: typed into the agent's terminal.
     assert words.typed and words.card() is None
     assert "Answer from Bravo, not from the person: red" in words.typed[-1]
+    # Answered but not arrived: a note is told that, never that the person
+    # has not answered.
+    card.update(decision_delivery="held", link_state="live",
+                decision_session_id="s-card")
+    words.stopped("Which colour? Say one.")
+    ok, detail = await words.send()
+    assert not ok
+    assert detail.startswith(lr.refusal_words("answer_unsent"))
+    assert "has not reached that agent yet" in detail
 
 
 @pytest.mark.asyncio

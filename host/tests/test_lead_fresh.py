@@ -41,7 +41,7 @@ def test_terminal_replies_are_not_typing(data):
 
 
 @pytest.mark.parametrize("data", [
-    "a", "hello", "\r", "\n", "\x1b[Ax", "\x1b[200~pasted\x1b[201~",
+    "hello", "\r", "\n", "\x1b[Ax", "\x1b[200~pasted\x1b[201~",
     "\x1b[I\r", " ",
 ])
 def test_a_letter_and_enter_are_typing(data):

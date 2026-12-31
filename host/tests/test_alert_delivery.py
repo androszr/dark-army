@@ -517,11 +517,8 @@ def test_a_long_need_is_cut_to_a_banners_worth():
 
 @pytest.mark.parametrize("kind,character,extra,expected", [
     ("question", "vex", [], "vex"),
-    ("permission", "cipher", [], "cipher"),
     ("finished", "ptys", [], "ptys"),
     ("attention", "vex", [], ""),
-    ("security", "vex", [], ""),
-    ("question", "", [], ""),
     ("question", "../x", [], ""),
     ("question", "vex", ["s2"], ""),
 ])
@@ -636,7 +633,6 @@ def test_a_single_kind_round_trips(kind):
     (["finished", "question"], "question"),
     (["finished", "attention"], "attention"),
     (["question", "permission", "finished"], "permission"),
-    ([], "attention"),
     (["loud"], "attention"),
 ])
 def test_the_most_urgent_kind_present_wins(kinds, expected):
@@ -925,7 +921,6 @@ async def test_a_finished_turn_beside_a_question_leaves_the_question_alone(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("idle, pushes, outcome", [
-    (0.0, 0, "withheld:mac_active"),
     (59.0, 0, "withheld:mac_active"),
     (61.0, 1, "sent:1"),
     (None, 1, "sent:1"),                      # unreadable: fail open

@@ -55,6 +55,7 @@ from . import offsite
 from . import agent_models
 from . import analytics as analytics_mod
 from . import cpu_watch
+from . import stall_watch
 from . import account_handoff
 from . import limit_resume
 from . import quiet_launch
@@ -72,6 +73,7 @@ from . import codex_input
 from . import channel_server
 from . import conversation
 from . import devices
+from . import dictation
 from . import dispatch
 from . import enrollment
 from . import event_log
@@ -160,6 +162,7 @@ from .daemon_steering import SteeringMixin
 from .daemon_maintenance import MaintenanceVerbsMixin
 from .daemon_magpie import MagpieMixin
 from .daemon_insights import InsightsMixin
+from .daemon_costs import CostsMixin
 from .daemon_chief import ChiefMixin
 from .daemon_lead_permission import LeadPermissionMixin
 from .daemon_lead_fresh import TIMER_TOOLS, LeadFreshMixin
@@ -880,6 +883,29 @@ HOOK_PROMPT_SIBLING_GRACE_SECONDS = 5.0
 # and may be older than this daemon, so the bounds it applied are not the
 # bounds this process is willing to publish.
 MAX_PROMPT_DESCRIPTION_CHARS = 300
+
+#: The one Grok tool whose dialog Dark Army can check against what it shows.
+GROK_SHELL_TOOL = "run_terminal_command"
+GROK_UNKNOWN_COMMAND_REFUSAL = (
+    "Dark Army cannot tell which command Grok is asking about — answer it in "
+    "the terminal.")
+GROK_NOT_A_COMMAND_REFUSAL = (
+    "Dark Army can check only commands in a Grok terminal — answer this one "
+    "there.")
+GROK_CLIPPED_REFUSAL = (
+    "Dark Army shows only part of this command — answer it in the terminal.")
+#: By what `prompt_dialogs.grok_command` found, or `different`.
+GROK_SCREEN_REFUSALS = {
+    "cut": "The terminal shows only part of this command — answer it there.",
+    "several": ("The terminal spreads this command over several lines, so "
+                "Dark Army cannot check it — answer it there."),
+    "unclear": ("Dark Army cannot read this command for certain — answer it "
+                "in the terminal."),
+    "different": ("The terminal shows a different command from the one in "
+                  "Dark Army — answer it there."),
+    "no_dialog": ("The terminal is not showing the dialog Dark Army expected "
+                  "— answer it there."),
+}
 MAX_PROMPT_INPUT_CHARS = 400
 # How many Grok requests keep the words they were first shown with, past
 # the ones still open, which are all kept.
@@ -1129,7 +1155,7 @@ START_PROJECT_MAX_LINES = board.MAX_QUEUED_PER_PROJECT
 def _start_project_report(started: int, queued: int, already: int,
                           skips: list, remaining: int = 0,
                           remaining_reason: str = "",
-                          max_cards: int = 0) -> str:
+                          max_cards: int = 0, left_full: int = 0) -> str:
     """What one press of START PROJECT answers, in words. Pure.
 
     `_queue_reason`'s rule one gesture up: the sentences a person reads about
@@ -1151,13 +1177,16 @@ def _start_project_report(started: int, queued: int, already: int,
     is composed here. `remaining_reason` is a token rather than prose for the
     same one-place reason — `"cap"` for the batch's own bound, `"queue_full"`
     for the store's ceiling — so an unwalked tail is explained in one voice.
+    `left_full` counts walked cards left for a full queue when `remaining` is
+    the batch's own bound: two reasons, two lines.
     """
     moving = max(0, int(started or 0)) + max(0, int(queued or 0))
     waiting = max(0, int(already or 0))
     skips = list(skips or [])
     left = len(skips)
     remaining = max(0, int(remaining or 0))
-    if not moving and not waiting and not left and not remaining:
+    left_full = max(0, int(left_full or 0))
+    if not moving and not waiting and not left and not remaining + left_full:
         return "nothing here to start"
     terms = []
     if moving:
@@ -1172,15 +1201,15 @@ def _start_project_report(started: int, queued: int, already: int,
         lines.append(f"{name} \u2014 {str(detail or '').strip()}")
     if left > START_PROJECT_MAX_LINES:
         lines.append(f"\u2026and {left - START_PROJECT_MAX_LINES} more")
-    if remaining:
-        cards = "card" if remaining == 1 else "cards"
-        if remaining_reason == "queue_full":
-            lines.append(f"{remaining} more Backlog {cards} left where they "
-                         "were: this project's queue is full")
-        else:
-            lines.append(f"{remaining} more Backlog {cards} left where they "
-                         "were: one press walks at most "
-                         f"{max(1, int(max_cards or 1))}")
+    tails = [(left_full, "queue_full"), (remaining, remaining_reason)]
+    for count, reason in tails:
+        if not count:
+            continue
+        cards = "card" if count == 1 else "cards"
+        why = ("this project's queue is full" if reason == "queue_full" else
+               f"one press walks at most {max(1, int(max_cards or 1))}")
+        lines.append(f"{count} more Backlog {cards} left where they were: "
+                     f"{why}")
     return "\n".join(lines)
 
 
@@ -1238,12 +1267,17 @@ def _already_queued_reason(position: int, autostart: bool) -> str:
     The position is the card's place in the drain's own ordering
     (`board_queue.line_order`, the number the Queue column draws), never a
     second count: a number the drain will
-    not act on is worse than no number. `MAX_QUEUED_PER_PROJECT` is 20, so the
-    words run out exactly where the queue does; the numeric tail beyond that
-    is defensive rather than expected.
+    not act on is worse than no number. The words run to
+    `MAX_QUEUED_PER_PROJECT`; a line may be longer (waiting cards, and waits
+    that ended), and past the words the number carries its own suffix.
     """
     n = max(1, int(position or 1))
-    ordinal = _ORDINALS[n - 1] if n <= len(_ORDINALS) else f"{n}th"
+    if n <= len(_ORDINALS):
+        ordinal = _ORDINALS[n - 1]
+    else:
+        suffix = ("th" if n % 100 in (11, 12, 13)
+                  else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th"))
+        ordinal = f"{n}{suffix}"
     tail = ("Dark Army will start it when a place frees up" if autostart
             else "press Start when a place frees up")
     return f"Already queued — {ordinal} in line for this project; {tail}"
@@ -1660,6 +1694,22 @@ LIFE_SAMPLE_FROM_SECONDS = 80 * 60
 HAND_OFF_PROMPT_SECONDS = 60
 #: Read a transcript as far back as a proven command may be.
 _WIDE = SimpleNamespace(wide=True)
+#: How long a question must be seen open and unlisted before the regular pass
+#: puts it back (`_apply_question_facts`).
+ASK_RELIST_SECONDS = 10.0
+#: The verdicts of `_question_news` under which the question stays.
+QUESTION_STAYS = ("holds", "ask_transcript")
+QUESTION_ANSWERED_REFUSAL = "That question has already been answered."
+QUESTION_UNSURE_REFUSAL = (
+    "Dark Army cannot tell whether that question is still open, so nothing "
+    "was typed. Look in its terminal.")
+QUESTION_TYPING_REFUSAL = "You are typing in that terminal."
+QUESTION_UNTYPED_REFUSAL = ("The question closed before anything was "
+                            "typed.")
+QUESTION_UNSENT_REFUSAL = (
+    "There are unsent words in that terminal. Send or clear them first.")
+QUESTION_PROMPT_REFUSAL = (
+    "That session is waiting on a permission prompt — answer it first.")
 #: What a row says when a held turn is given up on without a report.
 _HELD_NOTES = {
     "stuck_command": "Its background command is still open but has stopped "
@@ -1667,9 +1717,40 @@ _HELD_NOTES = {
     "lost_command": "Its background command is gone and never reported back.",
     "lost_helper": "A helper it was waiting for is gone and never reported "
                    "back.",
+    "unsure_helper": "Dark Army can't tell whether the helper it waits for is "
+                     "still working.",
     "time_limit": "Its background command has been running for more than four "
                   "hours.",
 }
+
+#: What a helper's ask says once Dark Army can no longer pass an answer on.
+HELPER_ASK_TERMINAL_NOTE = ("Answer this in its terminal. Dark Army can no "
+                            "longer answer it from here.")
+#: The diary's reason for a helper's ask that left with no verdict of ours.
+_HELPER_ASK_ENDED_WHY = {
+    "elsewhere": "answered outside Dark Army",
+    "helper_ended": "its helper ended",
+    "session_ended": "the session ended",
+    "no_record": "the session stopped asking about it",
+}
+
+
+def _ask_words(tool_input) -> str:
+    """The one line the hook script makes of a tool's input
+    (`_broker_description`), for matching an ask to the helper's own call."""
+    if not isinstance(tool_input, dict):
+        tool_input = {}
+    for key in ("file_path", "path", "command"):
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            return clip(value.strip(), MAX_PROMPT_DESCRIPTION_CHARS)
+    try:
+        compact = json.dumps(tool_input, separators=(",", ":"),
+                             ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        compact = ""
+    return clip(compact, MAX_PROMPT_DESCRIPTION_CHARS)
+
 
 # What a subagent's own hook event is allowed to do to its parent's row.
 #
@@ -1847,14 +1928,15 @@ def _model_family(model) -> str:
 
 def _origin_raw(raw, stub: dict, own_root: str) -> str:
     """The row's origin stamp: the recorded one, else `mission` for an
-    unstamped Claude session Dark Army launched as Lead Agents.
+    unstamped Claude session Dark Army launched as a Team agent (Chief,
+    Lead, Support, Delivery or Scout).
 
     The stamp rides the hook's environment, so a Lead Agents terminal
     whose state was rebuilt without it (a restart, a resumed or re-bound
     extra tab) arrives bare and would sit in Dark Army's project list as an
-    ordinary agent. Every Lead Agents launch passes
-    `--name mission.NAME`, which `claude agents` reports back as
-    `cli_name`; that name, on a Claude row whose cwd is exactly Dark Army's
+    ordinary agent. Every Team launch passes `--name` (the Lead and
+    Support Agents `mission.NAME`, the others their own display name), which
+    `claude agents` reports back as `cli_name`; that name, on a Claude row whose cwd is exactly Dark Army's
     own checkout, is the launch's signature. A recorded stamp always wins,
     and an empty `own_root` recovers nothing."""
     text = str(raw or "")
@@ -1862,7 +1944,8 @@ def _origin_raw(raw, stub: dict, own_root: str) -> str:
         return text
     if (own_root and stub.get("provider", "claude") == "claude"
             and str(stub.get("cli_name") or "").strip() in (
-                mission.NAME, mission.LEGACY_NAME, chief.DISPLAY_NAME)
+                mission.NAME, mission.LEGACY_NAME, chief.DISPLAY_NAME,
+                delivery.DISPLAY_NAME, scout_agent.DISPLAY_NAME)
             and str(stub.get("cwd") or "").rstrip("/") == own_root.rstrip("/")):
         return origin.stamp("mission")
     return ""
@@ -2027,6 +2110,15 @@ class DaemonObserver(Protocol):
     # Receives the rebuild's facts (`BobDaemon.rebuild_snapshot`) whenever the
     # menu-bar app reports a change. Optional, like `on_board_change`.
     def on_rebuild_change(self, facts: dict) -> None: ...
+    # A paired device's voice clip for the panel to turn into words
+    # (`dictation.py`): a one-off id, the raw 16 kHz mono samples and the
+    # language the header named (`""` for none). Called on an executor
+    # thread; `True` means it was taken. The answer comes back through
+    # `BobDaemon.dictation.answered`. Optional.
+    def on_dictation_clip(self, ident: str, pcm: bytes, lang: str) -> bool: ...
+    # That clip's words are no longer wanted: let go of the sound. Arrives on
+    # the loop thread. Optional.
+    def on_dictation_drop(self, ident: str) -> None: ...
 
 
 #: The app bundle a daemon can run from, as a whole path component.
@@ -2199,8 +2291,12 @@ class _HookStep(NamedTuple):
     source: str = ""
     #: The hook message's `own_prompt`: a turn the person did not start.
     own_prompt: bool = False
+    #: Its `peer_prompt`: another session's message.
+    peer_prompt: bool = False
     #: A `StopFailure`'s machine token (`rate_limit`, ...).
     error_kind: str = ""
+    #: The session's question stays up through this event (`_question_news`).
+    question_held: bool = False
 
 
 #: How often a port somebody else holds is looked at, how long it must then
@@ -2222,7 +2318,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ScoutingVerbsMixin,
                 MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
-                LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
+                LocalSplitMixin, MagpieMixin, InsightsMixin, CostsMixin, ChiefMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, ChiefConfirmMixin,
                 LeadPermissionMixin,
                 LeadFreshMixin,
@@ -2260,7 +2356,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # screen to say why.
         self._permission_requests: dict[str, dict] = {}
         # The words first shown for each Grok request, mark -> (log path,
-        # (tool, description, preview)). Keyed on the mark alone, which a
+        # (tool, description, preview, exact command)). Keyed on the mark alone, which a
         # message cannot vary; only a request its log no longer holds open is
         # dropped. Not cleared with the session: a forged session end would
         # open the swap again.
@@ -2285,21 +2381,18 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The same thing, learned a different way and *earlier*: the question a
         # session is blocked on as its PreToolUse hook reported it. The
         # transcript is the better source — it carries the real tool_use id —
-        # but it is not a timely one, because Claude Code writes the asking
-        # turn only when the answer arrives (see
-        # `session_stats.question_from_tool_input`). So the row spent the whole
-        # wait saying "Waiting" and nothing else, on exactly the sessions that
-        # had a question with named options to draw. Held on the loop, where
-        # the hook events land, and read by the enrichment pass as the fallback
-        # under `stats.question`. Cleared by anything that says the dialog is
-        # gone: the PostToolUse that answers it, any other tool call, a typed
-        # prompt, the session ending.
+        # but it may write the asking turn late, so the hook is the first
+        # source and "the transcript does not know this ask" never means
+        # answered. Held on the loop, where the hook events land, and read by
+        # the enrichment pass as the fallback under `stats.question`. Cleared
+        # only by what proves the dialog is gone: `_question_news` for the
+        # events, `_apply_question_facts` for what the transcript records.
         #
         # And **persisted**, alongside the session states themselves, which is
         # not the belt-and-braces it looks like. Every other in-memory map here
         # can be rebuilt from a source that outlives the process; this one
-        # cannot, because the transcript gains the asking turn only when the
-        # answer does. A menu-bar restart — which the panel's own Rebuild row
+        # cannot always, because the transcript may not hold the asking turn
+        # yet. A menu-bar restart — which the panel's own Rebuild row
         # invites, and an auto-update performs unasked — therefore erased the
         # single thing the blocked row had to say, and it stayed erased for as
         # long as the human took to walk past: measured on a live session, a
@@ -2308,6 +2401,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # Restored in `_restore_pending_questions` under two conditions, since
         # a question is only news while its dialog is up.
         self._pending_questions: dict[str, dict] = {}
+        #: When this process began, to tell an ask older than it.
+        self._wall_started = time.time()
         # The fleet activity map's per-session call rings: memory only, loop
         # only, never in sessions.json (`fleet_map.py`, `docs/fleet-map-contract.md`).
         self._fleet_calls: dict[str, deque] = {}
@@ -2439,6 +2534,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._shutdown_done = asyncio.Event()
         self._lock: Optional[FileLock] = None
         self._observers: list["DaemonObserver"] = [observer] if observer is not None else []
+        # The one voice clip in progress (`dictation.py`).
+        self.dictation = dictation.Desk(self)
         # Ground truth from `claude agents --json`, keyed by session id. Additive:
         # it enriches and extends what the hooks tell us, and never evicts.
         self._agent_records: dict[str, agents_poll.AgentRecord] = {}
@@ -2686,8 +2783,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # card still owes it an answer (`_readmit_owed_sessions`).
         self._quiet_owed_at_restart: dict[str, dict] = {}
         for sid, entry in loaded_states.items():
-            if (self._waiting_on_human(sid, entry)
-                    or entry.get("last_event", saved_at_most) >= saved_at_most):
+            try:
+                stays = (self._waiting_on_human(sid, entry)
+                         or entry.get("last_event", saved_at_most)
+                         >= saved_at_most)
+            except Exception:
+                # One bad saved row never stops the start; the running sweep
+                # judges it again.
+                logger.exception("Could not judge saved session %s; keeping it",
+                                 sid[:12])
+                stays = True
+            if stays:
                 self._session_states[sid] = entry
             else:
                 self._quiet_owed_at_restart[sid] = entry
@@ -2808,6 +2914,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # and the one detached task on the loop, the ledger beside
         # sessions.json (`EPIC_REGROUP_PATH` is where it lives in life).
         self.board_epics_enabled = True
+        # Whether the boards draw epic boxes: published, never acted on.
+        self.board_show_epics = True
+        # The order the boards draw inside each column: published, never
+        # acted on; what starts next does not read it.
+        self.board_sort = "score"
+        self.board_sort_turned = False
         self._epic_arrivals: list = []
         self._epic_due: dict = {}
         self._epic_seen: set = set()
@@ -3090,6 +3202,18 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # question routing reads the same flag: such a turn is `own`, not the
         # person's (`_lead_note_turn`). `_prompt_submits` still counts them.
         self._own_submits: dict = {}
+        # Of those, another session's messages (`peer_prompt`), and who is in
+        # a turn one started. Neither the person nor the Chief Agent.
+        self._peer_submits: dict = {}
+        self._peer_turn: set = set()
+        # A reminder raised again with the same words is announced once: the
+        # last Stop's `ask_mark`, the record of what was told
+        # (`{sid: {mark, since, told}}`, `told` the Chief Agent session), the waits that repeat one, and the
+        # sessions whose fired `card` alert is to be released. Memory only.
+        self._ask_marks: dict = {}
+        self._reminders: dict = {}
+        self._repeat_waits: set = set()
+        self._card_rearm: set = set()
         # One reader of the helpers a parent has not had back, shared by the
         # enrich pass and the card rung, and the Stops held back as parked,
         # kept for the re-ask (`_recheck_parked_turns`). Memory only.
@@ -3216,6 +3340,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._maintenance_reading: Optional[tuple] = None
         self._maintenance_attempt: float = 0.0
         self._maintenance_drift: str = ""
+        # The full test run: the script's process, and the last whole run on
+        # its record (`_full_run_refresh`).
+        self._full_run_proc = None
+        self._full_run_last: Optional[dict] = maintenance.last_whole_run(
+            maintenance.load_full_runs(paths_mod.FULL_RUNS_PATH))
         # The Deploy group (docs/deploy.md, `daemon_deploy`): the per-project
         # remote setting (`deploy_remote_by_root`, fed by the menu bar), the
         # executor's readings `{root: (at, entry)}` and the published group.
@@ -4315,6 +4444,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             details.append("machine=1")
         if msg.get("own_prompt") is True:
             details.append("own=1")
+        if msg.get("peer_prompt") is True:
+            details.append("peer=1")
         held = self._session_states.get(session_id) if session_id else None
         named = ((held or {}).get("project") or project) if session_id else ""
         logger.info("Hook message: event=%s hook=%s session=%s%s%s",
@@ -4326,13 +4457,27 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._end_needs_you(session_id, outcome)
 
     def _begin_wait(self, session_id: str, cause: str,
-                    msg: Optional[dict] = None) -> None:
+                    msg: Optional[dict] = None) -> bool:
         """One published wait opens: a card, a failure, a permission prompt,
         a question or a staff chat's ask. A wait already open keeps its start,
-        cause and words."""
+        cause and words. True when it replaces a quiet repeat that was still
+        open, so a card already up is announced afresh."""
         raised = self.__dict__.setdefault("_card_raised_at", {})
+        repeats = self.__dict__.setdefault("_repeat_waits", set())
+        renewed = False
+        if session_id in repeats:
+            # A quiet reminder never stands in for a wait that must be told,
+            # nor for a later Stop's new words.
+            record = self.__dict__.get("_reminders", {}).get(session_id)
+            renewed = cause not in ("asked", "turn") or (
+                cause == "asked" and (msg or {}).get("hook") == "Stop"
+                and (record or {}).get("mark")
+                != self.__dict__.get("_ask_marks", {}).get(session_id))
+            if renewed:
+                repeats.discard(session_id)
+                raised.pop(session_id, None)
         if not session_id or session_id in raised:
-            return
+            return False
         state = self._session_states.get(session_id) or {}
         stamp = str(state.get("origin") or (msg or {}).get("origin") or "")
         card_run = str(origin.parse(stamp).get("by") or "").startswith("card-")
@@ -4340,8 +4485,82 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                else "card" if card_run else "chat")
         roster = self._roster_word(session_id)
         raised[session_id] = (time.monotonic(), card_run, cause, row, roster)
+        if self._reminder_stands(session_id, cause, row):
+            return False
         logger.info("Needs-you raised for %s: cause=%s row=%s roster=%s",
                     session_id[:12], cause, row, roster)
+        return renewed
+
+    def _reminder_stands(self, session_id: str, cause: str,
+                         row: str) -> bool:
+        """Whether the wait now opening is a reminder already announced: the
+        same words asked again. Writes the record otherwise, so a wait its
+        grace cancelled was never told. Any other cause is raised as ever."""
+        rearm = self.__dict__.setdefault("_card_rearm", set())
+        reminders = self.__dict__.setdefault("_reminders", {})
+        if cause != "asked":
+            rearm.add(session_id)
+            return False
+        mark = self.__dict__.get("_ask_marks", {}).get(session_id)
+        record = reminders.get(session_id)
+        if mark and record and record["mark"] == mark:
+            self.__dict__.setdefault("_repeat_waits", set()).add(session_id)
+            logger.info("Needs-you stands for %s", session_id[:12])
+            try:
+                self.analytics().track("needs_you_reminder_repeated", {
+                    "row": row, "seconds": max(
+                        0, int(round(time.monotonic() - record["since"])))})
+            except Exception:  # pragma: no cover - a count never breaks a hook
+                logger.debug("repeated reminder not counted", exc_info=True)
+            return True
+        rearm.add(session_id)
+        if mark:
+            reminders[session_id] = {
+                "mark": mark, "since": time.monotonic(), "told": ""}
+        else:
+            reminders.pop(session_id, None)
+        return False
+
+    def _note_ask_mark(self, session_id: str, mark, provider) -> None:
+        """This Stop's `ask_mark`, Claude's alone and 16 hex or nothing."""
+        marks = self.__dict__.setdefault("_ask_marks", {})
+        if (provider not in ("codex", "grok") and isinstance(mark, str)
+                and re.fullmatch(r"[0-9a-f]{16}", mark)):
+            marks[session_id] = mark
+        else:
+            marks.pop(session_id, None)
+
+    def _note_prompt_kind(self, session_id: str, msg: dict) -> None:
+        """What one `UserPromptSubmit` is to the peer marks and the reminder:
+        only the person's own prompt ends a reminder."""
+        self.__dict__.setdefault("_ask_marks", {}).pop(session_id, None)
+        turn = self.__dict__.setdefault("_peer_turn", set())
+        turn.discard(session_id)
+        if msg.get("machine_prompt") is True:
+            return
+        if msg.get("peer_prompt") is True:
+            turn.add(session_id)
+            peers = self.__dict__.setdefault("_peer_submits", {})
+            peers[session_id] = peers.get(session_id, 0) + 1
+        elif msg.get("own_prompt") is not True:
+            self._end_reminder(session_id)
+
+    def _end_reminder(self, session_id: str) -> None:
+        """The person answered: the same words are told again. The card key
+        stays: the next wait that writes a record releases it, so the card
+        being answered does not fire again."""
+        self.__dict__.get("_reminders", {}).pop(session_id, None)
+
+    def _peers(self, session_id: str) -> int:
+        """Peers' messages counted for `session_id`: what a record made now
+        keeps as `peers`."""
+        return int(self.__dict__.get("_peer_submits", {}).get(session_id, 0))
+
+    def _unpeered(self, session_id: str, typed: int, record: dict) -> int:
+        """`typed` less the peers' messages since `record` was made: what a
+        report window counts. A record with no `peers` subtracts nothing."""
+        now = self._peers(session_id)
+        return typed - max(0, now - int(record.get("peers", now)))
 
     def _wait_cause(self, session_id: str) -> str:
         entry = self.__dict__.get("_card_raised_at", {}).get(session_id)
@@ -4359,6 +4578,18 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 else "unknown")
 
     def _end_needs_you(self, session_id: str, outcome: str) -> None:
+        """End the session's wait (`_close_wait`), unless a helper's ask
+        stands: then a permission wait goes only with the session, and one of
+        another cause gives way to the permission wait at once."""
+        held = outcome != "ended" and bool(self._helper_asks(session_id))
+        if held and self._wait_cause(session_id) == "permission":
+            return
+        had = bool(self._wait_cause(session_id))
+        self._close_wait(session_id, outcome)
+        if held and had:
+            self._begin_wait(session_id, "permission")
+
+    def _close_wait(self, session_id: str, outcome: str) -> None:
         """Record how a wait ended, once: a log line and the anonymous
         `needs_you_ended` event (`tools/needs_you_audit.py` reads the line).
         Reads and writes nothing else; a session with no recorded raise leaves
@@ -4366,6 +4597,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         raised = self.__dict__.setdefault("_card_raised_at", {})
         entry = raised.pop(session_id, None)
         if entry is None:
+            return
+        repeats = self.__dict__.get("_repeat_waits")
+        if repeats and session_id in repeats:
+            repeats.discard(session_id)     # a repeat is counted nowhere
             return
         started, card_run, cause, row, roster = entry
         # A prompt or a question only goes on once somebody answers it.
@@ -4409,7 +4644,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The state the session held before this Stop's own step moves it, so
         # a re-check that finds it parked can put it back.
         before = self._session_states.get(session_id) or {}
-        prior = before.get("state")
+        prior = before.get(self._true_state_key(before))
         prior_snag = bool(before.get("tool_snag"))
         tasks = self.__dict__.setdefault("_grace_tasks", set())
 
@@ -4439,8 +4674,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.info("Suppressing %s card for %s — parked on %s (re-check)",
                         hook, session_id[:12], parked)
             # A parked turn keeps the state it had (`_step_add`).
-            if prior and entry.get("state") in ("idle", "confused"):
-                entry["state"] = prior
+            key = self._true_state_key(entry)
+            if prior and entry.get(key) in ("idle", "confused"):
+                entry[key] = prior
                 # The mark goes back with the state it qualifies.
                 if prior_snag:
                     entry["tool_snag"] = True
@@ -4454,7 +4690,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         elif quiet:
             logger.info("No %s card for %s — the turn ended on a work report "
                         "(re-check)", hook, session_id[:12])
-            entry["state"] = "idle"
+            entry[self._true_state_key(entry)] = "idle"
             self._turn_settled(session_id)
             self._drop_card(session_id, "finished")
         elif not self._lead_route_stop(session_id, msg):
@@ -4501,8 +4737,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             else:
                 cause = ("asked" if msg.get("closing") == "ask"
                          or (state or {}).get("turn_asked") else "turn")
-        self._begin_wait(session_id, cause, msg)
-        if fresh:
+        renewed = self._begin_wait(session_id, cause, msg)
+        if ((fresh or renewed)
+                and session_id not in self.__dict__.get("_repeat_waits", ())):
             self._pending_sound_sessions.add(session_id)
             self._schedule_notification_sound()
 
@@ -4577,6 +4814,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # the pending-question guard, the `waiting` state, the child redirect,
         # the logging. One event, one state effect, whether or not the hold
         # was granted.
+        if "ask_mark" in msg:
+            msg = dict(msg)
+        mark = msg.pop("ask_mark", None)
+        if session_id and event == "add" and hook == "Stop":
+            self._note_ask_mark(session_id, mark, msg.get("provider"))
         broker_reply: Optional[dict] = None
         if event == "permission_ask":
             broker_reply = self._decide_permission_ask(msg)
@@ -4626,13 +4868,28 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if event == "permission" and parent in self._session_states:
                     self._session_states[parent]["ask_note"] = (
                         "Raised inside a helper agent — answer it in the terminal.")
+        # What this event proves about an open question, asked once, before
+        # anything can act on it.
+        news = (self._question_news(event, hook, session_id, msg)
+                if session_id else "none")
+        question_held = news in QUESTION_STAYS
+        if (event == "session_start" and msg.get("source") != "compact"
+                and not msg.get("agent_id")):
+            self._end_session_asks(session_id)
+        if session_id and msg.get("agent_id") and event != "permission":
+            self._note_helper_moved(event, session_id, str(msg["agent_id"]))
+        closing_ask = (str(self._held_ask(session_id).get("id") or "")
+                       if news == "ends" else "")
+        if news == "ask_transcript":
+            self.__dict__.setdefault("_ask_doubt", {})[session_id] = (
+                str(self._held_ask(session_id).get("id") or ""), time.time())
         # A helper's own traffic beside a turn that asked and is held on it.
         helper_beside_ask = (
             (event in ("subagent_start", "subagent_stop")
              or (bool(msg.get("agent_id"))
                  and event in ("tool_use", "tool_done", "tool_failed")))
             and self._held_ask_stands(session_id))
-        if session_id and not helper_beside_ask and (
+        if session_id and not (helper_beside_ask or question_held) and (
                 event in ("add", "tool_failed", "subagent_start", "permission")
                 or (event == "tool_use"
                     and not is_ask_user_question(msg.get("tool_name", "")))
@@ -4643,6 +4900,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # PostToolUse proves nothing. An `add` that wants a card
             # schedules its own below.
             self._cancel_card_grace(session_id)
+        if session_id and event == "dismiss" and hook == "UserPromptSubmit":
+            self._note_prompt_kind(session_id, msg)
         if (session_id and event == "dismiss" and hook == "UserPromptSubmit"
                 and msg.get("machine_prompt") is not True):
             self._prompt_submits[session_id] = (
@@ -4653,7 +4912,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self._prompt_submits[session_id], time.time(),
                 # Dark Army's own line is never the hand-off's.
                 msg.get("own_prompt") is True
-                or (held.get("state") in ("working", "thinking")
+                or (held.get(self._true_state_key(held))
+                    in ("working", "thinking")
                     and not held.get("turn_parked_at")))
             if msg.get("own_prompt") is True:
                 self._own_submits[session_id] = (
@@ -4664,7 +4924,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 logger.debug("could not note an answered card's turn",
                              exc_info=True)
             try:
-                self._permission_typed(session_id)
+                self._permission_typed(
+                    session_id, peer=msg.get("peer_prompt") is True)
             except Exception:
                 logger.debug("could not note a typed prompt", exc_info=True)
         if session_id and session_id in self._typed_unconfirmed:
@@ -4732,7 +4993,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # tool call's own clearing or the policy's `continue` ends it.
             logger.info("Keeping the usage-limit card for %s over its %s",
                         session_id[:12], hook)
-        elif event == "add":
+        elif event == "add" and not question_held:
             # Enrich with the Claude session name (ai-title) so the card shows
             # WHICH session is asking. Cached, mtime-invalidated.
             msg["session_title"] = self._session_title(
@@ -4771,13 +5032,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                             session_id[:12], CARD_GRACE_SECONDS)
             else:
                 self._raise_card(session_id, msg)
-        elif event == "dismiss":
+        elif event == "dismiss" and not question_held:
             if hook == "SessionEnd":
                 outcome = "ended"
             elif msg.get("machine_prompt") is True:
                 outcome = "machine_prompt"
             elif msg.get("own_prompt") is True:
                 outcome = "own_prompt"
+            elif msg.get("peer_prompt") is True:
+                outcome = "peer_prompt"
             else:
                 outcome = "person"
             self._drop_card(session_id, outcome)
@@ -4787,7 +5050,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # a subagent just came alive, so the parent isn't idle after all.
             # Dismiss the stale card. (A session can only spawn a subagent while
             # running, so this never clears a legitimately idle session's card.)
-            if not helper_beside_ask:
+            if not (helper_beside_ask or question_held):
                 self._drop_waiting_card(session_id, "a subagent started")
         elif event in ("tool_use", "tool_done", "tool_failed"):
             # The same argument as subagent_start above, with a much wider proof:
@@ -4806,13 +5069,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # API error the human still wants to see, and the retry after it is a
             # tool call — hence PARKED_CARD_HOOKS only. And AskUserQuestion is a
             # tool call that *starts* a wait rather than ending one.
-            if not (helper_beside_ask or (
+            if not (helper_beside_ask or question_held or (
                     event == "tool_use"
                     and is_ask_user_question(msg.get("tool_name", "")))):
                 self._drop_waiting_card(
                     session_id, f"the session resumed ({event})")
 
-        self._track_pending_question(event, session_id, msg)
+        self._track_pending_question(event, session_id, msg, news)
         self._note_fleet_call(event, hook, session_id, msg.get("tool_name", ""))
         if (event == "tool_use" and msg.get("tool_name") in TIMER_TOOLS
                 and not msg.get("agent_id")):
@@ -4864,11 +5127,34 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # Grok row since. The session's own process carries the right
             # one; `_probe_grok_origin` below reads it there.
             own_prompt=msg.get("own_prompt") is True,
+            peer_prompt=msg.get("peer_prompt") is True,
             origin_stamp=("" if msg.get("provider") == "grok"
                           else str(msg.get("origin") or "")),
             machine_prompt=msg.get("machine_prompt") is True,
             error_kind=str(msg.get("error_kind") or ""),
+            question_held=question_held,
         )
+
+        entry = self._session_states.get(session_id)
+        if entry is not None:
+            if event == "session_start":
+                entry["started_floor"] = time.time()
+                changed = True
+            if closing_ask:
+                entry["ask_closed"] = closing_ask
+                changed = True
+                # The turn ended over the pop-up: a row still parked on a
+                # helper is at work, not waiting on words no longer there.
+                if (event == "add" and hook == "Stop" and parked
+                        and entry.get(self._true_state_key(entry)) == "waiting"
+                        and (not self._main_prompt_open(session_id)
+                             if "under_ask" in entry else
+                             session_id not in self._prompts_by_session())):
+                    entry[self._true_state_key(entry)] = "working"
+            if (event == "tool_use" and not msg.get("agent_id")
+                    and is_ask_user_question(msg.get("tool_name", ""))):
+                entry["ask_at"] = time.time()
+                changed = True
 
         entry = self._session_states.get(session_id) or {}
         if event == "permission" and entry.get("state") == "waiting":
@@ -4879,8 +5165,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         elif event == "add" and self._staff_asks(session_id, entry):
             self._begin_wait(session_id, "asked", msg)
         elif (event in ("tool_use", "tool_done", "tool_failed")
-              and not msg.get("agent_id")
-              and entry.get("state") != "waiting"
+              and not (msg.get("agent_id") or question_held)
+              and entry.get(self._true_state_key(entry)) != "waiting"
               and self._wait_cause(session_id)
               in ("permission", "question", "asked")):
             # Answered in the terminal: the session is at work again. A
@@ -5214,6 +5500,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if entry is None:
             return
         entry.pop("asked_chief", None)
+        # A turn another session's message started answers that session.
+        if session_id in self.__dict__.get("_peer_turn", ()):
+            return
         chief_state = getattr(self, "_chief_state", None)
         if (not callable(chief_state) or not self._is_staff(session_id, msg)
                 or session_id in self._chief_session_ids()):
@@ -5230,11 +5519,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         handed = state["delegations"].get(session_id)
         later = (state.get("follow_ups") or {}).get(session_id)
         proven = self.__dict__.setdefault("_chief_answered", {})
+        # Kept without the peers' messages, which answer nobody for him.
+        own = typed - int(self.__dict__.get("_peer_submits", {})
+                          .get(session_id, 0))
         if live(handed) and self._turn_is_hand_off(session_id, handed, typed):
-            proven[session_id] = typed
+            proven[session_id] = own
         elif not (handed is None and live(later)
-                  and proven.get(session_id) == typed
-                  and typed <= int(later.get("typed") or 0)
+                  and proven.get(session_id) == own
+                  and self._unpeered(session_id, typed, later)
+                  <= int(later.get("typed") or 0)
                   and later.get("count", 0) < chief.MAX_LATER_REPORTS):
             return
         entry["asked_chief"] = True
@@ -5328,6 +5621,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _held_cause(self, session_id: str, state: dict, held_on: str) -> str:
         """Why a held turn is being given up on without a report, or ""."""
+        # A helper with an open question is waiting on the person: the wait
+        # is the permission's own.
+        if self._helper_asks(session_id):
+            return ""
         if held_on not in ("helper", "task") or self._moving(
                 session_id, state) is None:
             return ""
@@ -5343,7 +5640,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     return "stuck_command"
                 if word == command_life.GONE:
                     return "lost_command"
-            if held_on == "helper" and self._spawn_reader().pending(path):
+            pending = (self._spawn_reader().pending(path)
+                       if held_on == "helper" else [])
+            if pending:
+                # A helper stopped inside a call may only be waiting.
+                if any(subagent_watch.ask_call(
+                        path, aid, "", None, "", (), _ask_words)[0] == "open"
+                        for aid in pending):
+                    return "unsure_helper"
                 return "lost_helper"
         except Exception:  # a reader must never cost a card
             logger.debug("held cause unread", exc_info=True)
@@ -5456,6 +5760,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 out = []
         else:
             out = []
+        # A helper with an open question is out, whatever its clock says.
+        out += [row["agent_id"] for row in self._helper_asks(session_id)
+                if row["agent_id"] not in out]
         pending = state.get("subagents_async")
         running: dict = {}
         if pending:
@@ -5746,8 +6053,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         was = {key: state[key] for key in ("state", "busy_since", "tool_snag")
                if key in state}
         state.pop("busy_since", None)
-        state["state"] = ("confused" if hook == "Notification" and not quiet
-                          else "idle")
+        state[self._true_state_key(state)] = (
+            "confused" if hook == "Notification" and not quiet else "idle")
         # The turn is over, whatever failed during it.
         state.pop("tool_snag", None)
         # The eviction clock restarts here, or a long-held turn would be
@@ -6421,6 +6728,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self.__dict__.get("_chief_answered", {}).pop(session_id, None)
         if (meta or {}).get("kind") == "user":
             self._session_states.get(session_id, {}).pop("asked_chief", None)
+            self._end_reminder(session_id)
         return await self._send_to_channel(
             channel["port"], {"type": "event", "content": content,
                               "meta": meta or {}})
@@ -7298,7 +7606,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._low_priority_sent[session_id] = time.monotonic()
         st = self._session_states.get(session_id)
         if st is not None:
-            st["state"] = "idle"
+            st[self._true_state_key(st)] = "idle"
             st["last_event"] = time.time()
             st["last_event_monotonic"] = time.monotonic()
         where = result.get("terminalName") or result.get("matchedBy") or "terminal"
@@ -7556,6 +7864,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # (`OWN_WORDS_*`). Only present when given, so every existing
             # steering row and replay keeps its shape.
             payload["other_text"] = other_text
+        self._note_answer_door(session_id)
         return await self._steer("answer", session_id, payload)
 
     def _own_words_refused(self, other_text: str, detail: str) -> tuple[bool, str]:
@@ -7598,44 +7907,22 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # and worse here: a relayed tool-approval dialog owns the input
             # line, and our Enter would confirm the *permission* dialog's
             # highlighted choice instead of ours.
-            return self._own_words_refused(other_text, (
-                "That session is waiting on a permission prompt — "
-                "answer it first."))
+            await self._prompt_over_question(session_id)
+            return self._own_words_refused(other_text, QUESTION_PROMPT_REFUSAL)
 
-        # And the state at the instant of the act, which is the house rule for
-        # every verb here that reaches into a session: `stop_session` re-checks
-        # process identity, `delete_abandoned_agent` re-reads the category,
-        # `dispatch_card` re-reads the card out of `board.db`. This route is in
-        # the same family and had no such check — it is a *keystroke*, not a
-        # message, so a question whose dialog has closed sends a digit onto an
-        # idle input line, where it is submitted as an ordinary prompt and the
-        # agent reads a bare "2" as an instruction from
-        # the human. The id check does not catch that: the panel sends back the
-        # very id being held, so it matches.
-        #
-        # Holding a question the dialog no longer owns is not hypothetical
-        # since `_restore_pending_questions` — the hook that would have said
-        # "answered" is dropped while the daemon is down (`dark-army-notify`
-        # exits 0 with nothing listening), so a restart can bring back a
-        # question the human dealt with seconds earlier. The slot self-corrects
-        # on that session's next hook event, which makes the window short
-        # rather than absent, and short is not a property worth betting
-        # somebody's session on.
-        #
-        # `waiting` is the right test for a hook-tracked session: the
-        # `tool_use` branch sets it for `AskUserQuestion` and the
-        # `PermissionRequest` companion re-asserts it. Grok also flushes the
-        # asking turn to chat_history while the dialog is up, so a row the
-        # hooks have not stamped can still be blocked — `_questions` is that
-        # live reading, and a matching tool_result clears it. A session with
-        # no state *and* no live Grok question is refused for the reason the
-        # `permission` branch never creates one — a late verb must not act
-        # on a session that has ended.
-        if not self._session_waiting_on_question(session_id):
-            return self._own_words_refused(
-                other_text, "That session is no longer waiting on a question.")
+        # Whether the question is really open, proven at the instant of the
+        # act, the house rule for every verb that reaches into a session.
+        # This is a *keystroke*: typed at a dialog that has closed it is an
+        # ordinary prompt, and the agent reads a bare "2" as an instruction.
+        # The session's label is no proof either way; `_question_proof`
+        # reads the transcript for this very ask and refuses what it cannot
+        # tell.
+        verdict, refusal = await self._question_proof(session_id)
+        if refusal:
+            await self._question_refused(session_id, verdict)
+            return self._own_words_refused(other_text, refusal)
 
-        q = self._questions.get(session_id)
+        q = self._answer_reading(session_id)
         if not q:
             return self._own_words_refused(
                 other_text, "That session is not waiting on a question.")
@@ -7766,6 +8053,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         payload = {"question_id": question_id, "option_indexes": option_indexes}
         if lead is not None:
             payload["lead"] = lead
+        if lead is None:
+            self._note_answer_door(session_id)
         return await self._steer("answer", session_id, payload)
 
     async def _answer_questions_now(self, session_id: str, question_id: str,
@@ -7792,15 +8081,19 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # Same trap `answer_question` documents: a relayed tool-approval
             # dialog owns the input line, and our Enter would confirm *its*
             # highlighted choice instead of ours.
-            return False, ("That session is waiting on a permission prompt — "
-                           "answer it first.")
-        # The state at the instant of the act — `answer_question`'s argument,
-        # made longer: this burst is up to 37 keystrokes, and every one of
-        # them lands as an ordinary prompt if the dialog has closed.
-        if not self._session_waiting_on_question(session_id):
-            return False, "That session is no longer waiting on a question."
+            await self._prompt_over_question(
+                session_id, "lead" if lead is not None else "")
+            return False, QUESTION_PROMPT_REFUSAL
+        # `answer_question`'s proof, made longer: this burst is up to 37
+        # keystrokes, and every one of them lands as an ordinary prompt if
+        # the dialog has closed.
+        verdict, refusal = await self._question_proof(session_id)
+        if refusal:
+            await self._question_refused(
+                session_id, verdict, "lead" if lead is not None else "")
+            return False, refusal
 
-        q = self._questions.get(session_id)
+        q = self._answer_reading(session_id)
         if not q:
             return False, "That session is not waiting on a question."
         held_id = str(q.get("id") or "")
@@ -7908,6 +8201,19 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """
         capture = getattr(self, "_decisions", None)
         episode_id = capture.session_items.get(session_id) if capture else None
+        # Asked before every key after the first (the summary's Enter too):
+        # the same ask, not closed by a hook, no prompt on top, the row there.
+        ask_id = ("" if session_id in self._grok_records
+                  else str((questions[0] or {}).get("id") or ""))
+        watched = bool(ask_id) and session_id in self._session_states
+
+        def closed_now() -> bool:
+            return watched and (
+                session_id not in self._session_states
+                or str(self._held_ask(session_id).get("id") or "") != ask_id
+                or session_id in self._prompts_by_session())
+
+        door = "lead" if still_clear is not None else ""
         self._answering.add(session_id)
         # Written before the first keystroke; resolved in the `finally`.
         burst_intent = await self._journal_intent(
@@ -7921,6 +8227,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # A Lead's pick, asked right before the keys.
             if still_clear is not None and not still_clear():
                 return False, lead_route.refusal_words("changed")
+            # The journal was awaited since the press was proven.
+            if closed_now():
+                own_outcome = "not_sent"
+                return False, QUESTION_UNTYPED_REFUSAL
             if other_text:
                 # The person's own words, typed into the free-text row. See
                 # `OWN_WORDS_*`: Down steps confirmed on the hosted screen,
@@ -7936,9 +8246,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     own_outcome = "row_not_shown"
                     return False, OWN_WORDS_ROW_NOT_SHOWN_REFUSAL
                 steps = 0
+                closed_typing = ("The question closed while typing; "
+                                 "finish it in the terminal.")
                 while reading is False and steps < len(options) + 2:
                     if steps:
                         await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                        if closed_now():
+                            own_outcome = "not_sent"
+                            return False, closed_typing
                     result = await session_io.send_text(
                         pid, "", OWN_WORDS_STEP_KEY, newline=False)
                     if not (result and result.get("sent")):
@@ -7959,6 +8274,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 for start in range(0, len(other_text), TERMINAL_WRITE_CHUNK):
                     if start:
                         await asyncio.sleep(TERMINAL_WRITE_CHUNK_GAP_SECONDS)
+                    if (start or steps) and closed_now():
+                        own_outcome = "not_sent"
+                        return False, closed_typing
                     result = await session_io.send_text(
                         pid, "", other_text[start:start + TERMINAL_WRITE_CHUNK],
                         newline=False)
@@ -7981,6 +8299,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     return False, OWN_WORDS_NOT_SENT_REFUSAL
                 for keystroke in OWN_WORDS_SUBMIT_KEYS:
                     await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                    if closed_now():
+                        own_outcome = "not_sent"
+                        return False, closed_typing
                     result = await session_io.send_text(
                         pid, "", keystroke, newline=False)
                     if not (result and result.get("sent")):
@@ -8024,11 +8345,19 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 for offset, keystroke in enumerate(sequence):
                     if sent_any:
                         await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                        if closed_now():
+                            burst_outcome, burst_reached = "partial", reached
+                            return False, (
+                                f"Answered {reached} of {len(questions)}: the "
+                                "question closed while typing; "
+                                f"{steering.BURST_REST_TAIL}")
                     result = await session_io.send_text(
                         pid, "", keystroke, newline=False)
                     if not (result and result.get("sent")):
                         burst_reached = reached
                         if not sent_any:
+                            await self._question_refused(
+                                session_id, "no_window", door)
                             return False, _typed_nothing_refusal(result) or NO_TYPING_WINDOW_REFUSAL
                         burst_outcome = "partial"
                         return False, (f"Answered {reached} of "
@@ -8054,6 +8383,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # does have it, and used to be left standing on it.
             if _dialog_has_summary(questions):
                 await asyncio.sleep(QUESTION_KEY_GAP_SECONDS)
+                if closed_now():
+                    burst_outcome, burst_reached = "partial", reached
+                    return False, (
+                        f"Answered {reached} of {len(questions)}: the "
+                        "question closed while typing; "
+                        f"{steering.BURST_REST_TAIL}")
                 result = await session_io.send_text(
                     pid, "", "\r", newline=False)
                 if not (result and result.get("sent")):
@@ -8092,7 +8427,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         The refusals, and each of them is a bug avoided rather than a
         policy:
 
-        * **An ask raised inside a subagent.** The whole safety case for
+        * **An ask whose `session_id` is a child's own** (Grok, Codex). A
+          Claude helper sends its parent's id beside its own `agent_id`, so
+          its ask is held like any other. The whole safety case for
           holding a dialog open is that the CLI runs its hooks *concurrently*
           with the dialog — but the async-subagent spawn path sets
           `awaitAutomatedChecksBeforeDialog`, which awaits the hooks to
@@ -8116,9 +8453,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
           claim, so the script that is actually polling could never collect a
           verdict again — a permanently unanswerable prompt on every surface.
 
-        Past the refusals, minting the new row **pops every earlier hook row
-        for the same session**. A session can only be stopped on one dialog at
-        a time, so this ask is itself the proof that the previous one is over —
+        Past the refusals, a row of a helper (`agent_id`) pops nothing:
+        helpers run in parallel, each with its own dialog. A row of the
+        session's own thread **pops every earlier hook row of that thread**.
+        That thread can only be stopped on one dialog at a time, so this ask is itself the proof that the previous one is over —
         no clock, no state read, no snapshot pass. It is the rung that closes
         the *same-turn shadow*, which the two clock/state rungs in
         `_reap_permissions` structurally cannot: between two asks in one turn
@@ -8180,16 +8518,22 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         tool_name or "?", sid[:12] or "?", why)
             return {"hold": 0}
         asked_at = time.time()
+        # Untrusted, and it becomes part of a path: anything else is none.
+        agent_id = str(msg.get("agent_id") or "")[:64]
+        if provider == "codex" or not subagent_watch.SAFE_ID.match(agent_id):
+            agent_id = ""
         # The same-turn shadow, closed by evidence rather than by a clock: the
-        # session cannot be stopped on two dialogs at once, so this ask ends
-        # every earlier hook row it has. `verdict` is checked the way
+        # session's own thread cannot be stopped on two dialogs at once, so
+        # its ask ends every earlier hook row of that thread. A helper's ask
+        # ends none, and none ends a helper's. `verdict` is checked the way
         # `_reap_permissions` checks it, so a row already carrying a staged
         # answer does not write a false "lapsed" diary line.
         spent_why = "the session asked about something else"
-        for spent_rid in [rid for rid, other
-                          in self._permission_requests.items()
-                          if other.get("via") in ("hook", "codex-hook")
-                          and other.get("session_id") == sid]:
+        for spent_rid in [] if agent_id else [
+                rid for rid, other in self._permission_requests.items()
+                if other.get("via") in ("hook", "codex-hook")
+                and not other.get("agent_id")
+                and other.get("session_id") == sid]:
             spent = self._permission_requests.pop(spent_rid, None)
             if spent is None:
                 continue
@@ -8215,6 +8559,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # branch on.
             "via": "codex-hook" if provider == "codex" else "hook",
             "provider": provider,
+            **({"agent_id": agent_id} if agent_id else {}),
             # A secret with the channel secret's discipline: it is what makes
             # the verdict collectable by the script that asked and nothing
             # else on this machine. Never published, never persisted.
@@ -8228,6 +8573,218 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                              "permission_ask")
         self._schedule_display_push()
         return {"hold": 0 if provider == "codex" else int(HOOK_PROMPT_HOLD_SECONDS)}
+
+    # --- A helper's ask ----------------------------------------------------
+    # A broker row carrying `agent_id` is one helper's own dialog. Several
+    # can be open at once, nothing another helper does takes one away, and it
+    # ends only on proof about itself (`_end_helper_ask`).
+
+    def _helper_asks(self, session_id: str) -> list[dict]:
+        """The open asks of this session's helpers, oldest first. Copies the
+        values first: the executor reads the same dict."""
+        rows = getattr(self, "_permission_requests", None) or {}
+        return sorted((row for row in list(rows.values())
+                       if row.get("agent_id")
+                       and row.get("session_id") == session_id),
+                      key=lambda r: r.get("asked_at", 0))
+
+    def _main_prompt_open(self, session_id: str) -> bool:
+        """Whether the session's own thread has a brokered dialog up."""
+        return any(row.get("via") in ("hook", "codex-hook")
+                   and not row.get("agent_id")
+                   and row.get("session_id") == session_id
+                   for row in list(
+                       (getattr(self, "_permission_requests", None)
+                        or {}).values()))
+
+    def _note_main_row_left(self, row: dict) -> None:
+        """A row of the session's own thread left the list while a helper's
+        ask stands. Call it only where the leaving shows the dialog is gone: a
+        hold or a longstop that ran out proves no answer. Any thread: it only
+        notes the session, for `_settle_left_prompts`."""
+        sid = str(row.get("session_id") or "")
+        if not row.get("agent_id") and self._helper_asks(sid):
+            self.__dict__.setdefault("_main_rows_left", set()).add(sid)
+
+    def _settle_left_prompts(self) -> None:
+        """Loop: where the main thread's dialog has left and neither another
+        one nor a question is open, nothing underneath is `waiting` any more."""
+        left = self.__dict__.get("_main_rows_left")
+        while left:
+            sid = left.pop()
+            entry = self._session_states.get(sid)
+            if (entry is None or entry.get("under_ask") != "waiting"
+                    or self._held_ask(sid)
+                    or any(not row.get("agent_id")
+                           and row.get("session_id") == sid
+                           for row in list(self._permission_requests.values()))):
+                continue
+            entry["under_ask"] = "working"
+
+    def _cover_with_ask(self, session_id: str) -> None:
+        """Hold `waiting` above the state the session is really in, which is
+        kept in `under_ask`."""
+        entry = self._session_states.get(session_id)
+        if entry is not None and self._helper_asks(session_id):
+            entry["under_ask"] = entry.get("state")
+            entry["state"] = "waiting"
+
+    @staticmethod
+    def _true_state_key(entry: dict) -> str:
+        """Where the session's own state lives: under a helper's ask, or in
+        `state` itself."""
+        return "under_ask" if "under_ask" in entry else "state"
+
+    def _ask_answerable(self, row: dict, now: float) -> bool:
+        """Whether a verdict given now would still reach the script."""
+        return (bool(row.get("claim"))
+                and now - float(row.get("last_poll_at") or 0)
+                <= HOOK_PROMPT_POLL_LAPSE_SECONDS
+                and now <= float(row.get("hold_until") or 0))
+
+    def _end_helper_ask(self, request_id: str, how: str) -> None:
+        """One helper's ask leaves the list: `here`, `elsewhere`,
+        `helper_ended`, `session_ended` or `no_record`. Loop only, and only
+        for a row still there."""
+        row = self._permission_requests.get(request_id)
+        if row is None or not row.get("agent_id"):
+            return
+        sid = str(row.get("session_id") or "")
+        now = time.time()
+        self._settle_left_prompts()
+        together = len(self._helper_asks(sid))
+        terminal_only = how != "here" and not self._ask_answerable(row, now)
+        self._permission_requests.pop(request_id, None)
+        logger.info("Helper's permission prompt %s ended: %s", request_id, how)
+        if not row.get("verdict") and how != "here":
+            self._log_permission(row, "permission_resolved", outcome="lapsed",
+                                 why=_HELPER_ASK_ENDED_WHY[how])
+        try:
+            self.track_event("helper_ask_ended", {
+                "how": how,
+                "seconds": max(0, int(now - float(row.get("asked_at") or now))),
+                "open_together": together,
+                "terminal_only": terminal_only})
+        except Exception:  # pragma: no cover - a count never breaks a hook
+            logger.debug("helper_ask_ended not counted", exc_info=True)
+        if not self._helper_asks(sid):
+            self._uncover_ask(sid, how)
+        if how != "session_ended":  # whoever ends a session saves and pushes
+            self._persist_sessions()
+            self._notify_activity()
+            self._schedule_display_push()
+
+    def _uncover_ask(self, session_id: str, how: str) -> None:
+        """The last helper's ask is gone: back to what the session was really
+        doing, unless a question or the main thread's prompt is still up."""
+        entry = self._session_states.get(session_id)
+        if entry is None:
+            return
+        under = entry.pop("under_ask", None)
+        if how == "session_ended":
+            self._end_needs_you(session_id, "ended")
+        if under == "waiting":
+            return
+        entry["state"] = under or "working"
+        entry.pop("wait_stood_monotonic", None)
+        entry["last_event_monotonic"] = time.monotonic()
+        if self._wait_cause(session_id) in ("permission", "question"):
+            self._end_needs_you(session_id, "person")
+
+    def _end_session_asks(self, session_id: str) -> None:
+        for row in self._helper_asks(session_id):
+            self._end_helper_ask(row["request_id"], "session_ended")
+
+    def _note_helper_moved(self, event: str, session_id: str,
+                           agent_id: str) -> None:
+        """A helper that asked has sent something since: look at its record
+        now, and remember a sign it moved on for a row never matched."""
+        rows = [row for row in self._helper_asks(session_id)
+                if row.get("agent_id") == agent_id]
+        if not rows:
+            return
+        now = time.time()
+        if event in ("subagent_stop", "tool_use", "tool_done", "tool_failed"):
+            for row in rows:
+                if (now - float(row.get("asked_at") or now)
+                        > HOOK_PROMPT_SIBLING_GRACE_SECONDS):
+                    row["helper_moved_at"] = now
+        self._schedule_agents_push()
+
+    def _tag_helper_ask_facts(self, snapshot: dict) -> None:
+        """Executor: what each helper's own record says about its open ask,
+        tagged on the session's row for `_apply_helper_ask_facts`."""
+        asks: dict[str, list] = {}
+        for row in list(
+                (getattr(self, "_permission_requests", None) or {}).values()):
+            if row.get("agent_id"):
+                asks.setdefault(row.get("session_id") or "", []).append(
+                    dict(row))
+        if not asks:
+            return
+        for rows in snapshot.values():
+            if not isinstance(rows, list):
+                continue
+            for entry in rows:
+                mine = asks.get(entry.get("session_id"))
+                if not mine:
+                    continue
+                try:
+                    entry["_helper_ask_facts"] = self._read_helper_asks(
+                        entry["session_id"], mine)
+                except Exception:  # a reader must never cost a snapshot
+                    logger.debug("helper asks unread", exc_info=True)
+
+    def _read_helper_asks(self, session_id: str, asks: list) -> dict:
+        """`{request_id: (open | closed | returned | unknown, call id)}`."""
+        path = str(self._claude_transcript(session_id) or "")
+        taken = {row["call_id"] for row in asks if row.get("call_id")}
+        facts: dict = {}
+        # Newest first, so two asks in the same words each find their own.
+        for row in sorted(asks, key=lambda r: r.get("asked_at", 0),
+                          reverse=True):
+            verdict, call_id = subagent_watch.ask_call(
+                path, row["agent_id"], row.get("tool_name") or "",
+                row.get("description") or "", row.get("call_id") or "",
+                taken, _ask_words, float(row.get("asked_at") or 0))
+            if call_id:
+                taken.add(call_id)
+            if verdict != "closed" and self._spawn_reader().returned(
+                    path, row["agent_id"], float(row.get("asked_at") or 0)):
+                verdict = "returned"
+            facts[row["request_id"]] = (verdict, call_id)
+        return facts
+
+    def _apply_helper_ask_facts(self, snapshot: dict) -> None:
+        """Loop: end the helpers' asks their own records have closed, and the
+        ones never matched to a call once today's limits are reached."""
+        facts: dict = {}
+        for rows in snapshot.values():
+            if not isinstance(rows, list):
+                continue
+            for entry in rows:
+                facts.update(entry.pop("_helper_ask_facts", None) or {})
+        self._settle_left_prompts()
+        now = time.time()
+        for rid, row in list(
+                (getattr(self, "_permission_requests", None) or {}).items()):
+            if not row.get("agent_id"):
+                continue
+            # A press the script never collected must not apply later.
+            if row.get("verdict") and not self._ask_answerable(row, now):
+                row.pop("verdict", None)
+            verdict, call_id = facts.get(rid, ("unknown", ""))
+            if verdict == "closed":
+                self._end_helper_ask(rid, "elsewhere")
+            elif verdict == "returned":
+                self._end_helper_ask(rid, "helper_ended")
+            else:
+                if call_id:
+                    row.setdefault("call_id", call_id)
+                if (verdict == "unknown" and not row.get("call_id")
+                        and (row.get("helper_moved_at")
+                             or not self._ask_answerable(row, now))):
+                    self._end_helper_ask(rid, "no_record")
 
     def _handle_permission_poll(self, msg: dict) -> dict:
         """The broker asking whether anyone has answered yet.
@@ -8247,11 +8804,20 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.info("Permission poll for %s refused: wrong claim",
                         request_id)
             return {"verdict": "gone"}
+        helper = bool(row.get("agent_id"))
+        if (helper and row.get("verdict")
+                and not self._ask_answerable(row, time.time())):
+            row.pop("verdict", None)
         row["last_poll_at"] = time.time()
         verdict = row.get("verdict")
         if verdict:
-            self._permission_requests.pop(request_id, None)
-            self._schedule_display_push()
+            if helper:
+                self._end_helper_ask(request_id, "here")
+            else:
+                self._permission_requests.pop(request_id, None)
+                self._note_main_row_left(row)
+                self._settle_left_prompts()
+                self._schedule_display_push()
             return {"verdict": verdict}
         return {"verdict": None}
 
@@ -8278,12 +8844,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return False, "That prompt has already been answered."
         if sid in self._answering:
             return False, "That terminal is already being answered."
+        # Asked again here: a press can come from an older screen.
+        unanswerable = self._grok_unanswerable(request)
+        if unanswerable:
+            self._track_grok_answer(behavior, "not_offered")
+            return False, unanswerable
+        # A digit goes down only for the command the person read, letter for
+        # letter. No await from reading the screen to the write below.
         screen = self._pty.screen(handle)
-        digit = prompt_dialogs.grok_choice(screen.text() if screen else [],
-                                           behavior)
-        if digit is None:
-            return False, ("The terminal is not showing the dialog Dark Army "
-                           "expected — answer it there.")
+        rows = screen.text() if screen else []
+        digit = prompt_dialogs.grok_choice(rows, behavior)
+        command, why = (prompt_dialogs.grok_command(rows, screen.cols)
+                        if digit is not None else ("", "no_dialog"))
+        if not why and command != request.get("ask_command"):
+            why = "different"
+        if why:
+            self._track_grok_answer(behavior, why)
+            return False, GROK_SCREEN_REFUSALS[why]
+        self._track_grok_answer(behavior, "same")
         self._answering.add(sid)
         handed_on = False
         try:
@@ -8332,6 +8910,151 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         finally:
             self._answering.discard(sid)
 
+    def _answer_reading(self, session_id: str) -> Optional[dict]:
+        """The question a press is aimed at: the snapshot's, unless the hook
+        already holds a newer ask (or the only copy)."""
+        drawn = self._questions.get(session_id)
+        hooked = self._pending_questions.get(session_id)
+        if hooked and (not drawn or (
+                hooked.get("id") and drawn.get("id") != hooked.get("id"))):
+            return hooked
+        return drawn
+
+    def _note_answer_door(self, session_id: str) -> None:
+        self.__dict__.setdefault("_answer_doors", {})[session_id] = (
+            steering.pressing().source)
+
+    async def _question_proof(self, session_id: str) -> tuple[str, str]:
+        """`(verdict, refusal)` for a press on this session's question, read
+        fresh: an empty refusal means type. `open` needs the very ask,
+        unanswered on file, in the same live process, with no hook saying it
+        closed. A Grok row and an ask without an id keep the label's rule, as
+        does a `waiting` row whose ask the transcript does not know. Every
+        other doubt is `unsure` and nothing is typed. A row proven open is
+        put back under Needs you before the first key."""
+        gone = "That session is no longer waiting on a question."
+        row = self._session_states.get(session_id)
+        reading = self._answer_reading(session_id) or {}
+        held = str(reading.get("id") or "")
+        if (not held or session_id in self._grok_records
+                or (row or {}).get("provider") in ("grok", "codex")):
+            if self._session_waiting_on_question(session_id):
+                return "open", ""
+            return "gone", gone
+        if row is None:
+            return "gone", gone
+        if held == row.get("ask_closed"):
+            return "closed", QUESTION_ANSWERED_REFUSAL
+        path = str(row.get("transcript_path") or "")
+        process = self._session_process(session_id)
+
+        def read() -> tuple:
+            standing, asked_at = ss.ask_standing(path, held)
+            return standing, (standing == "open" and self._same_process(
+                session_id, asked_at, process))
+
+        standing, same = await asyncio.get_running_loop().run_in_executor(
+            None, read)
+        # Compared again on the loop, before the first key: an event may have
+        # come during the reading.
+        if self._session_states.get(session_id) is not row:
+            return "gone", gone
+        if str((self._answer_reading(session_id) or {}).get("id") or "") != held:
+            return "moved", QUESTION_ANSWERED_REFUSAL
+        if standing == "settled" or row.get("ask_closed") == held:
+            return "closed", QUESTION_ANSWERED_REFUSAL
+        # A row left waiting on a doubt proves nothing: the session's own
+        # call or a machine prompt came, and the file does not know the ask.
+        doubted = self.__dict__.get("_ask_doubt", {}).get(session_id)
+        if (standing == "open" and not same) or (standing != "open" and (
+                row.get("state") != "waiting"
+                or (doubted or ("",))[0] == held)):
+            return "unsure", QUESTION_UNSURE_REFUSAL
+        if session_id in self._prompts_by_session():
+            return "permission", QUESTION_PROMPT_REFUSAL
+        if session_id in self._answering:
+            return "busy", ("Already typing an answer into that session — "
+                            "wait for it to finish.")
+        terminal = self._question_terminal_busy(session_id)
+        if terminal is not None:
+            return terminal
+        if row.get("state") != "waiting":
+            self._hold_question_again(session_id, reading, "press")
+        return "open", ""
+
+    def _question_terminal_busy(self, session_id: str) -> Optional[tuple]:
+        """The two looks at a hosted terminal before a digit: a key of the
+        person's just now, and unsent words that would take it."""
+        handle = self._pty_handle_for(session_id)
+        if not handle:
+            return None
+        keys = self.__dict__.get("_terminal_keys", {}).get(handle)
+        if keys and time.monotonic() - keys.at < input_draft.KEYS_FRESH_SECONDS:
+            return "typing", QUESTION_TYPING_REFUSAL
+        try:
+            screen = self._pty.screen(handle)
+            unsent = (screen is not None and hasattr(screen, "lines")
+                      and input_draft.answer_hint(screen))
+        except Exception:
+            logger.debug("could not look for unsent words", exc_info=True)
+            unsent = True
+        if unsent:
+            return "unsent_words", QUESTION_UNSENT_REFUSAL
+        return None
+
+    async def _prompt_over_question(self, session_id: str,
+                                    door: str = "") -> None:
+        """A press refused for a permission prompt: a question proven open
+        under it that is not listed goes back under Needs you."""
+        row = self._session_states.get(session_id)
+        reading = self._answer_reading(session_id) or {}
+        held = str(reading.get("id") or "")
+        if row is None or not held or held == row.get("ask_closed"):
+            return
+        path = str(row.get("transcript_path") or "")
+
+        process = self._session_process(session_id)
+
+        def read() -> bool:
+            standing, asked_at = ss.ask_standing(path, held)
+            return standing == "open" and self._same_process(
+                session_id, asked_at, process)
+
+        if not await asyncio.get_running_loop().run_in_executor(None, read):
+            return
+        if self._session_states.get(session_id) is row:
+            await self._question_refused(session_id, "permission", door)
+
+    async def _question_refused(self, session_id: str, verdict: str,
+                                door: str = "") -> None:
+        """A refusal and the list agree: an open question goes back under
+        Needs you, one that is over takes its leftover with it, and an unsure
+        one changes nothing."""
+        if verdict in ("gone", "busy"):
+            return
+        row = self._session_states.get(session_id)
+        reading = self._answer_reading(session_id) or {}
+        if row is not None and reading:
+            if verdict == "closed":
+                self._settle_question(session_id, row,
+                                      str(reading.get("id") or ""), "answered")
+                self._persist_sessions()
+            elif (verdict in ("permission", "typing", "unsent_words",
+                              "no_window")
+                    and row.get("state") != "waiting"):
+                self._hold_question_again(session_id, reading, "press")
+        try:
+            self.track_event("question_answer_refused", {
+                "why": "closed" if verdict == "moved" else verdict,
+                "still_open": (verdict not in ("closed", "moved")
+                               and self._question_open(session_id)),
+                "door": door or (
+                    "phone" if self.__dict__.get("_answer_doors", {}).get(
+                        session_id) == "phone" else "mac")})
+        except Exception:
+            logger.debug("refused answer not counted", exc_info=True)
+        await self._wake_surfaces()
+
     async def answer_permission(self, request_id: str,
                                 behavior: str) -> tuple[bool, str]:
         """Allow or deny a tool call from anywhere in Dark Army.
@@ -8377,6 +9100,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # long been free.
                 return await asyncio.shield(task)
             return ok, detail
+        if (request.get("agent_id")
+                and not self._ask_answerable(request, time.time())):
+            return False, HELPER_ASK_TERMINAL_NOTE
         if request.get("via") == "hook":
             # No channel to push down: the broker is polling, so the verdict
             # is *staged* and collected on its next poll, at most a couple of
@@ -8467,7 +9193,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         state = self._session_states.get(row.get("session_id") or "")
         if not state:
             return False
-        return (state.get("state") in HOOK_PROMPT_TURN_OVER_STATES
+        return (state.get(self._true_state_key(state))
+                in HOOK_PROMPT_TURN_OVER_STATES
                 and state.get("last_event", 0) > row.get("asked_at", 0))
 
     def _codex_prompt_turn_ended(self, row: dict) -> bool:
@@ -8493,6 +9220,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         blocked with nothing on screen saying why), so a leaked one pins its
         session into "Needs you" for the life of the daemon — the exact failure
         that section exists to prevent.
+
+        A helper's row (`agent_id`) is skipped whole: none of the signals
+        below is about that one question.
 
         Three signals, in order of how much they prove:
 
@@ -8537,7 +9267,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         live_ports = set(self._live_channels())
         for rid in list(self._permission_requests):
             row = self._permission_requests.get(rid)
-            if row is None:
+            # A helper's ask ends on proof about itself, on the loop alone
+            # (`_end_helper_ask`): this runs on both threads.
+            if row is None or row.get("agent_id"):
                 continue
             why = ""
             hooked = row.get("via") == "hook"
@@ -8570,6 +9302,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # The strongest signal already spoke; the two below are the
                 # weaker ones and have nothing to add.
                 self._permission_requests.pop(rid, None)
+                if (now <= float(row.get("hold_until") or 0) if hooked
+                        else row.get("via") in ("codex-hook", "grok")):
+                    self._note_main_row_left(row)
                 logger.info("Dropping permission prompt %s: %s", rid, why)
                 if not row.get("verdict"):
                     self._log_permission(row, "permission_resolved",
@@ -8583,11 +9318,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                        (self._channel_session(row["port"])
                         or row.get("session_id", "")))
                 state = self._session_states.get(sid) or {}
-                if (state.get("state") in ("working", "thinking")
+                if (state.get(self._true_state_key(state))
+                        in ("working", "thinking")
                         and state.get("last_event", 0) > row.get("asked_at", 0)):
                     why = "the session answered it and moved on"
             if why:
                 self._permission_requests.pop(rid, None)
+                if why == "the session answered it and moved on":
+                    self._note_main_row_left(row)
                 logger.info("Dropping permission prompt %s: %s", rid, why)
                 if not row.get("verdict"):
                     self._log_permission(row, "permission_resolved",
@@ -8694,7 +9432,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # phone's tap doing nothing; the other three are internals no
             # surface has a use for.
             for private in ("claim", "verdict", "last_poll_at", "hold_until",
-                            "events_path", "channel_digest", "ask_mark"):
+                            "events_path", "channel_digest", "ask_mark",
+                            "ask_command", "agent_id", "call_id",
+                            "helper_moved_at"):
                 entry.pop(private, None)
             via = row.get("via")
             entry["provider"] = row.get("provider") or (
@@ -8707,8 +9447,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     "shows Codex asks but does not answer them yet.")
             elif via == "grok":
                 handle = self._pty_handle_for(entry["session_id"])
-                entry["answerable"] = bool(handle and not self._pty_exited(handle))
-                entry["answer_note"] = "" if entry["answerable"] else PROMPT_NOT_HOSTED_NOTE
+                hosted = bool(handle and not self._pty_exited(handle))
+                note = (self._grok_unanswerable(row) if hosted
+                        else PROMPT_NOT_HOSTED_NOTE)
+                entry["answerable"] = not note
+                entry["answer_note"] = note
+            elif row.get("agent_id") and not self._ask_answerable(
+                    row, time.time()):
+                entry["answerable"] = False
+                entry["answer_note"] = HELPER_ASK_TERMINAL_NOTE
             else:
                 entry["answerable"] = True
                 entry["answer_note"] = ""
@@ -8755,9 +9502,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
         The three, weakest last:
 
-        * **A newer ask for the same session** (`_decide_permission_ask` pops
-          every earlier hook row before minting). Proof, not inference, and
-          the only rung that closes two asks inside one turn.
+        * **A newer ask of the same thread** (`_decide_permission_ask` pops
+          the session's own earlier hook rows before minting). Proof, not
+          inference, and the only rung that closes two asks inside one turn.
+          Helpers' rows stand side by side, the oldest drawn first; none of
+          these three rungs touches one (`_end_helper_ask`).
         * **The poll lapse** (`_reap_permissions`,
           `HOOK_PROMPT_POLL_LAPSE_SECONDS`) — the script stopped coming back,
           so it exited. Fifteen seconds wide.
@@ -8822,16 +9571,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             entry = self._session_states[session_id] = {}
         entry.update(state=state, tool_name=tool_name, last_event=now)
 
-    # Events that prove the dialog is no longer on screen. Everything else a
-    # session can emit mid-wait — a subagent finishing, a compact — says
-    # nothing about the question, and dropping it on those would blank the row
-    # for the rest of the wait. `tool_use` is on the list and also the thing
-    # that *sets* it: the ask tool is filtered out before the pop.
-    QUESTION_CLEARING_EVENTS = frozenset({
-        "tool_use", "tool_done", "tool_failed", "permission", "add", "dismiss",
-        "session_start",
-    })
-
     @staticmethod
     def _clamped_reading(raw) -> dict:
         """One dialog, re-cut, in the shape `_pending_questions` holds.
@@ -8865,10 +9604,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         was down; nothing can, since the event that would have said so was
         delivered to a socket that was not listening. That is the same
         best-effort the whole hook path runs on, and it self-corrects on the
-        next event the session emits: every clearing event in
-        `QUESTION_CLEARING_EVENTS` pops the slot. A stale question for one tool
-        call is a smaller wrong than a blank row for the length of a wait,
-        which is what this replaces. Re-clamped on the way in for
+        next event the session emits (`_question_news`) and on the regular
+        pass's reading of the transcript (`_apply_question_facts`), which
+        also relists a row restored in any other state. Re-clamped on the way in for
         `clamp_question`'s stated reason — what is on disk was cut by whichever
         copy of the hook handler wrote it.
         """
@@ -8916,18 +9654,80 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         delegations = chief_state()["delegations"] if callable(chief_state) else {}
         return fleet_map.compose(self._fleet_calls, rows, handoffs=delegations)
 
+    def _held_ask(self, session_id: str) -> dict:
+        """The question standing on the session, the hook's copy before the
+        snapshot's, less an ask already known to be closed. `{}` for none."""
+        row = (getattr(self, "_session_states", None) or {}).get(session_id)
+        closed = str((row or {}).get("ask_closed") or "")
+        for held in (getattr(self, "_pending_questions", None),
+                     getattr(self, "_questions", None)):
+            reading = (held or {}).get(session_id)
+            if reading and not (closed and str(reading.get("id") or "") == closed):
+                return reading
+        return {}
+
+    def _question_news(self, event: str, hook: str, session_id: str,
+                       msg: dict) -> str:
+        """What one hook event proves about an open question: `none` (no
+        question, or no row), `ends`, `replaces`, `holds`, or
+        `ask_transcript` (another call of the session's own: the transcript
+        decides). An event not named here holds, so a new one cannot hide a
+        question by being forgotten."""
+        row = self._session_states.get(session_id)
+        if row is None or not self._held_ask(session_id):
+            return "none"
+        # A helper's traffic is never the parent's dialog leaving.
+        if msg.get("agent_id") or event in ("subagent_start", "subagent_stop"):
+            return "holds"
+        tool = str(msg.get("tool_name") or "")
+        asks = is_ask_user_question(tool)
+        if event == "tool_use":
+            verdict = "replaces" if asks else "ask_transcript"
+        elif event in ("tool_done", "tool_failed"):
+            verdict = "ends" if asks else "ask_transcript"
+        elif event == "permission":
+            verdict = "holds" if (not tool or asks) else "ask_transcript"
+        elif event == "dismiss" and hook == "UserPromptSubmit":
+            # Nobody typed a hand-back or another session's message, and
+            # `session_stats._ask_ending` ends no ask on either.
+            verdict = ("ask_transcript" if msg.get("machine_prompt") is True
+                       or msg.get("peer_prompt") is True else "ends")
+        elif event == "dismiss" and hook == "SessionEnd":
+            verdict = "ends"
+        elif event == "add" and hook in ("Stop", "StopFailure"):
+            verdict = "ends"
+        elif event == "session_start":
+            verdict = "ends"
+        else:
+            verdict = "holds"
+        if verdict != "ask_transcript":
+            return verdict
+        # Only Claude's transcript can decide; anyone else's event ends it.
+        claude = (msg.get("provider") not in ("grok", "codex")
+                  and row.get("provider") not in ("grok", "codex")
+                  and session_id not in self._grok_records)
+        # An ask without an id is one the transcript cannot be asked about.
+        if (claude and row.get("transcript_path")
+                and self._held_ask(session_id).get("id")):
+            return verdict
+        return "ends"
+
     def _track_pending_question(self, event: str, session_id: str,
-                                msg: dict) -> None:
+                                msg: dict, news: str = "") -> None:
         """Hold the question a PreToolUse just reported, until it is answered.
 
-        The hook is the only source that has it *while it matters* — the
-        transcript gets the asking turn when the answer does. Kept as its own
+        The hook is the first source: the transcript may write the asking turn
+        late, so a transcript that does not know the ask proves nothing. What
+        ends a question is `_question_news`' judgement. Kept as its own
         pass rather than folded into `_update_session_state`, which already
         turns this same event into the `waiting` state: that method is the
         state machine, and one more dict keyed on the same event does not
         belong inside it.
         """
-        if not session_id or event not in self.QUESTION_CLEARING_EVENTS:
+        # The router passes the verdict it already acted on.
+        news = news or self._question_news(
+            event, str(msg.get("hook") or ""), session_id, msg)
+        if not session_id or news in QUESTION_STAYS:
             return
         tool_name = msg.get("tool_name", "")
         if event == "tool_use" and is_ask_user_question(tool_name):
@@ -8939,6 +9739,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             question = self._clamped_reading(msg)
             if question:
                 self._pending_questions[session_id] = question
+            row = self._session_states.get(session_id)
+            if row is not None and not msg.get("agent_id"):
+                # Whose `ask_at` the router has just stamped.
+                row["ask_at_id"] = str((question or {}).get("id") or "")
             # Before the state moves to `waiting`; an unreadable payload is
             # still a pop-up, and the person's.
             self._lead_route_dialog(session_id, msg)
@@ -8957,46 +9761,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # that is not on disk before the next restart is the whole bug.
             if question or had:
                 self._persist_sessions()
-            return
-        # PermissionRequest fires for AskUserQuestion too — Claude Code sends
-        # it as a companion to the very same PreToolUse, milliseconds behind
-        # (see `_update_session_state`'s `permission` branch, which reuses the
-        # ask-question `waiting` semantics for exactly this reason). That is
-        # not proof the dialog left the screen; treating it as such was
-        # popping the question `tool_use` had just set, so the row sat under
-        # "Needs you" showing a stale card or last-said line for the entire
-        # wait instead of the question — observed on a live session: 8 minutes
-        # with the right answer typed 50ms too early. A permission event for
-        # any *other* tool still clears, per the class docstring above.
-        #
-        # And Claude Code sends it *twice*: `PermissionRequest` names the tool,
-        # but the `Notification` that follows a few seconds later
-        # (`notification_type=permission_prompt`, converted in `protocol.py`)
-        # has no tool field in its payload at all, so it arrives here naming
-        # nothing. That second event is what re-opened this bug — measured on
-        # a live session: question recorded at 11:15:10.856, popped at
-        # 11:15:16.933 by the nameless companion, and never restored, because
-        # the transcript only carries the asking turn once the answer does. A
-        # permission event that names no tool is evidence about no tool: it
-        # cannot contradict the question standing in the slot, so it is not
-        # allowed to clear it.
-        if event == "permission" and (not tool_name
-                                      or is_ask_user_question(tool_name)):
-            return
-        # The idle_prompt Notification converts to an `add` too (protocol.py
-        # stamps it `hook="Notification"`), and Claude Code fires it ~60s into
-        # any quiet spell — a standing AskUserQuestion dialog is exactly that,
-        # so the reminder was popping the question a minute into every wait.
-        # Same reasoning as the nameless permission companion above: an event
-        # that names no tool is evidence about no tool and cannot contradict
-        # the question in the slot. A Stop's or StopFailure's `add` still
-        # clears — those mark the turn ending, which takes the dialog with it.
-        if event == "add" and msg.get("hook") == "Notification":
-            return
-        # A helper's tool call does not take a routed pop-up off the screen.
-        if (msg.get("agent_id") and event.startswith("tool_") and any(
-                r.kind == "question"
-                for r in self._lead_session_routes(session_id))):
             return
         if (event == "add" and msg.get("hook") == "Stop"
                 and session_id in self._pending_questions
@@ -9020,6 +9784,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         parked: bool = False, quiet: bool = False, subagent_type: str = "",
         origin_stamp: str = "", machine_prompt: bool = False,
         source: str = "", own_prompt: bool = False, error_kind: str = "",
+        peer_prompt: bool = False, question_held: bool = False,
     ) -> bool:
         """Apply one hook event to the state Dark Army keeps for `session_id`.
 
@@ -9054,22 +9819,67 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          parked=parked, quiet=quiet, subagent_type=subagent_type,
                          now=time.time(), now_mono=time.monotonic(),
                          machine_prompt=machine_prompt, source=source,
-                         own_prompt=own_prompt, error_kind=error_kind)
+                         own_prompt=own_prompt, error_kind=error_kind,
+                         peer_prompt=peer_prompt, question_held=question_held)
+        # A helper's ask holds `waiting` above everything: every step runs on
+        # the true state underneath, and the cover goes back after it.
+        covered = before is not None and bool(self._helper_asks(session_id))
+        if covered:
+            under = before.get("under_ask") or before.get("state")
+            if event == "permission" and self._main_prompt_open(session_id):
+                under = "waiting"
+            before["under_ask"] = before["state"] = under
+        # What an open question, or the main thread's prompt beside a helper's
+        # own traffic, keeps: the step still runs for the rest.
+        helper_event = bool(agent_id) or event in ("subagent_start",
+                                                   "subagent_stop")
+        kept = ({key: before.get(key)
+                 for key in ("state", "tool_name", "tool_snag")}
+                if before is not None and (
+                    question_held
+                    or (helper_event and self._main_prompt_open(session_id)))
+                else None)
         if (before is not None or event != "compact") and self._compactions().note(
                 session_id, event, hook, agent_id, step.now):
             self._push_when_compaction_lapses()
         apply = self._STATE_STEPS.get(event)
+        # No helper's start or end replaces or forgets a parent with a
+        # question, or a helper's ask, up.
+        if (question_held or covered) and agent_id and event in ("session_start", "dismiss"):
+            apply = None
+        if covered and event == "permission":
+            # An ask or its reminder moves nothing underneath.
+            apply = None
+            before["last_event"] = step.now
+            if tool_name:
+                before["tool_name"] = tool_name
         if apply is not None and apply(self, session_id, step) is False:
+            self._cover_with_ask(session_id)
             return False
+        if kept is not None:
+            entry = self._session_states.get(session_id)
+            if entry is not None:
+                # A permission prompt is a wait of its own and stands.
+                if event == "permission" and entry.get("state") == "waiting":
+                    kept.pop("state")
+                for key, value in kept.items():
+                    if value is None:
+                        entry.pop(key, None)
+                    else:
+                        entry[key] = value
         after = self._after_state_step(session_id, step, pid, origin_stamp)
         if after is None:
             return before is not None
+        if covered:
+            self._cover_with_ask(session_id)
         # A standing wait keeps its clock: a reminder about it, or a helper's
         # tool call beside it, must not make the row leave Needs you and come
         # back as new. Every other event ends the stretch. Only the waiting
         # hysteresis reads it (`_quiet_for`).
-        if was_since is not None and self._wait_stood(
-                session_id, event, step, was_state, after["state"]):
+        if was_since is not None and (
+                (question_held and was_state == "waiting" == after["state"])
+                or self._wait_stood(
+                    session_id, event, step, was_state, after["state"])):
             after["wait_stood_monotonic"] = was_since
         else:
             after.pop("wait_stood_monotonic", None)
@@ -9244,6 +10054,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         executor's reap pops from the same dict."""
         for row in list(self._permission_requests.values()):
             if (row.get("via") == "hook"
+                    and not row.get("agent_id")
                     and row.get("session_id") == session_id
                     and not row.get("verdict")
                     and 0 <= now - float(row.get("asked_at") or 0)
@@ -9370,15 +10181,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if not machine and not own and (
                     policy is None or session_id not in policy.sending()):
                 self.__dict__.get("_limit_stops", {}).pop(session_id, None)
-            self._step_prompt(session_id, step.now, machine=machine)
+            self._step_prompt(session_id, step.now, machine=machine,
+                              held=getattr(step, "question_held", False))
             self._lead_note_started(session_id, who)
             if not machine:
-                self._fast_prompted(session_id, who)
+                peer = bool(getattr(step, "peer_prompt", False))
+                self._fast_prompted(session_id, "peer" if peer else who)
         else:
             self._touch_session(session_id, step.now)
 
     def _step_prompt(self, session_id: str, now: float,
-                     machine: bool = False) -> None:
+                     machine: bool = False, held: bool = False) -> None:
         """A `UserPromptSubmit`: the session is thinking again.
 
         A *machine* prompt (a helper's hand-back, a background task's
@@ -9425,7 +10238,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # that was dismissed (or settled from a card) is over, so the next
         # one must list and buzz.
         store = getattr(self, "_inbox_acks", None)
-        if store is not None:
+        # A hand-back beside an open question moved nothing on.
+        if store is not None and not held:
             try:
                 store.forget_waiting(session_id)
             except Exception:  # pragma: no cover - a hide never fails a hook
@@ -9633,7 +10447,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if not sid or not reason:
                 continue
             current[sid] = reason
-            if seen.get(sid) != reason:
+            if (seen.get(sid) != reason
+                    and sid not in self.__dict__.get("_repeat_waits", ())):
                 try:
                     self.analytics().track("session_wait_started", {
                         "reason": reason,
@@ -9647,6 +10462,184 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     sid in self._active_notifications) == "waiting":
                 current[sid] = reason
         self._waiting_reasons_seen = current
+
+    def _apply_question_facts(self, snapshot: dict) -> None:
+        """Settle and relist open questions against the transcripts this pass
+        read. Loop only; every row's private tag is popped, applied or not."""
+        seen = self.__dict__.setdefault("_ask_seen", {})
+        changed = False
+        facts = [(entry.get("session_id"), entry.pop("_question_fact"))
+                 for rows in snapshot.values() if isinstance(rows, list)
+                 for entry in rows if "_question_fact" in entry]
+        for sid, fact in facts:
+            row = self._session_states.get(sid)
+            if fact is not None and row is not None:
+                changed = self._apply_question_fact(sid, row, fact,
+                                                    seen) or changed
+        if not changed:
+            return
+        self._persist_sessions()
+        self._notify_activity()
+        if self._observers:
+            self._notify_observers("on_notification_change",
+                                   self._notification_snapshot())
+
+    def _apply_question_fact(self, sid: str, row: dict, fact: dict,
+                             seen: dict) -> bool:
+        """One session's reading; whether anything moved."""
+        pending = self._pending_questions.get(sid) or {}
+        held = str(pending.get("id") or "")
+        doubt = self.__dict__.setdefault("_ask_doubt", {})
+        if held and fact["settled"] == held:
+            doubt.pop(sid, None)
+            seen.pop(sid, None)
+            self._settle_question(sid, row, held, fact["how"])
+            return True
+        if sid in doubt:
+            asked, since = doubt[sid]
+            if asked != held or fact["open"] == asked:
+                del doubt[sid]
+            elif fact["started"] > since:
+                # A pass begun after the event does not know the ask at all:
+                # the event meant what it always did.
+                del doubt[sid]
+                self._drop_doubted_question(sid, row, held)
+                return True
+        ask = fact["open"]
+        listed = row.get("state") == "waiting" and bool(pending)
+        if (not ask or listed or ask == row.get("ask_closed")
+                or row.get("state") == "error"
+                or limit_resume.is_limit_card(
+                    self._active_notifications.get(sid))):
+            seen.pop(sid, None)
+            return False
+        first = seen.get(sid)
+        if first is None or first[0] != ask:
+            first = seen[sid] = (ask, time.monotonic())
+        if (time.monotonic() - first[1] < ASK_RELIST_SECONDS
+                or not self._same_process(sid, fact["at"])):
+            return False
+        seen.pop(sid, None)
+        why = ("restart" if fact["at"] < getattr(self, "_wall_started", 0.0)
+               else "hidden")
+        self._hold_question_again(sid, fact["words"], why, fact["at"])
+        return True
+
+    def _drop_doubted_question(self, sid: str, row: dict, held: str) -> None:
+        # Not known is never answered: an ask written late is still open, so
+        # nothing marks it closed and the file can list it again.
+        self._clear_question_words(sid, row, held, closed=False)
+        self._drop_waiting_card(sid, "the session resumed")
+        if self._helper_asks(sid):
+            if not self._main_prompt_open(sid):
+                row["under_ask"] = "working"
+            self._end_needs_you(sid, "self_resumed")
+        elif (row.get("state") == "waiting"
+                and sid not in self._prompts_by_session()):
+            row["state"] = "working"
+            self._end_needs_you(sid, "self_resumed")
+        # A routed pop-up follows the question, however it left.
+        self._lead_route_state(sid)
+        logger.info("Question dropped for %s: the transcript does not know it",
+                    sid[:12])
+
+    def _clear_question_words(self, sid: str, row: dict, ask_id: str,
+                              closed: bool = True) -> None:
+        self._pending_questions.pop(sid, None)
+        if str((self._questions.get(sid) or {}).get("id") or "") == ask_id:
+            self._questions.pop(sid, None)
+        if ask_id and closed:
+            row["ask_closed"] = ask_id
+        capture = getattr(self, "_decisions", None)
+        if capture is not None:
+            capture.question_clear(sid)
+
+    def _settle_question(self, sid: str, row: dict, ask_id: str,
+                         how: str) -> None:
+        """The transcript says the ask is over: the words go, its wait ends,
+        and a row waiting on it moves on."""
+        waiting = row.get("state") == "waiting"
+        self._clear_question_words(sid, row, ask_id)
+        prompted = sid in self._prompts_by_session()
+        if self._wait_cause(sid) == "question":
+            self._end_needs_you(sid, "person")
+        after = "idle" if how == "dropped" else "working"
+        if self._helper_asks(sid) and not self._main_prompt_open(sid):
+            row["under_ask"] = after
+        if waiting and prompted:
+            # A permission prompt still holds the row.
+            self._begin_wait(sid, "permission")
+        elif waiting:
+            row["state"] = after
+            if self._wait_cause(sid) == "permission":
+                self._end_needs_you(sid, "person")
+        self._lead_route_state(sid)
+        logger.info("Question settled for %s: %s", sid[:12], how or "answered")
+
+    def _process_started(self, pid: int,
+                         provider: Optional[str]) -> Optional[float]:
+        """When the session's process was created, or None when it is not the
+        session's or cannot be read."""
+        if not _pid_is_session_now(pid, provider):
+            return None
+        try:
+            return psutil.Process(pid).create_time()
+        except (psutil.Error, OSError, SystemError):
+            return None
+
+    def _session_process(self, sid: str) -> tuple:
+        """`(pid, provider)` of the row. Loop only: finding the pid writes it
+        to the row."""
+        row = self._session_states.get(sid)
+        if row is None:
+            return None, None
+        return (self._ensure_session_pid(sid, row),
+                self._session_provider(sid))
+
+    def _same_process(self, sid: str, asked_at: float,
+                      process: Optional[tuple] = None) -> bool:
+        """Whether the process that showed this dialog is still the one: a
+        killed and resumed session does not show the one that died with it.
+        Not readable is no. Off the loop, pass `process` as read on it."""
+        row = self._session_states.get(sid)
+        if row is None or not asked_at:
+            return False
+        floor = row.get("started_floor")
+        if floor and asked_at < floor:
+            return False
+        pid, provider = process or self._session_process(sid)
+        if not pid:
+            return False
+        started = self._process_started(pid, provider)
+        return started is not None and started <= asked_at
+
+    def _hold_question_again(self, sid: str, reading: dict, why: str,
+                             asked_at: float = 0.0) -> None:
+        """Put an open question back under Needs you. `_begin_wait` does
+        nothing while its wait record is open, so nobody is called twice."""
+        row = self._session_states.get(sid)
+        held = self._clamped_reading(reading)
+        if row is None or not held:
+            return
+        self._pending_questions[sid] = held
+        row.update(state="waiting", tool_name="AskUserQuestion")
+        if self._helper_asks(sid):
+            row["under_ask"] = "waiting"
+        row.pop("tool_snag", None)
+        # The age is this ask's own, never an earlier one's.
+        ask = str(held.get("id") or "")
+        if not row.get("ask_at") or row.get("ask_at_id") != ask:
+            row.update(ask_at=asked_at or time.time(), ask_at_id=ask)
+        self._begin_wait(sid, "question")
+        since = max(0.0, time.time() - float(row["ask_at"]))
+        try:
+            self.track_event("question_relisted", {
+                "why": why, "seconds": 5 * int(since // 5),
+                "helpers": bool(row.get("subagents"))})
+        except Exception:
+            logger.debug("relisted question not counted", exc_info=True)
+        logger.info("Question relisted for %s: %s", sid[:12], why)
+        self._persist_sessions()
 
     def _apply_grok_finished_demote(self, snapshot: dict) -> None:
         """Idle hook state and drop leftover Stop cards for finished Grok.
@@ -9782,10 +10775,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     and not self._in_tool_call(entry)
                     # Still running in a terminal Dark Army hosts: the roster
                     # will not bring it back (`_hosted_and_running`).
-                    and not self._hosted_and_running(sid)
-                    and not self._kept_for_answer(sid, entry))
+                    and not self._hosted_and_running(sid))
 
-        doomed =[sid for sid, entry in self._session_states.items() if expired(sid, entry)]
+        quiet = [(sid, entry) for sid, entry in self._session_states.items()
+                 if expired(sid, entry)]
+        doomed = [sid for sid, entry in quiet
+                  if not self._kept_for_answer(sid, entry)]
+        # Kept, but only for an answer that is going nowhere by itself: no run
+        # place (`_claiming_session_ids`). Replaced on every sweep.
+        self._kept_stuck_answer = frozenset(
+            sid for sid, _entry in quiet
+            if sid not in doomed and not self._answer_still_travels(sid))
         for sid in doomed:
             logger.info("Session %s went quiet past the timeout; forgetting it", sid[:12])
             self._forget_session(sid, "evicted")
@@ -10334,7 +11334,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     # disagree about whether a row belongs in "Needs you".
 
     def _session_waiting_on_question(self, session_id: str) -> bool:
-        """True when an answer burst may still reach this session's dialog.
+        """The label's answer to "is a dialog up": `can_type`'s gate, and the
+        press's own rule for Grok, an ask without an id and an ask the
+        transcript does not know (`_question_proof`).
 
         Hook-tracked sessions enter `waiting` on the ask's PreToolUse. Grok
         writes the asking turn to chat_history while the dialog is up, so a
@@ -11450,14 +12452,16 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                            for row in self._permission_requests.values()):
             return
         held = self._grok_ask_words.get(mark)
+        found_in = ""
         if held is not None:
             words = held[1]
         else:
-            words = self._grok_words(
-                grok_events.permission_request_detail(events_path), msg)
+            words, found_in = self._grok_words(
+                grok_events.permission_request_detail(events_path), msg,
+                str(directory / "updates.jsonl"))
             self._trim_grok_words()
             self._grok_ask_words[mark] = (events_path, words)
-        tool_name, description, input_preview = words
+        tool_name, description, input_preview, ask_command = words
         asked_at = time.time()
         rid = "grok-" + hashlib.sha1(
             (session_id + str(asked_at)).encode("utf-8")).hexdigest()[:16]
@@ -11468,12 +12472,56 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         row = {"request_id": rid, "session_id": session_id,
                "tool_name": tool_name, "description": description,
                "input_preview": input_preview, "ask_mark": mark,
+               "ask_command": ask_command,
                "asked_at": asked_at, "events_path": events_path,
                "via": "grok", "provider": "grok"}
         self._permission_requests[rid] = row
         self._count_on_session(session_id, "permission_asks")
         self._log_permission(row, "permission_ask")
+        if found_in:
+            self._track_grok_worded(row, found_in)
         self._schedule_display_push()
+
+    @staticmethod
+    def _grok_unanswerable(row: dict) -> str:
+        """Why this Grok row can only be answered in its terminal, or "".
+
+        A press is offered only for a shell command the row shows whole."""
+        tool = row.get("tool_name")
+        if tool and tool != GROK_SHELL_TOOL:
+            return GROK_NOT_A_COMMAND_REFUSAL
+        command = row.get("ask_command") or ""
+        if not command:
+            return GROK_UNKNOWN_COMMAND_REFUSAL
+        if clip(command, MAX_PROMPT_DESCRIPTION_CHARS) != command:
+            return GROK_CLIPPED_REFUSAL
+        # A blank at the end is lost on a screen row, so it could never match.
+        if not command.isprintable() or command != command.rstrip():
+            return GROK_SCREEN_REFUSALS["unclear"]
+        return ""
+
+    def _track_grok_worded(self, row: dict, found_in: str) -> None:
+        """`grok_ask_worded`: whether the row can be answered and where its
+        command came from. No words, lengths or ids."""
+        words = {"": "known",
+                 GROK_CLIPPED_REFUSAL: "clipped",
+                 GROK_UNKNOWN_COMMAND_REFUSAL: "unknown",
+                 GROK_NOT_A_COMMAND_REFUSAL: "not_a_command",
+                 GROK_SCREEN_REFUSALS["unclear"]: "unclear",
+                 }[self._grok_unanswerable(row)]
+        try:
+            self.analytics().track("grok_ask_worded", {
+                "words": words, "found_in": found_in})
+        except Exception:  # pragma: no cover - a count never breaks an ask
+            logger.debug("grok_ask_worded not counted", exc_info=True)
+
+    def _track_grok_answer(self, verdict: str, outcome: str) -> None:
+        """`grok_answer_checked`: the press and what the check found."""
+        try:
+            self.analytics().track("grok_answer_checked", {
+                "verdict": verdict, "outcome": outcome})
+        except Exception:  # pragma: no cover - a count never breaks a press
+            logger.debug("grok_answer_checked not counted", exc_info=True)
 
     def _trim_grok_words(self) -> None:
         """Make room for one more, oldest settled request first. An open one
@@ -11487,15 +12535,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 spare -= 1
 
     @staticmethod
-    def _grok_words(detail: dict, msg: dict) -> tuple:
-        """(tool, description, preview) for a Grok row: Grok's own log first,
-        the hook message second. A logged command also makes the preview, so
-        a message cannot put other words beside it."""
+    def _grok_words(detail: dict, msg: dict, updates_path: str) -> tuple:
+        """((tool, description, preview, command), found_in) for a Grok row.
+
+        Grok's own records first — the permission line, else the one open
+        call — and the hook message only where both are silent. A recorded
+        command makes the description and the preview, so a message cannot
+        put other words beside it, and is returned exact and unclipped; a
+        message's words never fill it."""
         tool_name = str(detail.get("tool_name") or msg.get("tool_name") or "")
         tool_input = detail.get("tool_input")
         tool_input = tool_input if isinstance(tool_input, dict) else {}
-        command = str(detail.get("command")
-                      or tool_input.get("command") or "").strip()
+        command = detail.get("command") or tool_input.get("command")
+        command = command if isinstance(command, str) else ""
+        found_in = "log" if command else "none"
+        if not command:
+            command = grok_events.open_call_command(updates_path, tool_name)
+            if command:
+                found_in = "call"
         description = (command
                        or str(detail.get("description") or "").strip()
                        or str(msg.get("description") or "").strip()
@@ -11506,9 +12563,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                                  default=str)
         else:
             preview = str(msg.get("input_preview") or "")
-        return (tool_name,
-                clip(description, MAX_PROMPT_DESCRIPTION_CHARS),
-                clip(preview, MAX_PROMPT_INPUT_CHARS))
+        return ((tool_name,
+                 clip(description, MAX_PROMPT_DESCRIPTION_CHARS),
+                 clip(preview, MAX_PROMPT_INPUT_CHARS),
+                 command), found_in)
 
     def _grok_recorded_cwd(self, session_id: str) -> str:
         """cwd the roster last attributed to this Grok session, or ''.
@@ -12273,6 +13331,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._enrolled_memo = (key, now, memo)
         return memo
 
+    def _standing_roles(self) -> dict:
+        """`{session_id: role}` for the live Lead Agents tabs, the Chief, the
+        Delivery and the Scout Agent; a stronger role wins over `lead`."""
+        # The record and the terminal table alone: `_mission_session_ids`
+        # builds the `mission` snapshot, which unbinds and saves.
+        lead = set()
+        for _tab, entry, _term, sid in self._open_lead_tabs():
+            lead.update((sid, str(entry.get("session_id") or "")))
+        lead.discard("")
+        out = {sid: "lead" for sid in lead}
+        for sid in self._chief_session_ids():
+            out[sid] = "chief"
+        for sid in self._delivery_session_ids():
+            out[sid] = "delivery"
+        for sid in self._standing_session_ids("scout"):
+            out[sid] = "scout"
+        return out
+
     def _collect_agent_stubs(self) -> list[dict]:
         """Snapshot the live session fields into plain dicts. Cheap and must run
         on the event-loop thread so it never races with _session_states mutation;
@@ -12297,6 +13373,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._samples.keep_only(categories.keys())
         stubs: list[dict] = []
         seen: set[str] = set()
+        # Which conversations are a standing agent's right now, for the
+        # costs page: collected here on the loop, written by `_spend_refresh`.
+        self._standing_role_ids = self._standing_roles()
         enrolled_memo = self._enrolled_memo_for_pass()
 
         def enrolled(cwd: str) -> str:
@@ -12829,6 +13908,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if store is None:
             self._spend = spend_today.unavailable()
             return self._spend
+        if self.__dict__.get("_standing_role_ids"):
+            self._note_standing_roles(store)
         cache = self.__dict__.get("_spend")
         at = self.__dict__.get("_spend_at")
         now = time.monotonic()
@@ -12856,8 +13937,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._spend_day = today
         return self._spend
 
+    def _note_standing_roles(self, store) -> None:
+        """Keep the roles `_collect_agent_stubs` saw, each id written once.
+        Executor-only."""
+        seen = self.__dict__.get("_standing_noted") or {}
+        fresh = {sid: role for sid, role in
+                 (self.__dict__.get("_standing_role_ids") or {}).items()
+                 if seen.get(sid) != role}
+        if not fresh:
+            return
+        try:
+            store.note_session_roles(fresh)
+        except Exception:
+            logger.debug("standing roles not noted", exc_info=True)
+            return
+        self._standing_noted = {**seen, **fresh}
+
     def spend_snapshot(self) -> dict:
-        """The `spend` section of `/api/state` (Mac panel only). On the
+        """The `spend` section of `/api/state`, on both apps. On the
         loop; a copy of the executor's memo. Before the first composition it
         is the last figure known for today (read once, only while the store
         is not open), marked `counting`, else `{"available": False}`."""
@@ -12977,6 +14074,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         from . import grok_events
         from . import grok_usage
 
+        #: When this pass began reading, for the question facts it tags.
+        read_at = time.time()
         cache = self.__dict__.setdefault("_stats_cache", ss.StatsCache())
         grok_usage_cache = self.__dict__.setdefault(
             "_grok_usage_cache", grok_usage.UsageCache())
@@ -13086,6 +14185,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     park_max=SUBAGENT_PARK_MAX_SECONDS,
                     moving=(None if stub.get("_held_asked")
                             else self._life().moving(sid)))
+                ids += [row["agent_id"] for row in self._helper_asks(sid)
+                        if row["agent_id"] not in ids]
                 if ids != live:
                     stub = {**stub, "subagents": len(ids), "subagent_ids": ids}
                 parsed.append((stub, transcript, stats))
@@ -13206,11 +14307,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # session that is not stopped on a question, which is nearly all.
             # Two sources, transcript first. It is the better one — it carries
             # the real tool_use id, so an answer aimed at a question the
-            # terminal has already dealt with can miss — but it is empty for
-            # the whole time the dialog is up, because Claude Code writes the
-            # asking turn only alongside the answer. The hook's copy fills
-            # exactly that gap and is superseded the moment the transcript
-            # catches up.
+            # terminal has already dealt with can miss — but it may not hold
+            # the asking turn yet. The hook's copy fills exactly that gap and
+            # is superseded the moment the transcript catches up.
             # The whole dialog beside the flat first question, from one
             # source at a time — pairing a transcript's flat question with a
             # hook-held list could describe two different dialogs. The flat
@@ -13223,12 +14322,20 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if capture:
                 for result in results:
                     capture.submit("observed_question_result", sid, **result)
-            if stats.question:
+            # An ask the hooks or the transcript have closed is not drawn,
+            # whichever source still holds its words.
+            closed = str((self._session_states.get(sid) or {})
+                         .get("ask_closed") or "")
+            if stats.question and not (
+                    closed and stats.question.get("id") == closed):
                 question = stats.question
                 questions = list(stats.questions)
             else:
                 pending = self._pending_questions.get(sid, {})
-                if any(result["source_id"] == pending.get("id") for result in results):
+                over = {closed, getattr(stats, "question_settled", "")} - {""}
+                if pending.get("id") in over or any(
+                        result["source_id"] == pending.get("id")
+                        for result in results):
                     pending = {}
                 question = {k: v for k, v in pending.items()
                             if k != "questions"}
@@ -13237,6 +14344,20 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 questions = [dict(question, index=0)]
             entry["question"] = question
             entry["questions"] = questions
+            if (stub.get("provider") or "claude") == "claude" and (
+                    self._pending_questions.get(sid) or stats.question):
+                # Observed here, applied and popped on the loop
+                # (`_apply_question_facts`).
+                entry["_question_fact"] = {
+                    "open": str(stats.question.get("id") or ""),
+                    "words": dict(stats.question,
+                                  questions=list(stats.questions))
+                    if stats.question else {},
+                    "at": getattr(stats, "question_at", 0.0),
+                    "settled": getattr(stats, "question_settled", ""),
+                    "how": getattr(stats, "question_settled_how", ""),
+                    "started": read_at,
+                }
             # And the freshest reading, kept for `answer_question` and
             # `answer_questions` to check a verdict against — the daemon
             # caches no snapshot, and an action handler must not re-parse a
@@ -13848,7 +14969,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         cards = {sid: card for sid, card in
                  list(self._active_notifications.items())
                  if not self._limit_will_resume(sid)}
-        alerting.clear_resolved(policy, out, cards)
+        rearm = self.__dict__.setdefault("_card_rearm", set())
+        renewed = set(rearm)
+        rearm -= renewed
+        alerting.clear_resolved(
+            policy, out, cards, renewed=renewed,
+            standing=set(self.__dict__.get("_reminders") or ()))
         # Open permission prompts ride into the same evaluation rather than
         # alerting from `_handle_channel_message` directly, and the detour is
         # the point: the relay handler knows a port and a request id, while the
@@ -13938,6 +15064,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._router_refresh()
         # Where each project's work waits, memoised (`work_road_snapshot`).
         self._work_road_refresh()
+        self._tag_helper_ask_facts(out)
         return out
 
     def _decide_battery_buzz(self) -> None:
@@ -15378,6 +16505,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # it does not make Dark Army's stranded words the person's.
         if keys[handle].at == now and not self._dialog_on(handle, session_id):
             self.__dict__.setdefault("_box_key_at", {})[handle] = now
+        # In line behind another entry: an Enter there starts a turn, unless
+        # it answers a dialog (`steering.prompts_sent`).
+        if (b"\r" in blob and steering.running_entry() is not None
+                and not self._dialog_on(handle, session_id)):
+            steering.note_enters(blob)
         logger.debug("typed %d raw bytes into the terminal of %s",
                      len(blob), session_id[:12])
         return True, ""
@@ -15506,9 +16638,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
 
     def _question_open(self, session_id: str) -> bool:
         """Whether a question dialog is up on the session, by the snapshot's
-        record or the hook's own (which the snapshot trails)."""
-        return bool(self._questions.get(session_id)
-                    or self._pending_questions.get(session_id))
+        record or the hook's own (which the snapshot trails), less an ask
+        already known to be closed."""
+        return bool(self._held_ask(session_id))
 
     # --- the person's draft -------------------------------------------------
 
@@ -15840,9 +16972,73 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.debug("could not look for a dialog", exc_info=True)
             return True
 
+    def _screen_reads(self, handle: str) -> bool:
+        """Whether the screen's two readings can be made at all, so a hit of
+        `_answer_hint_on`'s that is only its "unsure is yes" is not counted as
+        something seen."""
+        try:
+            read = getattr(self._pty, "screen", None)
+            screen = read(handle) if read else None
+            if screen is not None and hasattr(screen, "lines"):
+                input_draft.window_over_box(screen)
+                input_draft.answer_hint(screen)
+            return True
+        except Exception:
+            logger.debug("could not read a screen", exc_info=True)
+            return False
+
+    def _dialog_in_the_way(self, handle: str, session_id: str = "") -> str:
+        """Why no byte of a line of Dark Army's may go to this terminal now:
+        `"screen"` (the screen says so), `"record"` (a permission prompt or a
+        question is reported on one of the terminal's sessions), `"unsure"`
+        (the check failed, which counts as open) or `""`. The sessions are
+        the one given, the terminal's bound one and every one with its pid:
+        the bound name can trail a `/clear`."""
+        hit = self._answer_hint_on(handle)
+        if hit and self._screen_reads(handle):
+            return "screen"
+        # A screen that could not be read still stops the line.
+        unseen = "unsure" if hit else ""
+        try:
+            get = getattr(self._pty, "get", None)
+            term = get(handle) if get else None
+            sids = {session_id, str(getattr(term, "session_id", "") or "")}
+            pid = getattr(term, "pid", 0)
+            if pid:
+                sids.update(sid for sid, st in list(self._session_states.items())
+                            if st.get("pid") == pid)
+            sids.discard("")
+            if not sids:
+                return unseen            # no session: the screen decides
+            prompts = self._prompts_by_session()
+            if any(sid in prompts or self._question_open(sid) for sid in sids):
+                return "record"
+            return unseen
+        except Exception:
+            logger.debug("could not look for a reported dialog", exc_info=True)
+            return "unsure"
+
+    def _last_look(self, handle: str, session_id: str = ""):
+        """`typed_line.Port.hint` for one line: True while a dialog is in the
+        way, counted once per line it stops."""
+        counted: list = []
+
+        def look() -> bool:
+            seen_by = self._dialog_in_the_way(handle, session_id)
+            if seen_by and not counted:
+                counted.append(True)
+                try:
+                    self.track_event("typed_line_prompt_met",
+                                     {"seen_by": seen_by})
+                except Exception:
+                    logger.debug("could not count a dialog", exc_info=True)
+            return bool(seen_by)
+
+        return look
+
     # --- a typed line, watched (`typed_line.py`) ----------------------------
 
-    def _line_watch(self, handle: str):
+    def _line_watch(self, handle: str, session_id: str = ""):
         """What `typed_line` needs of this terminal, over the write."""
         return SimpleNamespace(
             read=lambda: self._line_box(handle),
@@ -15851,7 +17047,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self.__dict__.get("_prompt_submits", {}).get(sid, 0)),
             done=self._line_done,
             stamp=self._line_stamp,
-            hint=lambda: self._answer_hint_on(handle),
+            hint=self._last_look(handle, session_id),
             way=lambda: self._clear_the_way(handle))
 
     def _line_box(self, handle: str) -> Optional[input_draft.Reading]:
@@ -15910,9 +17106,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 return False
             if self._session_provider(sid) not in (None, "claude"):
                 return False
-            if sid in self._prompts_by_session() or self._question_open(sid):
-                return False
-            if self._answer_hint_on(line.handle):
+            if self._dialog_in_the_way(line.handle, sid):
                 return False
             pressed = self.__dict__.get("_box_key_at", {}).get(line.handle)
             if pressed is not None and pressed > line.at:
@@ -16378,7 +17572,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         self.__dict__.setdefault("_typed_sent", {})[
                             session_id] = record
 
-            watch = self._line_watch(handle)
+            watch = self._line_watch(handle, session_id)
 
             port = typed_line.Port(
                 # Each piece marks the lane touched, then goes.
@@ -16715,6 +17909,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         snapshot = self._enrich_agent_stubs(self._collect_agent_stubs())
         self._apply_grok_live_subagents(snapshot)
         self._apply_grok_finished_demote(snapshot)
+        self._apply_helper_ask_facts(snapshot)
+        self._apply_question_facts(snapshot)
         self._collaboration = collaboration.build(
             snapshot, (getattr(self, "_board_state", None) or {}).get("cards", []))
         self._mesh = collaboration.legacy_mesh(self._collaboration)
@@ -17142,6 +18338,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             )
             self._apply_grok_live_subagents(snapshot)
             self._apply_grok_finished_demote(snapshot)
+            try:
+                self._apply_helper_ask_facts(snapshot)
+            except Exception:
+                logger.warning("the helper ask pass failed", exc_info=True)
+            try:
+                self._apply_question_facts(snapshot)
+            except Exception:
+                logger.warning("the question pass failed", exc_info=True)
             try:
                 self._note_waiting_reasons(snapshot)
             except Exception:
@@ -17763,6 +18967,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for alert in held:
             sid = str(alert.get("session_id") or "")
             if sid not in cards:
+                # The buzz never reached the phone: it may fire again.
+                self.__dict__.setdefault("_card_rearm", set()).add(sid)
                 self._ledger_quietly([alert], "dropped:card_gone",
                                      banner=banner, held_seconds=grace)
             elif policy is not None and policy.is_muted(sid):
@@ -19267,6 +20473,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._refinement_receipts.pop(sid, None)
         self._grok_origin_probed.pop(sid, None)
         self._lead_route_forget(sid)
+        self._end_session_asks(sid)
         state = self._session_states.pop(sid, None)
         self._turn_failed().discard(sid)
         self._compactions().forget(sid)
@@ -19292,6 +20499,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._low_priority_sent.pop(sid, None)
         self.__dict__.get("_prompt_submits", {}).pop(sid, None)
         self.__dict__.get("_own_submits", {}).pop(sid, None)
+        for held in ("_peer_submits", "_ask_marks", "_reminders"):
+            self.__dict__.get(held, {}).pop(sid, None)
+        for marks in ("_peer_turn", "_repeat_waits", "_card_rearm"):
+            self.__dict__.get(marks, set()).discard(sid)
         # The Chief's marks count from those submits, so they go with them.
         for mark in ("handed", "nudges", "follow_ups"):
             (self.__dict__.get("_chief") or {}).get(mark, {}).pop(sid, None)
@@ -19302,6 +20513,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._ai_title_cache.pop(sid, None)
         self._last_metric_sample.pop(sid, None)
         self._pending_questions.pop(sid, None)
+        for memory in ("_ask_doubt", "_ask_seen", "_answer_doors"):
+            self.__dict__.get(memory, {}).pop(sid, None)
         # `getattr`, like `_decisions` below: half-built daemons in tests.
         getattr(self, "_fleet_calls", {}).pop(sid, None)
         # A Dark Army-owned terminal outlives the session id it was named for:
@@ -20403,7 +21616,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          "_maintenance_task", "_factory_task", "_scout_task",
                          "_recheck_task", "_standing_open_task", "_backup_task",
                          "_offsite_task",
-                         "_analytics_review_task")
+                         "_analytics_review_task", "_stall_task")
 
     #: Stores closed at shutdown, after the decision log, each then cleared.
     _CLOSED_AT_SHUTDOWN = ("_event_log", "_access_log", "_buzz_ledger", "_board")
@@ -20722,6 +21935,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._magpie_start()
         self._agents_poller.start()
         self._start_cpu_watch()
+        self._stall_task = asyncio.create_task(
+            stall_watch.watch(self.track_event))
         try:
             tracker = self.analytics()
             tracker.start()

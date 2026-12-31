@@ -21,7 +21,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from dark_army_daemon import (channel_server, chief, chief_confirm, chief_reply,
-                              chief_waiting, devices, paths, steering,
+                              chief_waiting, devices, lead_permission, paths,
+                              steering,
                               waiting_numbers)
 from dark_army_daemon.api_server import BOT_CHIEF_REFUSAL, ApiServer
 from tests.test_chief_agent import _pool, chief_checkout  # noqa: F401
@@ -2665,3 +2666,86 @@ async def test_a_late_or_crossed_reply_still_counts(chat, monkeypatch):
     c.says("go on then")
     got = await c.call("answer")
     assert got["ok"] and "**1.** First?" in got["detail"], got
+
+
+HEADED = ("**Is the old file kept?** Yes, it is.\n\n"
+          "**Is it slower?** Very unlikely; nothing else runs.\n\n"
+          "**What changes for the list?**\n\n- one row\n- one sound")
+
+
+async def _peer(d):
+    await d._handle_message({
+        "event": "dismiss", "hook": "UserPromptSubmit", "session_id": "dl",
+        "peer_prompt": True})
+
+
+@pytest.mark.asyncio
+async def test_peer_message_keeps_the_leads_later_report_with_the_chief(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _staff_tab(d, monkeypatch)
+    state = d._chief_state()
+    await _prompted(d)
+    await _ends_asking(d)
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "dl", "last_text": ASKED_CHIEF}]}
+    assert d._chief_answers(state, time.time())
+    await _peer(d)
+    assert d._chief_follow_up(state, "dl", time.time()) is None
+    assert "dl" in state["follow_ups"]
+    await d._handle_message({
+        "event": "dismiss", "hook": "UserPromptSubmit", "session_id": "dl",
+        "machine_prompt": True})
+    await _ends_asking(d)
+    assert not _waits(d)
+    _pool(d, monkeypatch, {"main": "dl"}, {"dl": "sleeping"})
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "dl", "last_text": HEADED, "name": "x"}]}
+    assert "Is it slower" in " ".join(
+        d._chief_asks(state, now=time.time()))
+
+
+@pytest.mark.asyncio
+async def test_peer_message_turn_still_calls_with_its_own_question(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _staff_tab(d, monkeypatch)
+    await _prompted(d)
+    await _ends_asking(d)
+    assert not _waits(d)
+    d._agents_snapshot_cache = {"sleeping": [
+        {"session_id": "dl", "last_text": ASKED_CHIEF}]}
+    d._chief_answers(d._chief_state(), time.time())
+    await _peer(d)
+    await _ends_asking(d)
+    assert _waits(d)
+
+
+@pytest.mark.asyncio
+async def test_peer_message_imitating_the_person_or_the_chief_gains_nothing(
+        daemon, monkeypatch):
+    d, _store = daemon
+    _staff_tab(d, monkeypatch)
+    state = d._chief_state()
+    monkeypatch.setattr(d, "_lead_of", lambda sid: ("main", "term", None))
+    state["work"] = {"main": {"open": True}}
+    state["grants"] = {"c": {"state": lead_permission.TAKEN_BACK,
+                             "tab": "main", "terminal": "term",
+                             "typed": False}}
+    # It lands just where the Chief Agent's own typed line would.
+    await _peer(d)
+    await _ends_asking(d)
+    assert _waits(d)
+    assert "dl" not in d.__dict__.get("_fast_person", set())
+    assert state["work"]["main"]["open"] is False
+    assert state["grants"]["c"]["typed"] is False
+    # A peer lands ahead of the take-back notice's own prompt: the notice is
+    # still Dark Army's line, and the prompt after it is the person's.
+    state["handed"]["dl"] = {
+        "text": "", "submits": d._prompt_submits["dl"],
+        "peers": d._peers("dl")}
+    await _peer(d)
+    await _prompted(d)
+    assert state["grants"]["c"]["typed"] is False
+    await _prompted(d)
+    assert state["grants"]["c"]["typed"] is True

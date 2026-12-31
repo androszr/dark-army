@@ -81,6 +81,13 @@ final class MessageFieldDeskTests: XCTestCase {
                        ["status", "leads", "lineup"])
         XCTAssertTrue(Desk.starters(chat: .chief, route: .none(reason: "why")).isEmpty)
         XCTAssertTrue(Desk.starters(chat: .agent, route: .terminal).isEmpty)
+        XCTAssertEqual(Desk.emptyTitle(chat: .agent, name: "Vex · claude", running: true,
+                                       asking: false, steps: 34, carded: false), "Vex is working")
+        XCTAssertEqual(Desk.emptyTitle(chat: .agent, name: "Vex"), "Nothing said here yet")
+        XCTAssertEqual(Desk.emptyTitle(chat: .lead, name: "Lead Agents", running: true),
+                       "Ask Lead Agents anything")
+        XCTAssertEqual(Desk.emptyTitle(chat: .chief, name: "Chief", running: true),
+                       "Ask the Chief Agent anything")
     }
 
     func testAQuoteGoesAfterWhatIsWritten() {
@@ -102,6 +109,7 @@ final class MessageFieldDeskTests: XCTestCase {
         XCTAssertEqual(Desk.phrases(chat: .agent).map(\.label), ["Continue"])
         XCTAssertEqual(Desk.phrases(in: "/sta", caret: 4, chat: .chief).map(\.key), ["status"])
         XCTAssertTrue(Desk.phrases(in: "/sta", caret: 2, chat: .chief).isEmpty)
+        XCTAssertEqual(Desk.phrases(in: "/wa", caret: 3, chat: .chief).map(\.key), ["waiting"])
         XCTAssertTrue(Desk.phrases(in: "/ and more", caret: 10, chat: .chief).isEmpty,
                       "a phrase never throws other words away")
     }

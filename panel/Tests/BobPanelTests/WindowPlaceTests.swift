@@ -107,6 +107,7 @@ final class WindowPlaceTests: XCTestCase {
             Row(place: .history, page: .history),
             Row(place: .sessions),
             Row(place: .testMachines),
+            Row(place: .costs),
             Row(place: .chief, terminals: true, mission: true),
             Row(place: .delivery, terminals: true, mission: true),
             Row(place: .leads, terminals: true, mission: true),
@@ -124,7 +125,7 @@ final class WindowPlaceTests: XCTestCase {
             // Board and over Agents and Testing Machines; no other page and no terminal
             // place draws one.
             let opened = RailLayout.pane(for: WindowSpot(row.place, agent: "s1"))
-            if [.board, .dashboard, .sessions, .testMachines].contains(row.place) {
+            if [.board, .dashboard, .sessions, .testMachines, .costs].contains(row.place) {
                 XCTAssertEqual(opened, .detail("s1"), name)
             } else {
                 XCTAssertNotEqual(opened, .detail("s1"), name)

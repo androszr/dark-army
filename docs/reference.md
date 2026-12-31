@@ -151,7 +151,7 @@ size and position are remembered per screen. The **sidebar** lists every place:
 | Place | What it shows |
 |---|---|
 | **Dashboard** (⌘1) | What needs you, answered in place; the **Map**; agents working, the Mac's load and today's spend; usage limits; Testing Machines when there are any; what uses the Mac. |
-| **Board** (⌘2) | The cards, in four rows (below). |
+| **Board** (⌘2) | The cards, in four rows (below). Its **View** menu shows or hides the epic boxes and sorts each column. |
 | **Agents** (⌘7) | Every session of the projects shown. Press one for its detail. |
 | **Terminals** (⌘3) | The terminals Dark Army hosts, each as a chat or as the raw screen. |
 | **Library** (⌘4) | Plans, plans to approve, and reports. |
@@ -214,13 +214,22 @@ Under Done, **Deploy** lists per project what is merged but not yet pushed
 reached the remote, for seven days or until *Clear all*.
 
 In Prep and Backlog, related cards sit under a named, foldable **epic**;
-cards with none gather under *No epic*. A small helper model proposes the
+cards with none gather under *Not in an epic*. A small helper model proposes the
 groups and their order from titles and summaries only, a few minutes after
 new cards stop arriving, every 12 hours and on *Regroup now*; a card you
 placed by hand is never moved. Each epic is a foldable tray with a stage bar and
 a one-line summary, and **START n PLANNED** (twice) builds its planned cards in
 one session, in order ([docs/epics.md](epics.md)). A goal's autopilot cards sit
 in their own band per goal, apart from yours.
+
+*Show cards in epics* (Settings → **Board**, or the board's **View** menu; on)
+turns the epic boxes off: Prep and Backlog become one list, highest score first,
+on the Mac and the iPhone. Every epic stays and no card changes.
+
+*Sort cards by* (the same two places) orders the cards inside every column, on
+the Mac and the iPhone: Score (the default), Epic, Name, Date added or Project,
+and *Turn the order round*. It changes only what you see: the Queue starts cards
+in the same order. A card is ranked by dragging only under Score.
 
 **+ New card** opens the composer; **Prepare** writes the title, summary and
 instructions from one sentence, or press *fill in myself*. A half-typed card
@@ -327,7 +336,7 @@ sessions* off (Settings → **Board**) stops the ones that open a session.
 | **Daily analytics review** | Once a day, while Lead Agents is open and quiet | Files up to three Prep cards per project | *Review the numbers daily and suggest cards*, on, but idle until you add analytics credentials |
 | **Unused tool server hint** | When a session ends | Files one Prep card a day per project | *Suggest turning off unused tool servers*, on |
 | **Night maintenance** | At night | Opens a session per chore; each may file one Prep card a day | *Run maintenance at night*, off |
-| **Helper calls** | When a session starts work or cards change | Name sessions, rank cards and group them into epics, with a small model on your account | *Group cards into epics automatically*, on; names and ranks have none |
+| **Helper calls** | When a session starts work or cards change | Name sessions, rank cards and group them into epics, with a small model on your account | *Group new cards into epics automatically*, on; names and ranks have none |
 | **Auto-compact** | A session has filled its context | Types `/compact` into it | *Compact full sessions*, on |
 | **Resume after a limit** | A usage limit has reset | Types `continue`, at most three times | *Resume after usage limit*, on |
 | **Nudge** | A session repeats the same failure | A small model checks it, then one short message goes in (needs the session channel) | *Nudge a stuck session*, off |

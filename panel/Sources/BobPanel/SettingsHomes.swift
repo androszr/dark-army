@@ -65,8 +65,12 @@ enum SettingsHomes {
             "submenu:deploy-ci-reruns", "pick:set_deploy_ci_reruns:",
         ], ordered: true),
         SettingsHome(section: .board, heading: "How the board looks", patterns: [
-            "toggle:set_board_compact", "toggle:set_board_epics", "send:regroup_epics",
-            "info:epic-regroup",
+            "toggle:set_board_compact", "toggle:set_board_show_epics",
+            "submenu:board-sort", "pick:set_board_sort:",
+            "toggle:set_board_sort_turned",
+        ], ordered: true),
+        SettingsHome(section: .board, heading: "Epics", patterns: [
+            "toggle:set_board_epics", "send:regroup_epics", "info:epic-regroup",
         ], ordered: true),
         // `BoardSourceChooser` draws here: a view, not a row, so no id.
 
@@ -137,7 +141,8 @@ enum SettingsHomes {
             "pick:set_maintenance_hour:", "toggle:set_maintenance_docs",
             "info:maintenance-docs", "toggle:set_maintenance_sweep",
             "info:maintenance-sweep", "toggle:set_maintenance_crew",
-            "info:maintenance-crew", "info:maintenance-hardrules",
+            "info:maintenance-crew", "toggle:set_maintenance_full_tests",
+            "info:maintenance-full_tests", "info:maintenance-hardrules",
             "custom:hardRules:maintenance:",
         ], ordered: true),
         SettingsHome(section: .thisMac, heading: "Stop", patterns: [

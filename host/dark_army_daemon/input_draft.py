@@ -204,6 +204,17 @@ _OFFER_SECOND_FOOTERS = (
     "space to toggle \u00b7 esc to cancel")
 _NUMBERED = re.compile(r"\s*(?:\u276f\s*)?\d+\.\s")
 
+#: Marks only a window draws, as measured on Claude Code 2.1.352 (29 Dec 2026),
+#: for a window with no footer to read: the rule on its upper edge, the
+#: transcript view's own rows (folded) under its rule, and the field a search
+#: keeps its cursor on.
+_EDGE_RULE = "\u2594"
+_TRANSCRIPT_STARTS = ("Showingdetailed", "q/ctrl+otoexit")
+_SEARCH_FIELD = "\u2315"
+#: What the input box starts its first row with: one under an edge rule says
+#: it is the box, redrawn.
+_BOX_MARKERS = ("\u276f", "!", ">")
+
 
 #: A footer wraps on a narrow screen: this many rows of it are read as one.
 _FOOTER_ROWS = 3
@@ -286,12 +297,46 @@ def offer_screen(screen) -> int:
     return 0
 
 
+def _window_rule(row) -> str:
+    """The rule character this row is, else `""`: its first three cells and
+    its last. Cells, so a notice written into it, wide characters and all,
+    does not count against it."""
+    cells = [cell[0] for cell in (*row[:3], row[-1])]
+    return cells[0] if cells[0] in _WINDOW_RULES and len(set(cells)) == 1 else ""
+
+
+def _window_marks(screen) -> bool:
+    """Whether the screen shows a mark only a window draws: a notice may sit
+    on its edge and its footer may be cut off."""
+    _x, cy = screen.cursor              # first: it parses what is waiting
+    lines = screen.lines
+    rules = [(y, mark) for y, row in enumerate(lines)
+             if (mark := _window_rule(row))]
+    if not rules:
+        return False
+    # The topmost only: under a redrawn box's lower rule stands no marker.
+    edge = next((y for y, mark in rules if mark == _EDGE_RULE), None)
+    if (edge is not None and edge + 1 < len(lines)
+            and lines[edge + 1][0][0] not in _BOX_MARKERS):
+        return True
+    under = rules[-1][0] + 1
+    if under < len(lines) and fold(_line(lines[under])).startswith(
+            _TRANSCRIPT_STARTS):
+        return True
+    return (rules[0][0] < cy < len(lines)
+            and _line(lines[cy]).lstrip().startswith(_SEARCH_FIELD))
+
+
 def window_over_box(screen) -> str:
     """`""`, or what covers the box: `"offer"` (either screen of the offer) or
     `"other"`. Only a screen whose box cannot be read is judged."""
-    if read(screen).state != UNREAD or _window_block(screen) is None:
+    if read(screen).state != UNREAD:
         return ""
-    return "offer" if offer_screen(screen) else "other"
+    if offer_screen(screen):
+        return "offer"
+    if _window_block(screen) is not None or _window_marks(screen):
+        return "other"
+    return ""
 
 
 # --- the person's keys --------------------------------------------------------

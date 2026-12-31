@@ -29,7 +29,7 @@ final class AgentPressesTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         return AgentPresses(
-            presses: LookPresses(hold: VerdictHold(seconds: 0.2)),
+            presses: LookPresses(hold: VerdictHold(seconds: 0.05)),
             authorise: { asked?(); return authorised },
             isAway: { _ in away },
             send: { [unowned self] _, verb, session in
@@ -44,7 +44,14 @@ final class AgentPressesTests: XCTestCase {
     }
 
     private func settle() async {
-        try? await Task.sleep(nanoseconds: 600_000_000)
+        try? await Task.sleep(nanoseconds: 150_000_000)
+    }
+
+    /// Waits for the send that is due, however slow the machine.
+    private func until(_ met: () -> Bool) async {
+        for _ in 0..<200 where !met() {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
     }
 
     func testUndoSendsNothing() async throws {
@@ -63,6 +70,7 @@ final class AgentPressesTests: XCTestCase {
         _ = await agent.press(.hide, session: session, name: "Vex", client: client)
         _ = await agent.press(.hide, session: session, name: "Vex", client: client)
         await settle()
+        await until { !self.sent.isEmpty }
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(sent.first?.held, true)
         XCTAssertEqual(sent.first?.verb.action, PhoneActions.hideSession)
@@ -99,6 +107,7 @@ final class AgentPressesTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
         ask.perform()
         await settle()
+        await until { !self.sent.isEmpty }
         XCTAssertEqual(sent.map(\.verb), [.close])
     }
 
@@ -264,7 +273,7 @@ final class AgentPressesTests: XCTestCase {
         await agent.deliver(.close, session: session, client: client)
         answer = PhoneActionResult(ok: true, detail: "")
         await agent.deliver(.stop, session: session, client: client)
-        let again = AgentPresses(presses: LookPresses(hold: VerdictHold(seconds: 0.2)),
+        let again = AgentPresses(presses: LookPresses(hold: VerdictHold(seconds: 0.05)),
                                  defaults: UserDefaults(suiteName: suite)!)
         XCTAssertEqual(again.note(for: session, client: client)?.text, "no longer paired")
         again.putAway(session: session, client: client)

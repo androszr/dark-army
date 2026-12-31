@@ -15,6 +15,7 @@ import time
 
 import pytest
 
+from dark_army_daemon import boxed_browser
 from dark_army_menubar import pack_render
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -24,7 +25,7 @@ CHECK = SKILL / "taste_check.py"
 MEASURE = SKILL / "taste_measure.py"
 KEYS = (".claude/skills/taste/SKILL.md", ".claude/skills/taste/references/canvas.md",
         ".claude/skills/taste/taste_check.py", ".claude/skills/taste/taste_measure.py")
-STDLIB = {"argparse", "base64", "json", "mimetypes", "os", "re", "shutil",
+STDLIB = {"argparse", "base64", "ctypes", "json", "mimetypes", "os", "re", "shutil",
           "socket", "struct", "subprocess", "sys", "time", "urllib"}
 
 
@@ -398,7 +399,11 @@ def test_check_a_slug_with_a_trailing_newline_is_not_a_slug():
 # --- a real browser, when there is one --------------------------------------------------
 
 BROWSER = measure.find_browser() if os.environ.get("TASTE_CHROME") != "none" else ""
-needs_browser = [pytest.mark.skipif(not BROWSER, reason="no local browser"),
+# Asked from where the browser would run: in a box that blocks what it needs
+# at start, a start is a crash and a window on the person's screen.
+needs_browser = [pytest.mark.skipif(not BROWSER or not measure.can_start(),
+                                    reason="no local browser" if not BROWSER
+                                    else measure.BLOCKED),
                  pytest.mark.slow]
 
 
@@ -438,11 +443,71 @@ def test_the_measuring_browser_never_asks_for_the_keychain(tmp_path, monkeypatch
         raise Recorded
 
     monkeypatch.setenv("TASTE_CHROME", sys.executable)
+    monkeypatch.setattr(measure, "can_start", lambda: True)
     monkeypatch.setattr(measure.subprocess, "Popen", recorder)
     with pytest.raises(Recorded):
         measure.Browser(str(tmp_path))
     (argv,) = seen
     assert "--use-mock-keychain" in argv and "--password-store=basic" in argv
+
+
+# --- a box the browser would crash in ---------------------------------------------
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(bool(os.environ.get("DARK_ARMY_FAULT_BOX")),
+                    reason="sandbox-exec cannot nest")
+def test_in_a_box_that_blocks_what_it_needs_no_browser_starts(tmp_path):
+    assert measure.MUST_REACH == boxed_browser.MUST
+    marker = tmp_path / "started"
+    stand_in = tmp_path / "browser"
+    stand_in.write_text('#!/bin/sh\n: > "%s"\n' % marker)
+    stand_in.chmod(0o755)
+    argv = [sys.executable, str(MEASURE), "url",
+            "file://" + str(FIXTURE / "index.html"), "--out", str(tmp_path / "o")]
+    env = {**os.environ, "SCRATCH": str(tmp_path), "TASTE_CHROME": str(stand_in),
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    profile = ('(version 1)(allow default)'
+               '(deny mach-lookup (global-name "%s"))' % measure.MUST_REACH)
+    boxed = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, *argv],
+                           cwd=REPO, env=env, capture_output=True, text=True, timeout=60)
+    assert boxed.returncode == 3, boxed.stdout + boxed.stderr
+    assert "Chrome was not started" in boxed.stdout
+    assert not marker.exists()
+    subprocess.run(argv, cwd=REPO, env=env, capture_output=True, timeout=60)
+    assert marker.exists()
+
+
+@pytest.mark.slow
+def test_a_crash_at_start_is_said_plainly_and_not_repeated(tmp_path, monkeypatch):
+    marker = tmp_path / "starts"
+    stand_in = tmp_path / "browser"
+    stand_in.write_text(
+        "#!%s\nimport os, signal\nopen(%r, 'a').write('x')\n"
+        "signal.signal(signal.SIGHUP, signal.SIG_DFL)\n"
+        "os.kill(os.getpid(), signal.SIGHUP)\n" % (sys.executable, str(marker)))
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("TASTE_CHROME", str(stand_in))
+    monkeypatch.setattr(measure, "can_start", lambda: True)
+    monkeypatch.setattr(measure, "_crashed_at_start", False)
+    with pytest.raises(measure.CannotMeasure, match="crashed at its start .signal 1."):
+        measure.Browser(str(tmp_path / "o"))
+    with pytest.raises(measure.CannotMeasure, match="not started again"):
+        measure.Browser(str(tmp_path / "o"))
+    assert marker.read_text() == "x"
+
+
+def test_can_start_does_not_refuse_outside_a_box_or_when_it_cannot_ask(monkeypatch):
+    if not os.environ.get("DARK_ARMY_FAULT_BOX"):
+        assert measure.can_start() is True
+    monkeypatch.setattr(measure, "_look_up", lambda name: 1100)
+    assert measure.can_start() is False
+
+    def broken(name):
+        raise OSError("no library")
+
+    monkeypatch.setattr(measure, "_look_up", broken)
+    assert measure.can_start() is True
 
 
 def _on_screen_windows(quartz):

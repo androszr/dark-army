@@ -7,7 +7,10 @@ project, into the Mac's background policy
 (``setpriority(PRIO_DARWIN_PROCESS, pid, PRIO_DARWIN_BG)``), and takes them out
 again when the check ends. Nothing is stopped or failed. The merge check, the
 merging card's own folder, assistants, the person's apps and Dark Army are left
-alone (:func:`pick`).
+alone (:func:`pick`). So are the check plays that already hold themselves back
+while a merge is tested, a closed list (:data:`SELF_LIMITED`), each with
+everything below it (:func:`play_trees`); one born below a slowed shell is given
+full speed back at the next look.
 
 The hold always ends: the helper waits on a pipe (a byte from the run, or end of
 file when the run is killed) and the next run of the tool undoes what a killed
@@ -57,6 +60,9 @@ PASSES = 5
 
 PRIO_DARWIN_PROCESS = 4
 PRIO_DARWIN_BG = 0x1000
+CTL_KERN = 1
+KERN_PROCARGS2 = 49
+ARGS_MOST = 1 << 20
 PROC_PIDVNODEPATHINFO = 9
 VNODE_PATHS = 2352
 CWD_AT = 152
@@ -66,6 +72,11 @@ SHELLS = ("sh", "bash", "zsh", "dash", "fish")
 CARD_DIR = "/.worktrees/"
 CARD_FOLDER = re.compile(r"^(.*/\.worktrees/[^/]+)")
 CARD_ID = re.compile(r"/\.worktrees/card-([0-9a-f]{8})(?:/|$)")
+#: The scripts whose runs keep full speed, by whole path. Only a command that
+#: takes one of the places it halves itself while a merge is tested may be on it,
+#: so the two `look` checks are named: a new one is slowed until it is added.
+SELF_LIMITED = re.compile(
+    r".*/model-trains/\.worktrees/[^/]+/scripts/(?:(?P<play>play/run)|look/(?:speed|same))\.mjs")
 
 
 # -- what the kernel is asked ----------------------------------------------------
@@ -81,6 +92,30 @@ def folder_of(pid: int) -> "Optional[str]":
             return None
         path = buf.raw[CWD_AT:CWD_AT + 1024].split(b"\0", 1)[0]
         return path.decode("utf-8", "replace") or None
+    except (OSError, AttributeError, ValueError, struct.error, ctypes.ArgumentError):
+        return None
+
+
+def argv_of(pid: int) -> "Optional[list]":
+    """A program's exact words from the kernel's own list, or None when they
+    cannot be read."""
+    try:
+        lib = ctypes.CDLL("/usr/lib/libSystem.dylib")
+        name = (ctypes.c_int * 3)(CTL_KERN, KERN_PROCARGS2, pid)
+        buf = ctypes.create_string_buffer(ARGS_MOST)
+        size = ctypes.c_size_t(ARGS_MOST)
+        if lib.sysctl(name, ctypes.c_uint(3), buf, ctypes.byref(size), None,
+                      ctypes.c_size_t(0)) != 0:
+            return None
+        data = ctypes.string_at(buf, size.value)
+        # The count, the program's path, NULs to the next word, then the words.
+        count = struct.unpack_from("=i", data)[0]
+        rest = data[4:]
+        rest = rest[rest.index(b"\0"):].lstrip(b"\0")
+        words = rest.split(b"\0", count)
+        if count < 1 or len(words) <= count:
+            return None
+        return [word.decode("utf-8", "replace") for word in words[:count]]
     except (OSError, AttributeError, ValueError, struct.error, ctypes.ArgumentError):
         return None
 
@@ -197,6 +232,72 @@ def _under(folder: "Optional[str]", root: str) -> bool:
     return bool(folder) and (folder == root or folder.startswith(root.rstrip("/") + "/"))
 
 
+def _children(table) -> "Dict[int, list]":
+    children: Dict[int, list] = {}
+    for pid, row in table.items():
+        children.setdefault(row[0], []).append(pid)
+    return children
+
+
+def _below(pid: int, children: "Dict[int, list]") -> set:
+    """`pid` and everything below it."""
+    found, todo = set(), [pid]
+    while todo:
+        one = todo.pop()
+        if one not in found:
+            found.add(one)
+            todo.extend(children.get(one, []))
+    return found
+
+
+def _titled(line: str) -> bool:
+    """A name `node` wrote over itself (`process.title`): one line of words."""
+    return line.startswith("node ")
+
+
+def self_limited(argv: "Optional[list]", folder: "Optional[str]") -> bool:
+    """Whether these words run a script of :data:`SELF_LIMITED`: `node` and, as
+    the second word, the script. Every doubt is a no.
+
+    A title is read from the first word alone, split on spaces: what the kernel
+    gives after it is leftovers, empty words or the environment. A title cut
+    short, or a script path with a space in it, matches nothing."""
+    if argv and _titled(argv[0]):
+        argv = argv[0].split()
+    if not argv or len(argv) < 2 or _name(argv[0]) != "node":
+        return False
+    script = argv[1]
+    if script.startswith("-"):
+        return False
+    if not os.path.isabs(script):
+        if not folder:
+            return False
+        script = os.path.join(folder, script)
+    found = SELF_LIMITED.fullmatch(os.path.normpath(script))
+    if not found:
+        return False
+    # `run.mjs start` opens a hand-driven session, which takes no place.
+    return not (found.group("play") and argv[2:3] == ["start"])
+
+
+def play_trees(table, folder_of, argv_of, known: "Dict[int, str]") -> "Dict[int, str]":
+    """pid -> start time of the programs that keep full speed: each play in a
+    card folder, each one of `known` that is still the same (a helper whose
+    parent has gone), and everything below them. Pure. Never kept by pid alone:
+    a shell becomes the play under the same pid and start time."""
+    roots = [pid for pid, start in known.items() if pid in table and table[pid][1] == start]
+    for pid, row in table.items():
+        if _titled(row[3]) or _name(row[3]) == "node":
+            folder = folder_of(pid)
+            if CARD_DIR in (folder or "") and self_limited(argv_of(pid), folder):
+                roots.append(pid)
+    children = _children(table)
+    found: set = set()
+    for pid in roots:
+        found |= _below(pid, children)
+    return {pid: table[pid][1] for pid in found if pid > 1 and pid in table}
+
+
 def pick(table, folder_of, spare_folder: "Optional[str]", spare_pids, within: "Optional[str]"
          ) -> "Dict[int, str]":
     """pid -> start time of the programs running cards started, from
@@ -207,9 +308,7 @@ def pick(table, folder_of, spare_folder: "Optional[str]", spare_pids, within: "O
     below them (unless an assistant is below). Never an assistant, never
     anything below `spare_pids` or working in `spare_folder`, and only what
     works below `within` when one is given."""
-    children: Dict[int, list] = {}
-    for pid, row in table.items():
-        children.setdefault(row[0], []).append(pid)
+    children = _children(table)
     assistants = {pid for pid, row in table.items() if _name(row[3]) in ASSISTANTS}
 
     def in_card(pid: int) -> bool:
@@ -218,30 +317,21 @@ def pick(table, folder_of, spare_folder: "Optional[str]", spare_pids, within: "O
     def shells(pid: int) -> list:
         return [c for c in children.get(pid, []) if _name(table[c][3]) in SHELLS]
 
-    def below(pid: int) -> set:
-        found, todo = set(), [pid]
-        while todo:
-            one = todo.pop()
-            if one not in found:
-                found.add(one)
-                todo.extend(children.get(one, []))
-        return found
-
     blocked = {os.getpid()}
     for pid in spare_pids:
         if pid in table:
-            blocked |= below(pid)
+            blocked |= _below(pid, children)
     roots = []
     for pid, row in table.items():
         if pid in assistants and in_card(pid):
             roots.extend(shells(pid))
         elif row[0] == 1 and pid not in assistants and in_card(pid) \
-                and not (below(pid) & assistants):
+                and not (_below(pid, children) & assistants):
             roots.append(pid)
     if spare_folder:
         for pid in assistants:
             if _under(folder_of(pid), spare_folder):
-                blocked |= below(pid)
+                blocked |= _below(pid, children)
 
     found: Dict[int, str] = {}
     seen = set()
@@ -374,7 +464,8 @@ class Keeper:
 
     def __init__(self, lock: Path, tool, owner: int, spare_folder: "Optional[str]",
                  within: "Optional[str]", read=None, folder_of=folder_of, slow_one=None,
-                 restore_one=None, birth=None, children_of=None) -> None:
+                 restore_one=None, birth=None, children_of=None,
+                 argv_of=argv_of) -> None:
         self.lock = lock
         self.tool = tool
         self.owner = owner
@@ -382,6 +473,7 @@ class Keeper:
         self.within = within
         self.read = read or tool.read_ps
         self.folder_of = folder_of
+        self.argv_of = argv_of
         self.birth = birth or tool.birth
         self.children_of = children_of or tool.children_of
         self.slow = slow_one or (lambda pid, start: slow(pid, start, self.birth))
@@ -394,6 +486,8 @@ class Keeper:
         self.stretch = {key: _number(record.get(key))
                         for key in ("slowed_s", "since", "ended", "rest_until")}
         self.seen: Dict[int, str] = {}
+        #: The plays' trees at the last look: given full speed, and remembered.
+        self.free: Dict[int, str] = {}
         self.calm_s = 0.0
         self.most = 0
         self.cards: list = []
@@ -439,7 +533,9 @@ class Keeper:
                 folders[pid] = self.folder_of(pid)
             return folders[pid]
 
-        picked = pick(table, folder, self.spare_folder, self.spared(), self.within)
+        plays = play_trees(table, folder, self.argv_of, self.free)
+        picked = pick(table, folder, self.spare_folder, self.spared() | set(plays),
+                      self.within)
         # Two looks running, so a hook or a short command never is. A child of a
         # slowed program is slowed already, so it is written down at once.
         wanted = {pid: start for pid, start in picked.items()
@@ -475,6 +571,12 @@ class Keeper:
         self._write(now)  # before anything is slowed
         for pid, start in new.items():
             self.slow(pid, start)
+        # A play born below slowed work was born slow: leaving it out is not enough.
+        for pid, start in plays.items():
+            if self.free.get(pid) != start and (
+                    self.within is None or _under(folder(pid), self.within)):
+                self.restore(pid)
+        self.free = plays
 
     def finish(self) -> None:
         self._give_all()

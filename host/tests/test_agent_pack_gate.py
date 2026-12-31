@@ -588,6 +588,27 @@ def test_a_marker_without_a_reason_is_still_a_finding(run):
     assert run("chrome").returncode == 1
 
 
+_BOXED = f"sandbox-exec -f p.sb '{_CHROME}' about:blank\n"
+
+
+@pytest.mark.parametrize("head, body, found", [
+    ("", _BOXED, True),
+    ("# it goes through boxed_browser.py\n", _BOXED, False),
+    ("# boxed-browser: a stand-in, never a real browser\n", _BOXED, False),
+    ("", "sandbox-exec -f p.sb godot --headless\n", False),
+], ids=["box-and-browser", "asks-first", "reasoned-mark", "not-a-browser"])
+def test_chrome_in_a_box_is_found(run, head, body, found):
+    _write(run.repo, "box.sh", head + body)
+    out = run("chrome")
+    assert out.returncode == (1 if found else 0), out.stdout
+    if found:
+        assert "CHROME BOX: box.sh:1 " in out.stdout
+        assert "CHROME KEYCHAIN:" not in out.stdout
+    elif "boxed-browser:" in head:
+        _write(run.repo, "box.sh", "# boxed-browser:\n" + _BOXED)
+        assert "CHROME BOX: box.sh:2 " in run("chrome").stdout
+
+
 def test_chrome_needs_no_scratch_and_fails_open_outside_git(run, tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "SCRATCH"}
     _write(run.repo, "c.mjs", _launcher())
@@ -606,7 +627,8 @@ def test_chrome_needs_no_scratch_and_fails_open_outside_git(run, tmp_path):
 def test_nothing_the_pack_or_the_tools_ship_starts_chrome_without_the_flags():
     env = {k: v for k, v in os.environ.items() if k != "SCRATCH"}
     out = subprocess.run(
-        ["bash", str(GATE), "chrome", "host/dark_army_menubar/agent_pack", "tools"],
+        ["bash", str(GATE), "chrome", "host/dark_army_daemon",
+         "host/dark_army_menubar/agent_pack", "tools"],
         cwd=ROOT, env=env, capture_output=True, text=True)
     assert out.returncode == 0, out.stdout + out.stderr
 

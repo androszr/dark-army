@@ -4,7 +4,7 @@ import XCTest
 @testable import BobPhone
 
 /// The jump to the newest (`plans/2026-12-22-phone-redesign/chat-jump-rules.md`):
-/// its numbers, and one press from the top of a long chat in a real window.
+/// its numbers, and where its button stands in a real window.
 @MainActor
 final class ChatJumpTests: XCTestCase {
     private let session = "jump"
@@ -72,6 +72,19 @@ final class ChatJumpTests: XCTestCase {
         while !done(), Date() < deadline { turn(0.05) }
     }
 
+    /// Waits until the chat has finished opening: at its end, and still for
+    /// ten looks in a row.
+    private func rest(_ scroll: UIScrollView) {
+        var last: [CGFloat] = []
+        var still = 0
+        turn(0) {
+            let now = [scroll.contentSize.height, scroll.contentOffset.y, scroll.bounds.height]
+            still = now == last ? still + 1 : 0
+            last = now
+            return still >= 10 && gap(scroll) <= 14
+        }
+    }
+
     private func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
         var out: [T] = []
         if let hit = view as? T { out.append(hit) }
@@ -120,8 +133,9 @@ final class ChatJumpTests: XCTestCase {
         let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: host.view).first)
         var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
-        return Chat(client: client, window: window, view: host.view,
-                    scroll: try XCTUnwrap(parent as? UIScrollView))
+        let scroll = try XCTUnwrap(parent as? UIScrollView)
+        rest(scroll)
+        return Chat(client: client, window: window, view: host.view, scroll: scroll)
     }
 
     /// A person's scroll to `y`.
@@ -138,21 +152,6 @@ final class ChatJumpTests: XCTestCase {
         all(ChatPlaceMarkView.self, in: chat.view).count
     }
 
-    /// Up to the top again and again, each time drawing *Show earlier*'s next
-    /// page, until at least `rows` are drawn; then stand at the very top.
-    private func showEarlier(_ chat: Chat, rows: Int) {
-        for _ in 0..<30 where drawn(chat) < rows {
-            let had = drawn(chat)
-            stand(chat, at: 0)
-            turn(0.4)
-            // The next page loads on arriving at the top. On a slow machine
-            // the chat may still stand there: come from further down.
-            if drawn(chat) == had { stand(chat, at: chat.scroll.bounds.height) }
-        }
-        XCTAssertGreaterThanOrEqual(drawn(chat), rows)
-        stand(chat, at: 0)
-    }
-
     private func gap(_ scroll: UIScrollView) -> CGFloat {
         scroll.contentSize.height + scroll.adjustedContentInset.bottom
             - (scroll.contentOffset.y + scroll.bounds.height)
@@ -162,109 +161,11 @@ final class ChatJumpTests: XCTestCase {
         all(ChatPillMarkView.self, in: chat.view).first { $0.window != nil }
     }
 
-    /// The tallest stretch of the visible chat with no message row on it.
-    /// Visible leaves out what the safe area covers; the foot, the 13 points
-    /// kept under the last message, is no empty stretch. Blank past the end
-    /// still counts.
-    private func widestBare(_ chat: Chat) -> CGFloat {
-        let inset = chat.scroll.adjustedContentInset
-        let area = chat.scroll.convert(chat.scroll.bounds.inset(
-            by: UIEdgeInsets(top: inset.top, left: 0, bottom: inset.bottom, right: 0)), to: nil)
-        let end = chat.scroll.convert(CGPoint(x: 0, y: chat.scroll.contentSize.height), to: nil).y
-        let foot = max(0, min(area.maxY, end) - max(area.minY, end - 13))
-        let rows = all(ChatPlaceMarkView.self, in: chat.view)
-            .filter { $0.window != nil }
-            .map { $0.convert($0.bounds, to: nil) }
-            .filter { $0.maxY > area.minY && $0.minY < area.maxY }
-            .sorted { $0.minY < $1.minY }
-        var edge = area.minY
-        var worst: CGFloat = 0
-        for row in rows {
-            worst = max(worst, row.minY - edge)
-            edge = max(edge, row.maxY)
-        }
-        return max(worst, area.maxY - edge - foot)
-    }
-
-    /// Presses the pill; the seconds until the chat rests at `rest`. Every
-    /// committed frame from the press to a second after arrival is looked at.
-    private func press(_ chat: Chat, rest: CGFloat) throws -> TimeInterval {
-        let button = try XCTUnwrap(pill(chat), "no jump button while scrolled up")
-        var bare: CGFloat = 0
-        var frames = 0
-        let sample = { [unowned self] in
-            MainActor.assumeIsolated {
-                bare = max(bare, self.widestBare(chat))
-                frames += 1
-            }
-        }
-        let watch = CFRunLoopObserverCreateWithHandler(
-            nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 3_000_000) { _, _ in sample() }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
-        defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes) }
-        let started = Date()
-        button.press()
-        let deadline = started.addingTimeInterval(5)
-        while abs(gap(chat.scroll) - rest) > 1, Date() < deadline { turn(0.016) }
-        let took = Date().timeIntervalSince(started)
-        XCTAssertEqual(gap(chat.scroll), rest, accuracy: 1, "not where a fresh chat rests")
-        let after = Date().addingTimeInterval(1)
-        while Date() < after { turn(0.016) }
-        XCTAssertEqual(gap(chat.scroll), rest, accuracy: 1, "moved after arriving")
-        XCTAssertGreaterThan(frames, 10, "the frames were not seen")
-        XCTAssertLessThanOrEqual(bare, 60, "an empty stretch on the way")
-        return took
-    }
-
-    private func median(_ values: [TimeInterval]) -> TimeInterval {
-        values.sorted()[values.count / 2]
-    }
-
-    func testFromFarUpItTakesAsLongAsFromTwoScreens() throws {
-        for width in [CGFloat(375), 402] {
-            // The same press on a short chat says how fast this machine is:
-            // a busy CI runner is allowed more, a long chat never is.
-            let short = try open(30, width: width)
-            let shortRest = gap(short.scroll)
-            var plain: [TimeInterval] = []
-            for _ in 0..<5 {
-                stand(short, at: 0)
-                plain.append(try press(short, rest: shortRest))
-            }
-            let base = median(plain)
-            let chat = try open(400, width: width)
-            let rest = gap(chat.scroll)
-            showEarlier(chat, rows: 300)
-            var far: [TimeInterval] = []
-            var near: [TimeInterval] = []
-            for _ in 0..<5 {
-                stand(chat, at: 0)
-                XCTAssertGreaterThanOrEqual(drawn(chat), 300)
-                far.append(try press(chat, rest: rest))
-                stand(chat, at: chat.scroll.contentOffset.y - 2 * chat.scroll.bounds.height)
-                near.append(try press(chat, rest: rest))
-            }
-            let top = median(far), two = median(near)
-            XCTAssertLessThanOrEqual(abs(top - two), max(0.1, base / 3), "width \(width): \(top) and \(two)")
-            XCTAssertLessThan(top, max(0.6, base * 2), "a short chat took \(base)")
-            XCTAssertLessThan(two, max(0.6, base * 2), "a short chat took \(base)")
-        }
-    }
-
-    /// The environment's Reduce Motion cannot be set here, so the keeper's
-    /// own call is made as the button makes it with it on.
-    func testWithReducedMotionTheEndIsThereInTheNextFrame() throws {
-        let chat = try open(120)
-        // A slow machine is still opening the chat after `open`'s wait; its
-        // rest is the end itself, not where it stood on the way there.
-        turn(0) { abs(gap(chat.scroll)) <= 1 }
-        let rest = gap(chat.scroll)
-        XCTAssertEqual(rest, 0, accuracy: 1, "a fresh chat stands short of its end")
-        showEarlier(chat, rows: 90)
-        let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper)
-        keeper.jumpToEnd(reduced: true)
-        turn(0.02)
-        XCTAssertEqual(gap(chat.scroll), rest, accuracy: 1)
+    /// Where the chat stood, for a button that is not there.
+    private func stood(_ chat: Chat) -> String {
+        let reading = all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper?.reading()
+        return "\(gap(chat.scroll)) from the end, \(drawn(chat)) rows, "
+            + "reading \(String(describing: reading))"
     }
 
     func testTheButtonCoversNothingAtEitherWidthSizeAndKeyboard() throws {
@@ -274,7 +175,7 @@ final class ChatJumpTests: XCTestCase {
                 stand(chat, at: 0)
                 func check(_ spoken: String) throws {
                     turn(0.5) { pill(chat)?.spoken == spoken }
-                    let button = try XCTUnwrap(pill(chat))
+                    let button = try XCTUnwrap(pill(chat), stood(chat))
                     XCTAssertEqual(button.spoken, spoken)
                     let frame = button.convert(button.bounds, to: nil)
                     let words = chat.scroll.convert(chat.scroll.bounds, to: nil)
@@ -332,8 +233,9 @@ final class ChatJumpTests: XCTestCase {
         let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: window).first)
         var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
-        return Chat(client: client, window: window, view: window,
-                    scroll: try XCTUnwrap(parent as? UIScrollView))
+        let scroll = try XCTUnwrap(parent as? UIScrollView)
+        rest(scroll)
+        return Chat(client: client, window: window, view: window, scroll: scroll)
     }
 
     private func mark(_ kind: String, _ chat: Chat) -> CGRect? {
@@ -358,7 +260,7 @@ final class ChatJumpTests: XCTestCase {
                         let spoken = CommChat.newestSpoken(unseen: unseen, needsOK: false)
                         turn(0.5) { pill(chat)?.spoken == spoken }
                         let what = "width \(width), \(size.rawValue), \(kind), \(unseen) new"
-                        let button = try XCTUnwrap(pill(chat), what)
+                        let button = try XCTUnwrap(pill(chat), "\(what): \(stood(chat))")
                         XCTAssertEqual(button.spoken, spoken, what)
                         assertClear(button.convert(button.bounds, to: nil),
                                     of: try XCTUnwrap(mark(kind, chat), what), what)

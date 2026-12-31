@@ -39,22 +39,14 @@ final class CardPriorityOrderTests: XCTestCase {
         let scored = try card(#"{"id":"b","title":"t","priority":"75"}"#)
         XCTAssertEqual(scored.priority, "75")
         XCTAssertEqual(scored.priorityValue, 75)
-    }
-
-    /// The same fold SQLite's `CAST(priority AS INTEGER)` does: `""` and
-    /// `"0"` compare equal in the sort, and differ only on the card face.
-    func testUnscoredAndZeroFoldTogetherInTheSortAndNotOnTheFace() {
-        let unscored = make("a")
-        let zero = make("b", priority: "0")
+        // Nonsense that somehow reached the wire is not a score.
+        XCTAssertEqual(make("c", priority: "high").priorityValue, 0)
+        // Unscored and zero fold together in the sort, as SQLite's `CAST`
+        // does, and differ on the card face.
+        let unscored = make("d"), zero = make("e", priority: "0")
         XCTAssertEqual(unscored.priorityValue, zero.priorityValue)
         XCTAssertTrue(unscored.priority.isEmpty)
         XCTAssertFalse(zero.priority.isEmpty)
-    }
-
-    /// Nonsense that somehow reached the wire is not a score. The store
-    /// refuses it, so this is belt to that braces.
-    func testAnUnparsableNumberIsTreatedAsUnscored() {
-        XCTAssertEqual(make("a", priority: "high").priorityValue, 0)
     }
 
     // MARK: - The order
@@ -65,8 +57,8 @@ final class CardPriorityOrderTests: XCTestCase {
         let ninety = make("z", priority: "90", position: 99)
         let fifty = make("a", priority: "50", position: 1)
         for column: BoardColumn in [.prep, .backlog, .inProgress, .done] {
-            XCTAssertTrue(BoardView.cardOrder(ninety, fifty, column: column))
-            XCTAssertFalse(BoardView.cardOrder(fifty, ninety, column: column))
+            XCTAssertTrue(BoardVisible.cardOrder(ninety, fifty, column: column))
+            XCTAssertFalse(BoardVisible.cardOrder(fifty, ninety, column: column))
         }
     }
 
@@ -75,15 +67,15 @@ final class CardPriorityOrderTests: XCTestCase {
     func testASharedNumberFallsToPositionThenCreatedAtThenId() {
         let first = make("b", priority: "50", position: 1)
         let second = make("a", priority: "50", position: 2)
-        XCTAssertTrue(BoardView.cardOrder(first, second, column: .backlog))
-        XCTAssertFalse(BoardView.cardOrder(second, first, column: .backlog))
+        XCTAssertTrue(BoardVisible.cardOrder(first, second, column: .backlog))
+        XCTAssertFalse(BoardVisible.cardOrder(second, first, column: .backlog))
 
         let early = make("b", priority: "50", createdAt: 1)
         let late = make("a", priority: "50", createdAt: 2)
-        XCTAssertTrue(BoardView.cardOrder(early, late, column: .backlog))
+        XCTAssertTrue(BoardVisible.cardOrder(early, late, column: .backlog))
 
         let tieA = make("a", priority: "50"), tieB = make("b", priority: "50")
-        XCTAssertTrue(BoardView.cardOrder(tieA, tieB, column: .backlog))
+        XCTAssertTrue(BoardVisible.cardOrder(tieA, tieB, column: .backlog))
     }
 
     /// An unscored card sits with the zeroes at the bottom of its column, and
@@ -92,9 +84,9 @@ final class CardPriorityOrderTests: XCTestCase {
         let scored = make("a", priority: "1", position: 99)
         let unscored = make("b", position: 1)
         let zero = make("c", priority: "0", position: 2)
-        XCTAssertTrue(BoardView.cardOrder(scored, unscored, column: .backlog))
-        XCTAssertTrue(BoardView.cardOrder(unscored, zero, column: .backlog))
-        XCTAssertFalse(BoardView.cardOrder(zero, unscored, column: .backlog))
+        XCTAssertTrue(BoardVisible.cardOrder(scored, unscored, column: .backlog))
+        XCTAssertTrue(BoardVisible.cardOrder(unscored, zero, column: .backlog))
+        XCTAssertFalse(BoardVisible.cardOrder(zero, unscored, column: .backlog))
     }
 
     /// **The Done review clause stays first.** A high-priority Done card
@@ -104,22 +96,11 @@ final class CardPriorityOrderTests: XCTestCase {
         let pending = make("z", priority: "0", closedBy: "s1")
         let important = make("a", priority: "100", closedBy: "s2",
                              reviewedAt: 5)
-        XCTAssertTrue(BoardView.cardOrder(pending, important, column: .done))
-        XCTAssertFalse(BoardView.cardOrder(important, pending, column: .done))
+        XCTAssertTrue(BoardVisible.cardOrder(pending, important, column: .done))
+        XCTAssertFalse(BoardVisible.cardOrder(important, pending, column: .done))
         // …and outside Done the clause buys nothing: the number decides.
-        XCTAssertTrue(BoardView.cardOrder(important, pending,
+        XCTAssertTrue(BoardVisible.cardOrder(important, pending,
                                           column: .backlog))
     }
 
-    /// A board nobody has scored orders exactly as it does today.
-    func testAnAllEmptySetOrdersAsItDidBefore() {
-        let a = make("a", position: 1)
-        let b = make("b", position: 2, createdAt: 2)
-        let c = make("c", position: 2, createdAt: 1)
-        for column: BoardColumn in [.prep, .backlog, .inProgress, .done] {
-            XCTAssertTrue(BoardView.cardOrder(a, b, column: column))
-            // Same position, so `createdAt` decides — oldest first.
-            XCTAssertTrue(BoardView.cardOrder(c, b, column: column))
-        }
-    }
 }

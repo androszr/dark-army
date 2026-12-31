@@ -169,12 +169,16 @@ handler's `ps` listing is read with the bad bytes replaced.
 > ignore file does not hold it back (`-u`, `--no-ignore`, `--no-ignore-vcs`,
 > a `.gitignore` that is not exactly `*`, or no `.git` at or above it) and,
 > from above the folder, only with hidden search (`--hidden`, `-.`, `-uu`);
-> and `grep -r` naming the folder, or where it is not Claude's
-> ignore-skipping function (through `command` or a path, a tool not named
-> `Bash`, a Codex call told by its `turn_id`, `--no-ignore-files`, or a
-> `.gitignore` that is not exactly `*`). A search passes when `--exclude-dir`
+> and `grep -r` naming the folder, or from above it in every session,
+> because which `grep` a shell runs cannot be told: it is taken to be the
+> Mac's own, which reads ignored files. From above, `-l`, `-L`, `-c` and `-q`
+> pass while the folder's `.gitignore` is exactly `*` and `--no-ignore-files`
+> is absent. A search passes when `--exclude-dir`
 > (or an exclusion glob or pathspec) names the folder, or its `--include` /
-> `-g` globs cannot match `key`, or `grep --exclude` names `key`. **Dark
+> `-g` globs cannot match `key` (one holding `\`, `[^` or `[[` is taken to
+> match), or `grep --exclude` names `key`; `grep`'s two
+> exclusions count only as the Mac's `grep` obeys them (no `/`, no `[^`,
+> the same letter case). **Dark
 > Army's own folder** has its own check, run before those early passes: a
 > recursive search (and, in a Claude session, its own `grep` naming the
 > folder without `-r`) is refused when a listed secret exists there, it prints
@@ -200,9 +204,7 @@ handler's `ps` listing is read with the bad bytes replaced.
 > variable, a script file the agent wrote, a heredoc fed to an interpreter,
 > an archive of the whole project, a search of a parent folder holding
 > several projects, or what an already-allowed
-> test or build runs. A plain `grep -r` also prints a project's key in a
-> Claude session whose shell has no `grep` function of Claude's own (the
-> Mac's own `grep` then runs, and it reads ignored files). These also still print a key: a path built by a
+> test or build runs. These also still print a key: a path built by a
 > substitution (`"$(pwd)/.dark-army/key"`), `find … -exec` or `| xargs` with
 > no key path spelled, `diff -r`, `grep -d recurse`, and `$(…)` inside an
 > unquoted heredoc.
@@ -235,7 +237,9 @@ handler's `ps` listing is read with the bad bytes replaced.
 > (`tools/permission_hold_livefire.py`, which **a CLI bump re-runs**). Not
 > universal: `awaitAutomatedChecksBeforeDialog` awaits the hooks *before*
 > the dialog on the `requestDialog` branch and in the **async-subagent
-> spawn** context, so **an ask raised inside a subagent is never held**.
+> spawn** context. **A helper's ask is held all the same** (*A helper's ask*,
+> below): Claude's helpers send the parent's `session_id` beside their own
+> `agent_id`.
 > Bounds: 3s per socket op, a 2s poll, an **1800s** deadline under the
 > `"timeout": 1860` on the hook entry — **the two move together or not at
 > all**, a raised deadline under the old timeout capping the hold silently
@@ -251,7 +255,8 @@ handler's `ps` listing is read with the bad bytes replaced.
 > a Claude-shaped `hookSpecificOutput` is not Grok's stdout contract;
 > Grok's hooks file carries no `timeout` key at all (`grok_hooks_config()`
 > strips it); Codex asks arrive by its PermissionRequest
-> (`docs/cli-permission-modes.md`). Refused for a **subagent's ask**, for
+> (`docs/cli-permission-modes.md`). Refused for an ask whose `session_id` is
+> **a child's own** (Grok, Codex), for
 > **AskUserQuestion**, for a session with a **live channel that proves its asks**, for a session
 > Dark Army has no state for, and for a **request id already open** — a refused
 > hold still runs the ordinary `permission` event, so the row goes to
@@ -264,6 +269,43 @@ handler's `ps` listing is read with the bad bytes replaced.
 > secret with the channel secret's discipline — stripped in
 > `_permission_snapshot`, never published, asserted absent. An open prompt
 > also clears `can_close`.
+
+**The second script refuses a browser in a home-made box** (`shunt_hook.py`,
+`box_refusal`, in every project): a shell command holding `sandbox-exec` or
+`sandbox_init` and a Chrome, Chromium, Edge or Brave program is denied, naming
+`boxed_browser.py` (`docs/machine-load.md`, *A browser in a box*). A command of
+reading programs with no heredoc passes, as does a `boxed_browser.py` call with
+no `sandbox-exec` of its own. It reads the typed command alone: it cannot see a
+script written with the Write tool or one already on disk. It is a pointer,
+not a wall, and any error allows.
+
+## A helper's ask
+
+A broker row with an `agent_id` (clamped, `subagent_watch.SAFE_ID`, else none;
+never published) is one helper's own dialog. It is held like the session's own,
+several stand side by side, and nothing another helper or the main thread does
+removes it: it evicts nothing, is evicted by nothing, and `_reap_permissions`
+skips it whole. While one is open the row reads `waiting`
+(`docs/session-state-contract.md`, *A helper's question stays*).
+
+**What ends it** (`_end_helper_ask`, on the loop, counted as
+`helper_ask_ended`): the verdict is collected (`here`); its own record, the
+helper's transcript (`subagent_watch.ask_call`, read back past the ask however
+old it is), no longer shows the call open (`elsewhere`); the parent recorded its return after the ask
+(`BackgroundSpawns.returned`, `helper_ended`; a parked note is no return);
+the session is forgotten or starts again other than by a compaction
+(`session_ended`). The transcript is read by the regular pass, at once after an
+event of the same helper. A row never matched to a call keeps the older
+limits (the script stopped polling, the hold ran out, or that helper's
+`subagent_stop` or a later tool call past `HOOK_PROMPT_SIBLING_GRACE_SECONDS`;
+`no_record`). Silence alone ends nothing.
+
+**Terminal-only.** Once a verdict can no longer reach the script (no claim, the
+poll lapsed or `hold_until` passed) the row stays, publishes
+`answerable: false` with "Answer this in its terminal. Dark Army can no longer
+answer it from here.", a press is refused in those words and a verdict staged
+but never collected is thrown away. It still holds back Rebuild & restart, and
+a restart of Dark Army still loses the row.
 
 ## Who may write an ask
 
@@ -287,7 +329,13 @@ text (an exact resend logs nothing).
   the preview, before anything a message says. A newest line that cannot be
   read shows nothing new, and Allow or Deny presses the key only while the
   request that was read is still the newest open one. A session id that is not
-  one plain folder name reads no log.
+  one plain folder name reads no log. **A key is pressed only for a command
+  that was matched**: the row keeps the exact command from Grok's own records
+  (the permission line, else the one open call in `updates.jsonl`), on no
+  snapshot, and Allow or Deny writes a digit only when the dialog on the
+  terminal's screen shows exactly it on one row. A message's words never fill
+  it (`docs/cli-permission-modes.md`, *What Allow and Deny check in a Grok
+  terminal*).
 
 **Old channel copies** send no secret with an ask, so it is refused and their
 session is held by the hook route, which still shows Allow and Deny. An idle
@@ -306,11 +354,11 @@ account. Such a program can still:
   was not (the real dialog stays unanswered, never answered with foreign text);
 - send forged hook events that hide an open request or show an invented one (an
   Allow on an invented one goes to the forger, not to the agent);
-- for Grok, send its words between Grok's log entry and Grok's own hook, when
-  that entry holds no command: those words stand, and Allow presses the key;
-- for Grok, after Dark Army restarts: the first words were held in memory only,
-  so for a request still open whose entry holds no command, the next message's
-  words are taken.
+- for Grok, have false words shown where Grok recorded no command (between its
+  log entry and its own hook, or after Dark Army restarts): no key is pressed
+  for them;
+- for Grok, write Grok's own session files or draw in its terminal: the check
+  compares those two, and does not stop a program that controls both.
 
 None of these changes the dialog in the agent's own terminal, which shows the
 true command.

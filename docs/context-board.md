@@ -400,15 +400,15 @@ landing is being tested (`_auto_start_hold`, asked by every automatic start):
 **One press gets a whole project moving.** `board_start_project` →
 `BobDaemon.start_project(root)` takes `_dispatch_lock` once and calls
 `_dispatch_card_locked` on that project's Backlog cards — matched by **root**,
-in the board's own order, at most `START_PROJECT_MAX_CARDS` (28: the full
-queue plus eight places). It is N
+in the board's own order, at most `START_PROJECT_MAX_CARDS` (28: a full
+queue of ready cards plus eight places). It is N
 presses and **not a new capability**: every gate, `dispatch.guard` included,
 runs per card, there is no `skip_plan_gate`, and `board_dispatch` off refuses
 it. It spawns **at most one process** — `PROJECT_BUSY_REFUSAL` is transient, so
 the rest queue and the drain starts them. `queued_replay` is **not** passed (it
 would enqueue silently, writing no `queue_state`); a card is classified by
-re-reading `queue_state`, and the walk stops at `MAX_QUEUED_PER_PROJECT`, asked
-as `queued_count`. It writes **no** card itself — no `dispatch_error` on a skip
+re-reading `queue_state`, and no card whose queue limit is met is tried
+(`docs/card-dependencies.md`, *Limits stand*). It writes **no** card itself — no `dispatch_error` on a skip
 — and adds **no** event-log kind. The reply is `_start_project_report`,
 composed once in `daemon.py` beside `_queue_reason` and drawn verbatim by both
 clients under the project's Backlog heading (on the Mac, the board's own
@@ -491,7 +491,7 @@ it. `board_unqueue` and `board_queue_move` are on both phone tuples and in
 
 **A claim ends when the work does, not when the terminal closes.** It is a
 card of the same project whose `link_state` is `dispatching` or `live`, not
-parked on a question while its agent rests (an answer waits for a place), minus
+parked on a question while its agent rests (its answer is sent at once all the same), minus
 three releases: **`ended` holds nothing**; **a card in `done` holds nothing**;
 **a `live` card whose session Dark Army can no longer hear holds nothing** — a
 dispatched session that finishes and goes quiet is evicted from the hook
@@ -507,6 +507,10 @@ whole and Codex roots only; background agents are *out entirely*, and
 `_bindable_candidate` keeps one from ever being paired with a card. What a queued
 card waits on arrives as `queue_reason`, composed per frame.
 
+An answer on a parked card is sent at once, so a project may run over its
+limit by the agents answered; nothing new starts until it is back under
+(`docs/steering-queue.md`, *An answer on a card*).
+
 The gate lives inside `_dispatch_card_locked` — one function, both gestures —
 after the plan gate and *before* `dispatch.guard`; after the place gate, the
 size rung splits a too-big card instead of building it (`docs/card-size.md`).
@@ -516,7 +520,8 @@ column.** (`blocked_by`, and the merge a dependency waits for: `docs/card-depend
 loop) takes one card per project per pass: transient refusals **hold**,
 every other refusal **dequeues** with its words in `dispatch_error` — except
 the plan gate's two confirmations, which a replay never raises.
-`MAX_QUEUED_PER_PROJECT` (20) is refused at the store.
+The queue's two limits are refused at the store
+(`docs/card-dependencies.md`, *Limits stand*).
 
 **A queued card is a confirmed card.** The drain's replay
 (`queued_replay=True`) runs `_plan_gate_refusal(card, replay=True)`, which

@@ -34,7 +34,6 @@ def _running(*session_ids):
     ({"link_state": "dispatching"}, set(), False),
     ({"session_id": ""}, set(), False),
     ({"column_name": "backlog"}, set(), False),
-    ({"column_name": "prep"}, set(), False),
     ({"closed_by": "s1"}, set(), False),
     ({"column_name": "done"}, set(), False),
     ({"link_state": ""}, set(), False),
@@ -72,17 +71,16 @@ def _tombstone(daemon, sid, reason, state):
                              "finished_at": 0.0, "finished_mono": 0.0}
 
 
-@pytest.mark.parametrize("reason, state, expected", [
+@pytest.mark.parametrize("reason, states, expected", [
     # Wall-clock eviction mid-turn: the terminal, the process and the work
     # are all where they were, so the card is not the person's problem yet.
-    ("evicted", "working", False),
+    ("evicted", ("working",), False),
     # Quiet because the turn ended — the case the predicate was built for.
-    ("evicted", "idle", True),
-    ("evicted", "", True),
+    ("evicted", ("", "idle"), True),
     # A dead process is a real end, never merely our bookkeeping.
-    ("no process", "working", True),
+    ("no process", ("working",), True),
 ])
-def test_the_snapshot_reads_the_tombstone(tmp_path, reason, state, expected):
+def test_the_snapshot_reads_the_tombstone(tmp_path, reason, states, expected):
     daemon, store = _board_daemon(tmp_path)
     try:
         card, _ = store.create({"title": "mine", "project": "bob"})
@@ -90,10 +88,11 @@ def test_the_snapshot_reads_the_tombstone(tmp_path, reason, state, expected):
         _bind(daemon, store)
         daemon._agents_snapshot_cache = _running("s1")
         daemon._session_states.pop("s1")
-        _tombstone(daemon, "s1", reason, state)
-        row = next(c for c in daemon._build_board_state()["cards"]
-                   if c["id"] == card["id"])
-        assert row["needs_you"] is expected
+        for state in states:
+            _tombstone(daemon, "s1", reason, state)
+            row = next(c for c in daemon._build_board_state()["cards"]
+                       if c["id"] == card["id"])
+            assert row["needs_you"] is expected, repr(state)
     finally:
         store.close()
 

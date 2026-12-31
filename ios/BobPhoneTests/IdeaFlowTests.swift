@@ -145,6 +145,7 @@ final class IdeaFlowTests: XCTestCase {
     }
 
     private func press(_ label: String) throws {
+        spin(until: { button(label) != nil })
         let found = try XCTUnwrap(button(label), "no button \(label): \(said())")
         XCTAssertTrue(found.accessibilityActivate(), label)
         spin()
@@ -173,6 +174,7 @@ final class IdeaFlowTests: XCTestCase {
     }
 
     private func type(_ words: String) throws {
+        spin(until: { firstResponder(screen) is UIKeyInput })
         let field = try XCTUnwrap(firstResponder(screen) as? UIKeyInput,
                                   "the keyboard is not up")
         field.insertText(words)
@@ -229,6 +231,10 @@ final class IdeaFlowTests: XCTestCase {
         window?.traitOverrides.preferredContentSizeCategory
             = .accessibilityExtraExtraExtraLarge
         spin(1.2)
+        spin(until: {
+            said().contains("Your idea") && button("Save") != nil
+                && said().contains(IdeaBarRule.savedHere)
+        })
         var field: CGRect?
         var others: [(String, CGRect)] = []
         elements { object in
@@ -262,16 +268,23 @@ final class IdeaFlowTests: XCTestCase {
         outbox.load()
         client.snapshot.board = board()
         try composer()
+        spin(until: {
+            button("Save") != nil && said().contains { $0.contains("Old title") }
+        })
         XCTAssertNotNil(button("Save"), "\(said())")
         XCTAssertTrue(said().contains { $0.contains("Old title") }, "\(said())")
         var edit: NSObject?
-        elements { object in
-            if edit == nil, object.accessibilityLabel?.hasPrefix("Edit details") == true {
-                edit = object
+        spin(until: {
+            elements { object in
+                if edit == nil, object.accessibilityLabel?.hasPrefix("Edit details") == true {
+                    edit = object
+                }
             }
-        }
+            return edit != nil
+        })
         XCTAssertTrue(try XCTUnwrap(edit).accessibilityActivate())
         spin()
+        spin(until: { said().contains { $0.contains("Next, 70") } })
         let words = said()
         for value in ["Old title", "Old summary", "Old notes", "Old who",
                       "Old good", "Old check", "Next, 70"] {
@@ -285,6 +298,9 @@ final class IdeaFlowTests: XCTestCase {
         try press("New card")
         try type("Keep me")
         try press("Close")
+        // The bar appearing is the sign the close has happened; it stays only
+        // 5 s, so no long step goes between this wait and its assertion.
+        spin(until: { button("Delete") != nil })
         let draft = try draftFile()
         XCTAssertEqual(draft.idea, "Keep me")
         XCTAssertFalse(draft.open)
@@ -331,6 +347,7 @@ final class IdeaFlowTests: XCTestCase {
         client.status = .live
         try composer()
         try press("Add details")
+        spin(until: { field(named: "Title") != nil })
         let title = try XCTUnwrap(field(named: "Title"))
         XCTAssertTrue(title.becomeFirstResponder())
         spin(0.5)
@@ -340,6 +357,7 @@ final class IdeaFlowTests: XCTestCase {
         client.status = .live
         spin(0.3)
         try press("Plan it")
+        spin(until: { said().contains(IdeaBarRule.needsThought) })
         XCTAssertTrue(said().contains(IdeaBarRule.needsThought), "\(said())")
     }
 
@@ -389,11 +407,15 @@ final class IdeaFlowTests: XCTestCase {
         try press("Plan it now")
         presses.flush()
         spin()
+        spin(until: { !written().isEmpty })
         let id = try XCTUnwrap(written().first?.id)
         client.receipts.refuse(id, detail: "The Mac will not take it.", surfaced: false)
         // The stand-in Mac has no port to answer on: it is back for this look.
         client.status = .live
         spin()
+        spin(until: {
+            said().contains("The Mac will not take it.") && button("Save for later") != nil
+        })
         XCTAssertTrue(said().contains("The Mac will not take it."), "\(said())")
         XCTAssertNotNil(button("Save for later"))
         try press("Plan it now")
@@ -425,13 +447,16 @@ final class IdeaFlowTests: XCTestCase {
         }
         try composer()
         try press("Add details")
+        spin(until: { said().contains("Instructions") })
         XCTAssertTrue(said().contains("Instructions"), "\(said())")
         // What the Instructions box would hold, typed on that page.
+        spin(until: { self.field(named: "Instructions") != nil })
         let field = try XCTUnwrap(field(named: "Instructions"))
         XCTAssertTrue(field.becomeFirstResponder())
         spin(0.5)
         try type("Start with the list.")
         try press("Back")
+        spin(until: { said().contains("New idea") })
         XCTAssertTrue(said().contains("New idea"), "back to the idea: \(said())")
         try press("Save")
         let entry = try XCTUnwrap(outbox.entries.first)
@@ -483,25 +508,16 @@ final class IdeaFlowTests: XCTestCase {
         return try XCTUnwrap(URL(string: "\(FleetLinks.scheme)://fleet?session=\(id)"))
     }
 
-    func testNewCardOverAnOpenSheetWaitsForItAndOpens() throws {
-        try app()
-        PhoneRouter.shared.open(try agentLink())
-        spin(2)
-        XCTAssertFalse(front().isEmpty, "the agent's sheet is not up")
-        XCTAssertFalse(front().contains("New idea"))
-        PhoneRouter.shared.openComposer()
-        spin(3)
-        XCTAssertTrue(front().contains("New idea"), "\(front())")
-    }
-
     func testALinkOverTheNewIdeaKeepsItAndShowsItsScreen() throws {
         try app()
         PhoneRouter.shared.openComposer()
         spin(2)
+        spin(until: { front().contains("New idea") })
         XCTAssertTrue(front().contains("New idea"), "\(front())")
         try type("Keep me")
         PhoneRouter.shared.open(try agentLink())
         spin(3)
+        spin(until: { !front().isEmpty && !front().contains("New idea") })
         XCTAssertFalse(front().isEmpty, "the link's screen is not up")
         XCTAssertFalse(front().contains("New idea"), "\(front())")
         let draft = try draftFile()
@@ -546,6 +562,7 @@ final class IdeaFlowTests: XCTestCase {
         try app()
         PhoneRouter.shared.openComposer()
         spin(2)
+        spin(until: { PhoneRouter.shared.heldSheets.contains(PhoneRouter.ideaSheet) })
         XCTAssertTrue(PhoneRouter.shared.heldSheets.contains(PhoneRouter.ideaSheet))
         PhoneRouter.shared.forget()
         XCTAssertTrue(PhoneRouter.shared.heldSheets.isEmpty)
@@ -565,6 +582,7 @@ final class IdeaFlowTests: XCTestCase {
             $0.idea = "Only a thought"
         }
         try composer()
+        spin(until: { said().contains("New idea") && said().contains("Only a thought") })
         XCTAssertTrue(said().contains("New idea"), "\(said())")
         XCTAssertTrue(said().contains("Only a thought"), "\(said())")
         XCTAssertNil(button("Save for later"))

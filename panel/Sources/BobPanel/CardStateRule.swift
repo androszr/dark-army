@@ -144,6 +144,11 @@ enum CardStateRule {
                              timeLeft: timeLeft, waitsOnPerson: waits)
         }
 
+        // An answer the agent has not had (the page draws the Mac's sentence).
+        if !done && card.answerUnsent {
+            return say(.stopped, "Your answer is stuck", "Answer stuck",
+                       tone: .needsYou, waits: true)
+        }
         if !done && (card.decisionDue || facts.bucket == "waiting") {
             var detail = "The work is paused."
             if facts.waitingSince > 0, now > facts.waitingSince {

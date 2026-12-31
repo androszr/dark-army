@@ -112,6 +112,24 @@ that opens the epic's own page, with **Start the N planned** behind
 `start_epic_supported`; it does not rename, move or regroup
 (`docs/phone-contract.md`, *The Board shows one stage at a time*).
 
+**Sorted by epic** (*Sort cards by*, `docs/panel-window-contract.md`, *The
+order inside a column*): the boxes are sorted by their epic's name and each
+keeps its cards best score first; hidden, an epic's cards stand together, each
+saying its name, and cards with no epic come last. `BoardEpics` is unchanged.
+
+**Shown or hidden** (Settings ▸ Board ▸ *Show cards in epics*, and the board's
+toolbar **View** menu; preference `board_show_epics`, on). Hidden, Prep and
+Backlog are one flat list, what waits for the person first and then the board's
+own order, and no card names its epic: the Mac and the phone cut rows with an
+empty epic set (`BoardState.epicIds(of:)`; the phone reads `board.show_epics`,
+absent is on). Epic boxes, the card's *Epic* list and the phone's epic rows
+and *Epics* page are absent; a drag changes place only. A view and nothing
+else: no card or epic is written, folds are kept, and grouping
+(`board_epics`) carries on. While hidden, *Start N planned* is reached by
+showing epics again, or by ticking the cards and starting them together
+(Select, then Start); **Regroup now** is always in Settings ▸ Board ▸ Epics.
+
 `board_start_epic` is on both phone tuples and in `_LAN_BOARD`; the other
 four verbs (`board_epic_create`, `_rename`, `_delete`, `_move`) are loopback
-only. Settings ▸ Board has the switch, **Regroup now** and a status line.
+only. Settings ▸ Board ▸ Epics has the grouping switch (*Group new cards into
+epics automatically*), **Regroup now** and a status line.

@@ -419,7 +419,10 @@ async def test_poller_loop_survives_a_failing_poll(monkeypatch):
     seen = []
     poller = AgentsPoller(on_records=seen.append, interval=0.05)
     poller.start()
-    await asyncio.sleep(0.2)
+    # Wait for the recovered poll itself, however busy the machine is.
+    until = time.monotonic() + 30
+    while not seen and time.monotonic() < until:
+        await asyncio.sleep(0.01)
     await poller.stop()
     assert len(calls) >= 2, "loop died on the first failure"
     assert seen, "recovered polls never reached the callback"
@@ -1695,7 +1698,7 @@ def test_codex_stop_signals_only_a_fully_matching_native_resume(monkeypatch):
     record = _attach_codex(_codex_root(), proc)
     d = BobDaemon()
     d._codex_records[record.session_id] = record
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [proc])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [proc])
     monkeypatch.setattr(daemon_mod.psutil, "pid_exists", lambda pid: True)
     assert d.stop_codex_session(record.session_id) == (True, "stopping")
     assert proc.terminated is True
@@ -1718,7 +1721,7 @@ async def test_codex_sigkill_rechecks_creation_time(monkeypatch):
     d._codex_records[record.session_id] = record
     monkeypatch.setattr(daemon_mod.psutil, "pid_exists", lambda pid: True)
     proc.info["create_time"] = 999.0
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [proc])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [proc])
     await d._confirm_codex_stop(record.session_id, record.process_identity)
     assert proc.killed is False
 
@@ -1740,7 +1743,7 @@ async def test_codex_sigkill_settles_recycled_pid_without_signalling(monkeypatch
     monkeypatch.setattr(daemon_mod.psutil, "pid_exists", lambda pid: True)
     monkeypatch.setattr(daemon_mod.psutil, "Process", lambda pid: _RecycledProcess())
     proc.info["create_time"] = 999.0
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [proc])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [proc])
     monkeypatch.setattr(codex_rollouts, "load_recent", lambda **_kwargs: [record])
 
     await d._confirm_codex_stop(record.session_id, record.process_identity)
@@ -1768,7 +1771,7 @@ async def test_codex_sigkill_keeps_row_when_identity_is_inaccessible(monkeypatch
     monkeypatch.setattr(daemon_mod.psutil, "Process", lambda pid: _DeniedProcess())
     proc.info.pop("create_time")
     proc.create_time = _DeniedProcess.create_time
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [proc])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [proc])
 
     await d._confirm_codex_stop(record.session_id, record.process_identity)
 
@@ -1793,7 +1796,7 @@ async def test_codex_post_sigkill_settles_a_recycled_pid(monkeypatch):
     d._codex_records[record.session_id] = record
     monkeypatch.setattr(daemon_mod.psutil, "pid_exists", lambda pid: True)
     monkeypatch.setattr(daemon_mod.psutil, "Process", lambda pid: _RecycledProcess())
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [proc])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [proc])
     monkeypatch.setattr(codex_rollouts, "load_recent", lambda: [record])
 
     def kill_and_recycle():
@@ -1825,7 +1828,7 @@ async def test_codex_post_sigkill_retains_row_when_introspection_is_denied(monke
     d._codex_records[record.session_id] = record
     monkeypatch.setattr(daemon_mod.psutil, "pid_exists", lambda pid: True)
     monkeypatch.setattr(daemon_mod.psutil, "Process", lambda pid: _DeniedProcess())
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [proc])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [proc])
 
     def kill_then_deny():
         proc.killed = True
@@ -1848,7 +1851,7 @@ def test_absent_codex_process_hides_settled_revision(monkeypatch):
     record = _attach_codex(_codex_root(revision=(11, 22)), proc)
     d = BobDaemon()
     d._codex_records[record.session_id] = record
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [])
     monkeypatch.setattr(daemon_mod.psutil, "pid_exists", lambda pid: False)
     monkeypatch.setattr(codex_rollouts, "load_recent", lambda: [record])
     assert d.stop_codex_session(record.session_id) == (True, "already stopped")
@@ -1922,7 +1925,7 @@ def test_codex_reveal_rechecks_identity(monkeypatch):
     record = _attach_codex(_codex_root(), proc)
     d = BobDaemon()
     d._codex_records[record.session_id] = record
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter", lambda attrs: [proc])
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter", lambda attrs: [proc])
     assert d._resolve_session_pid(record.session_id) == proc.pid
     proc.info["cwd"] = "/code/other"
     assert d._resolve_session_pid(record.session_id) is None

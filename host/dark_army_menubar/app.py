@@ -35,6 +35,7 @@ from dark_army_daemon import buzz_ledger
 from dark_army_daemon import chief_rebuild
 from dark_army_daemon import broker_stop, paths, ptyhost
 from dark_army_daemon.daemon import BobDaemon, DaemonObserver
+from dark_army_daemon.daemon_board import BOARD_SORTS
 from dark_army_daemon.subprocess_env import clean_env
 from . import (
     banner_answers, channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
@@ -1071,6 +1072,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "maintenance_docs": bool(prefs.get("maintenance_docs", True)),
             "maintenance_sweep": bool(prefs.get("maintenance_sweep", True)),
             "maintenance_crew": bool(prefs.get("maintenance_crew", False)),
+            "maintenance_full_tests": bool(
+                prefs.get("maintenance_full_tests", False)),
             # Reply by typing onto the session's own input line in its terminal,
             # so a session need not be started with the channel command to
             # be answered. Off for the MVP; see preferences.DEFAULTS.
@@ -1092,7 +1095,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # same capability: that switch removes launching entirely, this
             # one leaves the gate and the order and removes only the press.
             "board_autostart": bool(prefs.get("board_autostart", True)),
-            # Group cards into epics automatically (`docs/epics.md`); the
+            # Group new cards into epics automatically (`docs/epics.md`); the
             # "Regroup now" press works whatever this says.
             "board_epics": bool(prefs.get("board_epics", True)),
             # Where Lead Agents makes a new project; "" = inferred.
@@ -1199,9 +1202,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # Hosted terminals draw as a chat. On by default; the
             # daemon never reads it.
             "comm_chat": bool(prefs.get("comm_chat", True)),
-            # One line per card on the panel's board. On by default; the
+            # One line per card on the panel's board. Off by default; the
             # daemon never reads it.
             "board_compact": bool(prefs.get("board_compact", False)),
+            # Prep and Backlog in epic boxes. On by default.
+            "board_show_epics": bool(prefs.get("board_show_epics", True)),
+            # The order inside each column, and whether it is turned round.
+            "board_sort": str(prefs.get("board_sort", "score")),
+            "board_sort_turned": bool(prefs.get("board_sort_turned", False)),
             # The phone's Magpie tile switch. The daemon reads it; the row's
             # words read what the daemon found (`magpie_installed`, added to the context push).
             "magpie_enabled": bool(prefs.get("magpie_enabled", True)),
@@ -1393,6 +1401,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("magpie_enabled", True))
         self._daemon.board_epics_enabled = bool(
             self._settings.get("board_epics", True))
+        self._daemon.board_show_epics = bool(
+            self._settings.get("board_show_epics", True))
+        sort = self._settings.get("board_sort", "score")
+        self._daemon.board_sort = sort if sort in BOARD_SORTS else "score"
+        self._daemon.board_sort_turned = bool(
+            self._settings.get("board_sort_turned", False))
         # Where a new project goes; a non-string is read as "not set".
         folder = self._settings.get("projects_folder", "")
         self._daemon.projects_folder_override = (
@@ -1614,6 +1628,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
     def on_answer_lost(self, session_id: str, why: str) -> None:
         """An answer that waited was refused. Arrives on the daemon's loop."""
         callAfter(self._post_answer_lost, session_id, why)
+
+    def on_dictation_clip(self, ident: str, pcm: bytes, lang: str) -> bool:
+        """A paired device's clip for the panel. Arrives on an executor
+        thread and only queues a line: no AppKit, so no `callAfter`."""
+        return self._panel.clip_words(ident, pcm, lang)
+
+    def on_dictation_drop(self, ident: str) -> None:
+        self._panel.drop_clip(ident)
 
     def _post_answer_lost(self, session_id: str, why: str) -> None:
         if self._settings["notification_banners"]:
@@ -3364,6 +3386,41 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"board_epics": enabled})
         if self._daemon:
             self._daemon.board_epics_enabled = enabled
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_board_show_epics(self, enabled: bool) -> None:
+        """Show Prep and Backlog in epic boxes, or as one plain list.
+
+        `_set_board_epics`' shape: save, tell the daemon, republish so the
+        phone hears it. A view only: no card or epic is read or written, and
+        the grouping switch (`board_epics`) is left alone."""
+        self._settings["board_show_epics"] = enabled
+        save_preferences(updates={"board_show_epics": enabled})
+        if self._daemon:
+            self._daemon.board_show_epics = enabled
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._daemon._publish_board(), self._loop)
+
+    def _set_board_sort(self, name: str) -> None:
+        """The order the cards stand in inside each column. A view only: a
+        name Dark Army does not know is kept as Score."""
+        self._save_board_view("board_sort",
+                              name if name in BOARD_SORTS else "score")
+
+    def _set_board_sort_turned(self, turned: bool) -> None:
+        """Turn the order inside each column round, or back."""
+        self._save_board_view("board_sort_turned", turned)
+
+    def _save_board_view(self, key: str, value) -> None:
+        """Save one of the board's view choices, tell the daemon under the
+        same name and republish so the phone hears it."""
+        self._settings[key] = value
+        save_preferences(updates={key: value})
+        if self._daemon:
+            setattr(self._daemon, key, value)
             if self._loop:
                 asyncio.run_coroutine_threadsafe(
                     self._daemon._publish_board(), self._loop)
@@ -5221,6 +5278,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
         "set_maintenance_sweep":      lambda app, v: app._set_maintenance_chore("sweep", bool(v)),
         "set_maintenance_crew":       lambda app, v: app._set_maintenance_chore("crew", bool(v)),
+        "set_maintenance_full_tests": lambda app, v: app._set_maintenance_chore("full_tests", bool(v)),
         "set_maintenance_hour":       lambda app, v: app._set_maintenance_hour(v),
         "set_typed_reply":            lambda app, v: app._set_typed_reply(bool(v)),
         "set_board_dispatch":         lambda app, v: app._set_board_dispatch(bool(v)),
@@ -5229,7 +5287,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_board_autostart":        lambda app, v: app._set_board_autostart(bool(v)),
         "set_magpie_enabled":         lambda app, v: app._set_magpie_enabled(bool(v)),
         "set_board_epics":            lambda app, v: app._set_board_epics(bool(v)),
+        "set_board_show_epics":       lambda app, v: app._set_board_show_epics(bool(v)),
         "regroup_epics":              lambda app, _v: app._request_epic_regroup(),
+        "set_board_sort":             lambda app, v: app._set_board_sort(str(v)),
+        "set_board_sort_turned":      lambda app, v: app._set_board_sort_turned(bool(v)),
         "set_board_parallel":         lambda app, v: app._set_board_parallel(int(v)),
         "set_board_load_ceiling":     lambda app, v: app._set_board_load_ceiling(int(v)),
         "set_default_tool":           lambda app, v: app._set_default_tool(str(v)),
@@ -5325,9 +5386,21 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         change no settings, and EOF fires `dictate_up` after the panel is
         already dead — a push would `_send` → `_spawn` a hidden panel.
         """
+        if name == "clip_words_done":
+            # A voice clip's words: straight to the daemon's loop. Never the
+            # table, whose path runs on the AppKit thread and pushes the
+            # context, which can start a panel.
+            daemon, loop = self._daemon, self._loop
+            if daemon and loop:
+                loop.call_soon_threadsafe(daemon.dictation.answered, value)
+            return
         if name == "panel_visibility":
             if self._daemon:
                 self._daemon.note_panel_visible(bool(value))
+            loop = getattr(self, "_loop", None)
+            if not value and self._daemon and loop:
+                # A clip the panel held is lost with it.
+                loop.call_soon_threadsafe(self._daemon.dictation.lost)
             # False is the pipe's last word: the panel is gone, and with it
             # any answer it still held.
             if not value and getattr(self, "_panel_held", None):
@@ -6639,6 +6712,17 @@ def _migrate_enrolment_keys() -> None:
 
 
 def main():
+    """The entry point. A bundle's stderr goes nowhere, so an error that ends
+    the launch is written to the log before it is raised on."""
+    try:
+        _launch()
+    except Exception:
+        logging.getLogger("dark-army.menubar").critical(
+            "Dark Army stopped on an error", exc_info=True)
+        raise
+
+
+def _launch():
     from dark_army_daemon import paths, subprocess_env
     # A launchd start has the bare PATH; everything this app runs inherits
     # a login shell's instead (`subprocess_env.adopt_login_path`).

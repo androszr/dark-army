@@ -109,7 +109,7 @@ struct ConversationScreen: View {
                              now: Date().timeIntervalSince1970),
                          resend: { send(CommChat.resendLine($0.typed, limit: CommRules.maxChars)) },
                          name: speaker, takenMark: ConversationLive.takenMark,
-                         typing: typing, asksInField: true)
+                         typing: typing, asksInField: true, showsStep: true)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             dock
         }

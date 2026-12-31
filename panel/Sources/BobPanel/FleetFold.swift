@@ -30,21 +30,18 @@ struct FleetFold {
         }
     }
 
-    /// One bucket's rows, less Lead Agents': its session lives in Dark
-    /// Army's own checkout and would otherwise be listed as work on that
-    /// project — except while it has live helpers and is not waiting, so the
-    /// helpers it spawned show on Fleet (`CommRules.staysOffFleet`).
+    /// One bucket's rows, less the Team agents' (`CommRules.isMissionRow`):
+    /// they live in Dark Army's own checkout and would otherwise be listed as
+    /// work on that project, helpers or not.
     static func build(agents: Agents, missionSessionId: String,
                       missionTabIds: [String]) -> FleetFold {
         var fold = FleetFold()
         for category in Category.allCases {
             fold.byCategory[category] = category.rows(agents)
                 .filter {
-                    !CommRules.staysOffFleet(sessionId: $0.sessionId, originBy: $0.originBy,
-                                             missionSessionId: missionSessionId,
-                                             tabSessionIds: missionTabIds,
-                                             helpers: $0.subagents,
-                                             waiting: category == .waiting)
+                    !CommRules.isMissionRow(sessionId: $0.sessionId, originBy: $0.originBy,
+                                            missionSessionId: missionSessionId,
+                                            tabSessionIds: missionTabIds)
                 }
                 .map { SectionRow(agent: $0, category: category) }
         }

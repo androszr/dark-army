@@ -84,12 +84,17 @@ def test_lifetime_only_baseline_then_delta_and_reset(tmp_path):
     assert report["partial"]
 
 
-@pytest.mark.parametrize("bad", [True, -1, 1.5, 2**64])
+@pytest.mark.parametrize("bad", [(True, -1), (1.5,)])
 def test_invalid_counters_do_not_become_usage(tmp_path, bad):
-    event = count(NOW - 10, (1, 2), (1, 2))
-    event["payload"]["info"]["total_token_usage"]["input_tokens"] = bad
-    _, report = read(tmp_path, meta(), model("m"), event)
+    over = count(NOW - 10, (1, 2), (1, 2))
+    over["payload"]["info"]["total_token_usage"]["input_tokens"] = 2 ** 64
+    _, report = read(tmp_path, meta(), model("m"), over)
     assert not report["models"] and report["partial"]
+    for value in bad:
+        event = count(NOW - 10, (1, 2), (1, 2))
+        event["payload"]["info"]["total_token_usage"]["input_tokens"] = value
+        _, report = read(tmp_path, meta(), model("m"), event)
+        assert not report["models"] and report["partial"], value
 
 
 def test_missing_model_and_missing_provenance_are_explicit(tmp_path):

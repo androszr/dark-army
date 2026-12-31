@@ -25,6 +25,13 @@ final class CardStateRuleTests: XCTestCase {
         XCTAssertEqual(reading.headline, "Mira needs your answer")
         XCTAssertEqual(reading.detail, "Waiting 10 minutes. The work is paused.")
         XCTAssertTrue(reading.waitsOnPerson)
+        var stuck = card("in_progress")
+        stuck.needsYou = true
+        stuck.decisionUndelivered = "You wrote to the agent yourself."
+        XCTAssertNotEqual(read(stuck).headline, "Your answer is stuck")
+        stuck.answerUnsent = true
+        XCTAssertEqual(read(stuck).headline, "Your answer is stuck")
+        XCTAssertEqual(read(stuck).short, "Answer stuck")
     }
 
     /// The Board's own tile: its line, its score and what VoiceOver hears.

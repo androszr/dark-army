@@ -10,6 +10,7 @@ import time
 import pytest
 
 from dark_army_daemon import board as board_mod
+from dark_army_daemon import board_queue
 from dark_army_daemon.board import ALREADY_CREATED, BoardStore, COLUMNS, \
     MAX_BLOCKERS, MAX_CLOSE_NOTE_CHARS, MAX_MANUAL_STEPS_CHARS, \
     MAX_MESSAGE_CHARS, MAX_PROMPT_CHARS, MAX_SUMMARY_CHARS, \
@@ -2046,27 +2047,43 @@ def test_moving_a_queued_card_by_hand_clears_its_queue_slot(store):
 
 
 def test_the_queue_is_bounded_per_project(store):
-    """`MAX_QUEUED_PER_PROJECT`, refused at the store.
+    """`MAX_QUEUED_PER_PROJECT` and `MAX_WAITING_PER_PROJECT`, refused at the
+    store: ready cards and waiting ones are counted apart.
 
     And the bound counts *joining*: a card already in the queue can be
     re-stamped without being refused by the count it is itself part of.
     """
+    waiting: set = set()
+
+    def join(card, at, wait=False):
+        if wait:
+            waiting.add(card["id"])
+        return store.update(card["id"], {"queue_state": "queued",
+                                         "queued_at": float(at)},
+                            waiting_ids=waiting)
+
     ids = []
     for n in range(board_mod.MAX_QUEUED_PER_PROJECT):
         c = _card(store, title=f"card {n}")
-        assert store.update(c["id"], {"queue_state": "queued",
-                                      "queued_at": float(n)})[0] is not None
+        assert join(c, n)[0] is not None
         ids.append(c["id"])
-    over = _card(store, title="one too many")
-    refused, detail = store.update(over["id"], {"queue_state": "queued",
-                                                "queued_at": 99.0})
-    assert refused is None and "queued" in detail
+    for n in range(board_mod.MAX_WAITING_PER_PROJECT):
+        assert join(_card(store, title=f"waits {n}"), n, wait=True)[0]
+    def refused_at_the_limit(wait, words):
+        refused, detail = join(_card(store, title="one too many"), 99, wait)
+        assert refused is None
+        assert isinstance(detail, board_queue.QueueFull)
+        assert detail.waiting is wait
+        assert detail.startswith(f"bob has {words}: 20 ")
+
+    refused_at_the_limit(False, "no free place in its queue")
+    refused_at_the_limit(True, "no room for another waiting card")
+    assert store.queued_counts("bob", waiting) == (20, 20)
     # Another project is unaffected: pipelines are independent.
     other = _card(store, title="elsewhere", project="other", root="/tmp/other")
-    assert store.update(other["id"], {"queue_state": "queued",
-                                      "queued_at": 1.0})[0] is not None
+    assert join(other, 1)[0] is not None
     # And a re-stamp of a card already in the full queue is not a join.
-    again, _ = store.update(ids[0], {"queue_state": "queued", "queued_at": 5.0})
+    again, _ = join({"id": ids[0]}, 5)
     assert again is not None and again["queued_at"] == 5.0
 
 
@@ -2079,7 +2096,7 @@ def test_queued_cards_are_read_back_in_drain_order(store):
     store.update(a["id"], {"queue_state": "queued", "queued_at": 20.0})
     store.update(b["id"], {"queue_state": "queued", "queued_at": 10.0})
     assert [c["title"] for c in store.queued_cards("bob")] == ["first", "second"]
-    assert store.queued_count("bob") == 2
+    assert store.queued_counts("bob") == (2, 0)
     assert store.queued_cards("nobody") == []
     # No project named reads every queue in one pass — what the drain does.
     assert len(store.queued_cards()) == 2
@@ -4614,3 +4631,69 @@ def test_split_card_is_the_one_named_second_writer_of_plan_path(tmp_path):
         assert [c["plan_path"] for c in made] == ["/p/a.md", "/p/b.md"]
     finally:
         store.close()
+
+
+# --- the board is read once per board write ----------------------------------
+
+
+def _reads(store) -> list:
+    """Every whole-board `SELECT` the store runs from here on."""
+    seen: list = []
+    store._conn.set_trace_callback(
+        lambda sql: seen.append(sql)
+        if sql.startswith("SELECT * FROM cards ORDER BY") else None)
+    return seen
+
+
+def test_the_board_is_read_again_only_after_a_board_write(store):
+    card = _card(store)
+    reads = _reads(store)
+    store.cards()[0]["title"] = "scribbled"
+    assert store.cards()[0]["title"] == "do the thing"
+    assert len(reads) == 1
+
+    # Dark Army's observation passes write their own tables alone: nothing
+    # here writes `cards`, and the next read costs nothing.
+    writes: list = []
+    store._conn.set_trace_callback(
+        lambda sql: writes.append(sql) if sql.lstrip().upper().startswith(
+            ("UPDATE CARDS ", "INSERT INTO CARDS ", "DELETE FROM CARDS "))
+        else None)
+    store.observe_outcomes([(card["id"], {"question"}, [])],
+                           utc=100.0, monotonic=100.0)
+    store.observe_lifecycles([(card["id"], {"queued": True})],
+                             utc=100.0, monotonic=100.0)
+    store.observe_outcomes([(card["id"], {"question"}, [])],
+                           utc=130.0, monotonic=130.0)
+    store.observe_lifecycles([(card["id"], {"queued": True})],
+                             utc=130.0, monotonic=130.0)
+    store.record_outcome_run(card["id"], "claude", "s1", "implementation",
+                             late=True)
+    assert writes == []
+    reads = _reads(store)
+    assert store.cards()[0]["title"] == "do the thing"
+    assert reads == []
+
+    store.update(card["id"], {"title": "mine"})
+    reads = _reads(store)
+    assert store.cards()[0]["title"] == "mine"
+    other = sqlite3.connect(str(store._path))
+    with other:
+        other.execute("UPDATE cards SET title = 'theirs'")
+    other.close()
+    assert store.cards()[0]["title"] == "theirs"
+    assert len(reads) == 2
+
+
+def test_a_write_rolled_back_leaves_nothing_in_the_held_reading(store):
+    store.update(_card(store)["id"], {"column_name": "done"})
+    store._conn.execute("UPDATE cards SET closed_by = 'agent'")
+    store._conn.commit()
+    with pytest.raises(RuntimeError):
+        with store._conn:
+            store._conn.execute("UPDATE cards SET title = 'undone'")
+            assert store.cards()[0]["title"] == "undone"
+            assert store.done_awaiting_review()[0]["title"] == "undone"
+            raise RuntimeError("roll back")
+    assert store.cards()[0]["title"] == "do the thing"
+    assert store.done_awaiting_review()[0]["title"] == "do the thing"

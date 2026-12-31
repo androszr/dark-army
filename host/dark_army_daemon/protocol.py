@@ -9,11 +9,13 @@ payloads and requires the same messages.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Optional
 
-from .session_stats import (asks_outright, asks_person, clip, closing_kind,
-                            questions_from_tool_input, quiet_report)
+from .session_stats import (ask_mark, asks_person, clip, closing_kind,
+                            questions_from_tool_input, quiet_report,
+                            staff_asks_outright)
 
 #: The notify script's broker caps (`hooks.NOTIFY_SCRIPT`), mirrored.
 MAX_BROKER_DESCRIPTION_CHARS = 300
@@ -270,8 +272,8 @@ def _on_tool_start(hook: dict, seen: dict) -> dict:
         msg["agent_id"] = str(helper)
     if not is_ask_user_question(tool):
         return msg
-    # A dialog's words exist nowhere else in time: the transcript records the
-    # asking turn only once it has been answered, so they ride this message.
+    # A dialog's words may exist nowhere else in time: the transcript can
+    # record the asking turn late, so they ride this message.
     asked = questions_from_tool_input(
         _hook_get(hook, "tool_input", "toolInput", default=None),
         str(_hook_get(hook, "tool_use_id", "toolUseId") or ""),
@@ -310,10 +312,13 @@ def _on_stop(hook: dict, seen: dict) -> dict:
     if isinstance(last, str) and last:
         extra["quiet_report"] = quiet_report(last)
         extra["asks_person"] = asks_person(last)
-        extra["asks_outright"] = asks_outright(last)
+        extra["asks_outright"] = staff_asks_outright(last)
         closing = closing_kind(last)
         if closing:
             extra["closing"] = closing
+        mark = ask_mark(last)
+        if mark:
+            extra["ask_mark"] = mark
     return _card(seen, "Stop", "Waiting for input", **extra)
 
 
@@ -354,6 +359,11 @@ _MACHINE_PROMPTS = (
     "Another Claude session sent a message:\n<agent-message ",
 )
 
+#: How another session's message opens: a peer's, not the person's.
+_PEER_RE = re.compile(
+    r"(?:Another Claude session sent a message:\s+)?"
+    r"<cross-session-message[\s>]")
+
 #: How a line Dark Army itself puts into a session opens. Nobody typed it.
 _OWN_PROMPTS = ("BRIEFING from Dark Army", "AUTOPILOT:", "ANALYTICS REVIEW ",
                 "Goal thread: ", "From Dark Army, for the card")
@@ -375,6 +385,8 @@ def _on_prompt(hook: dict, seen: dict) -> dict:
     prompt = hook.get("prompt")
     if isinstance(prompt, str) and prompt.lstrip().startswith(_MACHINE_PROMPTS):
         body["machine_prompt"] = True
+    elif isinstance(prompt, str) and _PEER_RE.match(prompt.lstrip()):
+        body["peer_prompt"] = True
     elif isinstance(prompt, str) and _is_own_prompt(prompt):
         body["own_prompt"] = True
     return _stamped(seen, body)

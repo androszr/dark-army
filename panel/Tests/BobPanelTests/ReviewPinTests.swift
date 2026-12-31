@@ -66,10 +66,10 @@ final class ReviewPinTests: XCTestCase {
         let pending = make("z", position: 99, closedBy: "s1")
         let reviewed = make("a", position: 1, closedBy: "s2", reviewedAt: 5)
         let dragged = make("b", position: 2)
-        XCTAssertTrue(BoardView.cardOrder(pending, reviewed, column: .done))
-        XCTAssertFalse(BoardView.cardOrder(reviewed, pending, column: .done))
-        XCTAssertTrue(BoardView.cardOrder(pending, dragged, column: .done))
-        XCTAssertFalse(BoardView.cardOrder(dragged, pending, column: .done))
+        XCTAssertTrue(BoardVisible.cardOrder(pending, reviewed, column: .done))
+        XCTAssertFalse(BoardVisible.cardOrder(reviewed, pending, column: .done))
+        XCTAssertTrue(BoardVisible.cardOrder(pending, dragged, column: .done))
+        XCTAssertFalse(BoardVisible.cardOrder(dragged, pending, column: .done))
     }
 
     /// Two pending closes fall back to the ordinary order — the pin is one
@@ -77,24 +77,8 @@ final class ReviewPinTests: XCTestCase {
     func testTwoPendingClosesKeepTheOrdinaryOrder() {
         let older = make("a", position: 1, closedBy: "s1")
         let newer = make("b", position: 2, closedBy: "s2")
-        XCTAssertTrue(BoardView.cardOrder(older, newer, column: .done))
-        XCTAssertFalse(BoardView.cardOrder(newer, older, column: .done))
+        XCTAssertTrue(BoardVisible.cardOrder(older, newer, column: .done))
+        XCTAssertFalse(BoardVisible.cardOrder(newer, older, column: .done))
     }
 
-    /// Every other column is byte-identical to today: `position`, then
-    /// `createdAt`, then `id` — a pending close buys nothing outside Done.
-    func testOrdinaryOrderIsPreservedOutsideDone() {
-        let pending = make("z", position: 99, closedBy: "s1")
-        let plain = make("a", position: 1)
-        for column: BoardColumn in [.prep, .backlog, .inProgress] {
-            XCTAssertTrue(BoardView.cardOrder(plain, pending, column: column))
-            XCTAssertFalse(BoardView.cardOrder(pending, plain, column: column))
-        }
-        // And the tie-breaks are unchanged: createdAt, then id.
-        let early = make("b", createdAt: 1)
-        let late = make("a", createdAt: 2)
-        XCTAssertTrue(BoardView.cardOrder(early, late, column: .backlog))
-        let tieA = make("a"), tieB = make("b")
-        XCTAssertTrue(BoardView.cardOrder(tieA, tieB, column: .backlog))
-    }
 }

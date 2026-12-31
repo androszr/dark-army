@@ -363,8 +363,8 @@ final class SettingsActions {
 
     // MARK: - Sending
 
-    func sendToggle(action: String, wanted: Bool) {
-        PanelUsage.shared.settingChanged(action, control: .toggle, on: wanted)
+    func sendToggle(action: String, wanted: Bool, from place: SettingPlace = .settings) {
+        PanelUsage.shared.settingChanged(action, control: .toggle, on: wanted, from: place)
         let payload = SettingsMenuModel.togglePayload(action: action, wanted: wanted)
         Panel.send(action: action, value: payload.boxed)
         state.pendingToggles[action] = wanted
@@ -380,7 +380,10 @@ final class SettingsActions {
     }
 
     func sendPick(action: String, value: SettingsRow.SendValue) {
-        PanelUsage.shared.settingChanged(action, control: .pick)
+        // A sort pick is counted with the order chosen.
+        var choice: String?
+        if action == "set_board_sort", case .string(let name) = value { choice = name }
+        PanelUsage.shared.settingChanged(action, control: .pick, choice: choice)
         // Counted anonymously when a person points the helpers at the local
         // model (the surface, never the model's name).
         if action == "set_helpers_local_model", case .string(let picked) = value,

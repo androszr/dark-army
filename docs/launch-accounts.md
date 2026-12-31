@@ -248,6 +248,14 @@ unique by its `message_id`, so a conversation moved between accounts counts
 once. The figure is kept in `spend-last.json` for the seconds after a start;
 while today's files are unread it is marked still counting.
 
+**One price rule** (`pricing.turn_cost`): the price stamped on a reply first,
+else the list price with its cache writes split (five minutes 1.25x, one hour
+2x; a reply with no split is all five-minute). Old days are priced by it as
+they are read, so their totals rose; a session's stored estimate is priced once
+more at the end of a scan (`mark:estimates_split_v1`), a measured one never.
+The Costs page (`cost_breakdown.py`) splits the same priced replies by role,
+card, step and helper, so its parts add up to this figure.
+
 ## Attribution
 
 A session belongs to the account whose folder its transcript sits under

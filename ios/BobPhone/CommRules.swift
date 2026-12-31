@@ -53,6 +53,7 @@ enum CommRules {
     /// host's `chief.CHIEF_CHIPS` word for word (`test_comm_rules.py`).
     static let chiefChips: [(key: String, label: String, question: String)] = [
         (key: "status", label: chiefStatus.label, question: chiefStatus.question),
+        (key: "waiting", label: "/waiting", question: "/waiting"),
         (key: "go", label: "Go", question: "Proceed with your recommendation."),
         (key: "fix", label: "Fix it", question: "Find the root cause of what I just showed you, fix it directly from here, then commit on main, rebuild and restart."),
         (key: "leads", label: "Leads?", question: "Are any Lead Agents stuck or idle? Say which, why, and give idle ones queued work."),
@@ -77,14 +78,24 @@ enum CommRules {
         return rest
     }
 
+    /// What `/waiting` does, said beside its name.
+    static let waitingAbout = "Show every question that waits for you"
+
+    /// A phrase's row detail: its line, except where the line is its name.
+    static func phraseAbout(_ question: String) -> String {
+        question == "/waiting" ? waitingAbout : question
+    }
+
     /// The phrases "/" lists: all of them in order for `""`, otherwise
-    /// those with a word of the label that starts with `query`.
+    /// those with a word of the label (its leading "/" aside) that starts
+    /// with `query`.
     static func chiefPhrases(matching query: String)
         -> [(key: String, label: String, question: String)] {
         guard !query.isEmpty else { return chiefChips }
         let wanted = query.lowercased()
         return chiefChips.filter { chip in
-            chip.label.lowercased().split(separator: " ").contains { $0.hasPrefix(wanted) }
+            chip.label.lowercased().split(separator: " ")
+                .contains { $0.drop(while: { $0 == "/" }).hasPrefix(wanted) }
         }
     }
 
@@ -220,36 +231,19 @@ enum CommRules {
         status == "off" || status == "ended"
     }
 
-    /// Whether a fleet row is Lead Agents' own session — the one the
-    /// Comm tab draws — and so stays **out of the project lists**: it lives
-    /// in Dark Army's checkout, but it is not work on that project. Matched
-    /// by the snapshot's `mission.session_id` (a quiet, evicted Lead
-    /// Agents keeps its id on the wire) or by the `mission` origin stamp
-    /// the row carries while its state is live; the two together cover the
-    /// `/clear` successor before the record learns its id. The Comm tab's
-    /// extra tabs (its **+**) are Lead Agents too: their ids ride
-    /// `mission.tabs`, because a quiet extra tab re-bound after eviction
-    /// carries no stamp and would otherwise land in the project's list.
+    /// The one rule for who is a Team agent (the Chief, Lead, Support,
+    /// Delivery and Scout Agents) on every list of project work: its row
+    /// stays **out of the project lists** because it is not work on that
+    /// project, though it lives in Dark Army's checkout. Live, finished or
+    /// abandoned, helpers or not. The daemon's `mission` origin stamp
+    /// decides; the snapshot's `mission.session_id` and `mission.tabs` ids
+    /// are the fallback for a row without it (a quiet, evicted or re-bound
+    /// tab, or the `/clear` successor before the record learns its id).
     static func isMissionRow(sessionId: String, originBy: String,
                              missionSessionId: String,
                              tabSessionIds: [String] = []) -> Bool {
         if originBy == "mission" { return true }
         guard !sessionId.isEmpty else { return false }
         return sessionId == missionSessionId || tabSessionIds.contains(sessionId)
-    }
-
-    /// Whether a fleet row stays **off the Fleet lists**: Lead Agents'
-    /// own row (`isMissionRow`) is, except while it has live helpers and is
-    /// not waiting on a person — then the helpers it spawned show up on
-    /// Fleet beside it, as its brief promises. A waiting Lead Agents
-    /// stays off, so a standing chat never reads as somebody waiting on you.
-    static func staysOffFleet(sessionId: String, originBy: String,
-                              missionSessionId: String,
-                              tabSessionIds: [String] = [],
-                              helpers: Int, waiting: Bool) -> Bool {
-        guard isMissionRow(sessionId: sessionId, originBy: originBy,
-                           missionSessionId: missionSessionId,
-                           tabSessionIds: tabSessionIds) else { return false }
-        return helpers <= 0 || waiting
     }
 }

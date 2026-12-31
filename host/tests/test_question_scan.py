@@ -112,6 +112,55 @@ def test_long_text_is_cut_to_a_caption(tmp_path):
     assert len(stats.question["options"][0]) == ss.MAX_OPTION_CHARS
 
 
+def test_how_an_ask_ends_in_the_transcript(tmp_path):
+    def said(message_id, **block):
+        return {"type": "assistant", "timestamp": "2026-08-16T10:00:00Z",
+                "message": {"id": message_id, "model": "claude-opus-5",
+                            "content": [block]}}
+
+    def asked(tool_id, message_id="m1"):
+        record = _ask(tool_id)
+        record["message"]["id"] = message_id
+        return record
+
+    def user(content):
+        return {"type": "user", "message": {"content": content}}
+
+    rejected = user([{"type": "tool_result", "tool_use_id": "tu_1",
+                      "content": "no", "is_error": True}])
+    for name, lines, ask_id, verdict, how in (
+            ("rejected", [asked("tu_1"), rejected, asked("tu_2", "m2"),
+                          user([{"type": "text", "text":
+                                 "[Request interrupted by user]"}])],
+             "tu_2", "settled", "dropped"),
+            ("prompt", [asked("tu_1"), user("never mind, carry on")],
+             "tu_1", "settled", "passed"),
+            ("message", [asked("tu_1"), said("m2", type="text", text="on")],
+             "tu_1", "settled", "passed"),
+            ("sibling", [asked("tu_1"),
+                         said("m1", type="tool_use", id="tu_9", name="Read",
+                              input={}),
+                         _other_tool_result("tu_9"),
+                         {"type": "queue-operation", "operation": "enqueue"},
+                         user("<agent-message from=x>done</agent-message>"),
+                         user("<task-notification>done</task-notification>")],
+             "tu_1", "open", "")):
+        path = _transcript(tmp_path, lines)
+        stats = ss.parse_transcript(path)
+        assert stats.question_settled_how == how, name
+        assert bool(stats.question) is (verdict == "open"), name
+        assert ss.ask_standing(path, ask_id)[0] == verdict, name
+    assert ss.ask_standing(str(tmp_path / "none.jsonl"), "tu_1")[0] == "unknown"
+    cut = tmp_path / "cut.jsonl"
+    cut.write_text(json.dumps(asked("tu_1"))[:-20])
+    assert ss.ask_standing(str(cut), "tu_1")[0] == "unknown"
+    long = tmp_path / "long.jsonl"
+    padding = {"type": "attachment", "body": "x" * 1000}
+    long.write_text("\n".join(json.dumps(r) for r in
+                              [asked("tu_1")] + [padding] * 400))
+    assert ss.ask_standing(str(long), "tu_1")[0] == "open"
+
+
 def test_the_question_survives_an_incremental_reparse(tmp_path):
     """The scanner resumes from a byte offset, and the pending id lives in the
     accumulator — a question asked before the resume point must not be
@@ -440,7 +489,7 @@ def _asked_daemon(monkeypatch, state, sent):
     return d
 
 
-def test_a_waiting_session_is_answered(monkeypatch):
+def test_a_waiting_session_is_answered(monkeypatch, tmp_path):
     """The legitimate path: a dialog that is genuinely up is always `waiting`,
     so the guard must not stand in front of it."""
     sent = []
@@ -451,18 +500,44 @@ def test_a_waiting_session_is_answered(monkeypatch):
     # one-question dialog; nothing follows it.
     assert sent == ["2"]
 
+    # The same label, with the ask answered on file (Dark Army was down).
+    sent.clear()
+    d = _asked_daemon(monkeypatch, "waiting", sent)
+    _filed(monkeypatch, d, tmp_path, [_ask(), _answer()])
+    ok, detail = asyncio.run(d.answer_question("s1", "tu_1", 1))
+    assert (ok, detail) == (False, "That question has already been answered.")
+    assert sent == []
+
+
+def _filed(monkeypatch, d, tmp_path, lines):
+    d._session_states["s1"]["transcript_path"] = _transcript(tmp_path, lines)
+    monkeypatch.setattr(d, "_process_started", lambda pid, provider: 1.0)
+
 
 @pytest.mark.parametrize("state", ["working", "thinking", "idle", "confused"])
-def test_a_session_that_moved_on_is_refused_and_nothing_is_typed(monkeypatch, state):
-    """The bug this closes: a restored question outliving its dialog. Typing
-    into a busy agent is the failure, so the assertion that matters is that
-    nothing was sent — not merely that the call returned False."""
-    sent = []
-    d = _asked_daemon(monkeypatch, state, sent)
-    ok, detail = asyncio.run(d.answer_question("s1", "tu_1", 1))
-    assert not ok
-    assert detail == "That session is no longer waiting on a question."
-    assert sent == []
+def test_a_session_that_moved_on_is_refused_and_nothing_is_typed(
+        monkeypatch, tmp_path, state):
+    """Typing into a busy agent is the failure, so the assertion that matters
+    is what was sent. The label proves nothing either way: the transcript
+    says whether the ask is over, unknown, or still up."""
+    def press(lines=None):
+        sent = []
+        d = _asked_daemon(monkeypatch, state, sent)
+        if lines:
+            _filed(monkeypatch, d, tmp_path, lines)
+        ok, detail = asyncio.run(d.answer_question("s1", "tu_1", 1))
+        return ok, detail, sent
+
+    ok, detail, sent = press([_ask(), _answer()])
+    assert (ok, sent) == (False, [])
+    assert detail == "That question has already been answered."
+    ok, detail, sent = press()
+    assert (ok, sent) == (False, [])
+    assert detail == ("Dark Army cannot tell whether that question is still "
+                      "open, so nothing was typed. Look in its terminal.")
+    ok, detail, sent = press([_ask()])
+    assert ok, detail
+    assert sent == ["2"]
 
 
 def test_a_session_with_no_state_at_all_is_refused(monkeypatch):

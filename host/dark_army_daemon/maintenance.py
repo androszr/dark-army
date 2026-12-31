@@ -20,6 +20,10 @@ nor the kill switch can fire a chore twice in one day.
 A chore may carry `prepares_input`: the daemon then writes the run's input
 folder under `scout/` **before** the day mark and the spawn (`crew_check.py`,
 the *Crew check* chore), and a night with nothing to grade opens no session.
+One chore is a `script`: *Full test run* opens no session but starts
+`tools/full_run.py`, spends none of the Claude usage budget, and its line is
+read off the script's own record (`load_full_runs`).
+
 A chore may also be `default_on=False`: its own switch stays off even under
 the master switch, so an upgrade never starts it on a Mac where maintenance
 is already on.
@@ -79,6 +83,9 @@ MAINTENANCE_PREP_ONLY_REFUSAL = ("A maintenance run files Prep cards only — "
                                  "no plan, no goal")
 MAINTENANCE_CARD_CAP_REFUSAL = "This chore has already filed today's card"
 NO_RUNS_LINE = "No finished card runs in Dark Army's own project to grade"
+FULL_RUN_HOLD = "Running now — the full run is still going"
+#: The suites of a full run (`tools/full_run.py`, `GROUPS`).
+FULL_GROUPS = ("host_tests", "panel_tests", "phone_tests")
 
 # ── the chores ─────────────────────────────────────────────────────────
 
@@ -372,6 +379,8 @@ class Chore:
     default_on: bool = True
     #: Whether the daemon writes the run's input before the spawn.
     prepares_input: bool = False
+    #: A script the daemon starts, not a session: no brief and no budget.
+    script: bool = False
 
     @property
     def pref_key(self) -> str:
@@ -390,7 +399,12 @@ CHORES = (
           "briefs, with a suggested edit",
           CREW_BRIEF, CREW_PROMPT, crew_allowed_tools,
           default_on=False, prepares_input=True),
+    Chore("full_tests", "Full test run", "daily",
+          "Nightly run of every test on the main line",
+          "", "", lambda root: (), default_on=False, script=True),
 )
+#: The chores that open a session.
+SESSION_CHORES = tuple(c for c in CHORES if not c.script)
 
 
 def chore_by_id(chore_id) -> Optional[Chore]:
@@ -628,16 +642,96 @@ def due(chore: Chore, prefs_: Mapping, ledger: Mapping, now_local: datetime,
         when = f" at {at}" if at else ""
         return f"Done for tonight — ran{when}"
     if terminal_open:
-        return TERMINAL_OPEN_HOLD
+        return FULL_RUN_HOLD if chore.script else TERMINAL_OPEN_HOLD
+    if chore.script:
+        return ""
     return _budget_hold(reading, now_local.timestamp())
 
 
-def line(chore: Chore, ledger: Mapping, hold: str) -> str:
+# ── the full run's record ──────────────────────────────────────────────
+
+
+def load_full_runs(path) -> list:
+    """`tools/full_run.py`'s rows, oldest first; a damaged line is skipped.
+    **Blocking**: executor."""
+    try:
+        text = Path(str(path)).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return []
+    rows = []
+    for raw in text.splitlines():
+        try:
+            row = json.loads(raw)
+            row["at"] = float(row["at"])
+            if not isinstance(row["suites"], dict):
+                continue
+        except (ValueError, KeyError, TypeError):
+            continue
+        rows.append(row)
+    return sorted(rows, key=lambda r: r["at"])
+
+
+def last_whole_run(rows: list) -> Optional[dict]:
+    """The newest row that ran all three suites; `seen_at` is the newest time
+    any of them was found already green."""
+    whole = [r for r in rows if all(g in r["suites"] for g in FULL_GROUPS)]
+    if not whole:
+        return None
+    seen = max((r.get("seen_at") for r in whole
+                if isinstance(r.get("seen_at"), (int, float))), default=0)
+    return {**whole[-1], "seen_at": seen}
+
+
+def load_flaky(path) -> dict:
+    """`tools/flaky_list.py`'s record: `listed` (a count, None while there is
+    no readable record), `proved_at`, the last proof's `counts`, and the
+    `proven` and `fault` rows. **Blocking**: executor."""
+    out: dict = {"listed": None, "proved_at": 0.0, "counts": {},
+                 "proven": [], "fault": []}
+    try:
+        data = json.loads(Path(str(path)).read_text(encoding="utf-8"))
+        rows = [r for r in data["tests"]
+                if isinstance(r, dict) and isinstance(r.get("id"), str)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return out
+    out.update({state: [r for r in rows if r.get("state") == state
+                        and isinstance(r.get(state + "_at"), (int, float))]
+                for state in ("proven", "fault")})
+    out["listed"] = sum(r.get("state") == "proven" for r in rows)
+    counts = data.get("last")
+    if isinstance(data.get("proved_at"), (int, float)) \
+            and isinstance(counts, dict):
+        out["proved_at"] = float(data["proved_at"])
+        out["counts"] = {k: int(v) for k, v in counts.items()
+                         if isinstance(v, (int, float))}
+    return out
+
+
+def full_run_words(row: Mapping) -> str:
+    said = {"green": "passed", "red": "failed",
+            "not_proved": "nothing proved"}.get(str(row.get("status")), "unknown")
+    count = len(row.get("red") or [])
+    if said == "failed" and count:
+        said += f" ({count} test{'s' if count != 1 else ''})"
+    return f"Last full run {_day_clock(row.get('at'))} — {said}"
+
+
+def line(chore: Chore, ledger: Mapping, hold: str,
+         full: Optional[Mapping] = None, running: bool = False,
+         listed: Optional[int] = None) -> str:
     """The one sentence both clients draw verbatim: when the chore last ran
     and what happened, then why it is waiting (or that it is ready). Clock
     times are absolute; no relative words."""
     last = last_run(ledger, chore.id)
-    if last is None:
+    newest = max(full.get("at", 0), full.get("seen_at", 0)) if full else 0
+    started = last.get("started_at", 0) if last else 0
+    if chore.script and last and last.get("state") != "failed" \
+            and not running and started > newest:
+        head = f"Full run started {_day_clock(started)}, left no result"
+    elif chore.script and full and not (
+            last and last.get("state") == "failed" and started > newest):
+        head = full_run_words(full)
+    elif last is None:
         head = "Has not run yet"
     else:
         stamp = _day_clock(last.get("started_at")) or str(last.get("day"))
@@ -647,6 +741,9 @@ def line(chore: Chore, ledger: Mapping, hold: str) -> str:
         outcome = said if said else "opened its session"
         head = f"Last ran {stamp} — {outcome}"
     tail = hold if hold else "Ready — starts at the next check"
+    if chore.script and listed is not None:
+        head += (f", {listed} test{'' if listed == 1 else 's'} on the flaky "
+                 "list")
     return f"{head}. {tail}"[:240]
 
 
@@ -665,13 +762,16 @@ def drift_key(ledger: Mapping, lines) -> str:
 _BARE_PATH = re.compile(r"[/\\]")
 
 
-def snapshot(prefs_: Mapping, ledger: Mapping, holds: Mapping) -> dict:
+def snapshot(prefs_: Mapping, ledger: Mapping, holds: Mapping,
+             full: Optional[Mapping] = None, running: bool = False,
+             listed: Optional[int] = None) -> dict:
     """The `maintenance` section: whether the schedule is on, the start hour
     and one entry per chore — `{id, title, enabled, line}`. Keyed by chore
     id, prose in `line`; never a handle, a path or a run id."""
     chores = []
     for chore in CHORES:
-        said = line(chore, ledger, str(holds.get(chore.id, "")))
+        said = line(chore, ledger, str(holds.get(chore.id, "")), full, running,
+                    listed)
         chores.append({
             "id": chore.id,
             "title": chore.title,

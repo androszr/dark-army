@@ -1105,6 +1105,8 @@ struct PhoneCardDetailView: View {
     }
 
     func reorderSlot(up: Bool) -> PhoneCardReorder.Slot? {
+        // Ranking by hand has no meaning under another order.
+        guard board.ranksByHand else { return nil }
         let column = board.reorderNeighbours(of: card)
             .map { (id: $0.id, priority: $0.priority) }
         return PhoneCardReorder.slot(moving: card.id, up: up,
@@ -1990,11 +1992,11 @@ struct PhoneCardDetailView: View {
             if cardIsLive && PhoneCardAck.showsDecisionResend(card: card, board: board) {
                 let out = client.queuedAction(for: card.id) == PhoneActions.boardDecisionAnswer
                 DecryptButton { pressDecisionResend() } label: {
-                    Text(out ? mark : "Send again")
+                    Text(out ? mark : card.decisionSendWord)
                 }
                     .buttonStyle(.look(.plain, .small))
                     .disabled(sending || out)
-                    .accessibilityLabel(out ? spokenMark : "Send again")
+                    .accessibilityLabel(out ? spokenMark : card.decisionSendWord)
             }
         }
     }

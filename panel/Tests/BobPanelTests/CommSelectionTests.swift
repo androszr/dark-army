@@ -238,6 +238,87 @@ final class CommSelectionTests: XCTestCase {
         XCTAssertTrue(text.contains("Step 3: what changed"))
     }
 
+    // MARK: - Copy beside the board
+
+    /// Marked words beside the board are what ⌘C copies; the board's own
+    /// Copy of the card's title is for when nothing is marked.
+    func testMarkedWordsAreCopiedBeforeTheBoardsKey() throws {
+        let views = try hosted()
+        let made = try XCTUnwrap(window)
+        let app = AppDelegate(), desk = app.boardState
+        app.panel = made
+        app.windowNav.go(.board)
+        var card = BoardCard()
+        card.id = "a"
+        card.title = "Made up"
+        card.column = BoardColumn.backlog.rawValue
+        app.client.snapshot.board.cards = [card]
+        desk.query = ""
+        desk.projectFilter = []
+        desk.pick.choose(card.id)
+        XCTAssertNotNil(desk.chosenCard(in: app.client.snapshot.board))
+
+        func key(_ code: UInt16, _ characters: String,
+                 _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: made.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+        }
+        let copy = try key(8, "c", .command)
+
+        let message = try XCTUnwrap(views[1])
+        XCTAssertTrue(made.makeFirstResponder(message))
+        let marked = (message.string as NSString).range(of: "first point")
+        message.setSelectedRange(marked)
+        XCTAssertNil(app.boardAction(copy), "marked words come before the card's title")
+
+        let private1 = NSPasteboard.withUniqueName()
+        defer { private1.releaseGlobally() }
+        XCTAssertTrue(message.writeSelection(to: private1, types: message.writablePasteboardTypes))
+        let field = NSTextView()
+        XCTAssertTrue(field.readSelection(from: private1))
+        XCTAssertEqual(field.string, "first point")
+
+        // A range of whole messages has no marks of its own.
+        message.setSelectedRange(NSRange(location: 0, length: 0))
+        let selection = try XCTUnwrap(message.selection)
+        selection.click(1)
+        selection.extend(to: 3, via: .shift)
+        XCTAssertNil(app.boardAction(copy))
+        selection.reset()
+
+        message.setSelectedRange(marked)
+        let arrow = try key(125, "\u{F701}", [])
+        XCTAssertEqual(app.boardAction(arrow), .move(.down))
+
+        message.setSelectedRange(NSRange(location: 0, length: 0))
+        XCTAssertEqual(app.boardAction(copy), .copyTitle)
+        desk.pick.choose(nil)
+        XCTAssertNil(app.boardAction(copy), "nothing to copy: the key is left alone")
+        desk.pick.choose(card.id)
+
+        // SwiftUI's own selectable text, found by what it does.
+        let prose = NSHostingView(rootView: Text("Selectable words here").textSelection(.enabled))
+        prose.frame = NSRect(x: 0, y: 0, width: 300, height: 40)
+        made.contentView = prose
+        var text: NSView?
+        XCTAssertTrue(PumpWait.until {
+            prose.layoutSubtreeIfNeeded()
+            func find(_ view: NSView) -> NSView? {
+                if view !== prose, view.acceptsFirstResponder,
+                   view.responds(to: #selector(NSText.copy(_:))) { return view }
+                return view.subviews.lazy.compactMap(find).first
+            }
+            text = find(prose)
+            return text != nil
+        }, "SwiftUI drew no selectable text view")
+        let drawn = try XCTUnwrap(text)
+        XCTAssertTrue(made.makeFirstResponder(drawn))
+        drawn.selectAll(nil)
+        XCTAssertNil(app.boardAction(copy))
+    }
+
     // MARK: - Audit repairs (dispatch 2)
 
     /// RULE 1: a held range never outlives its conversation.

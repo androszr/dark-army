@@ -4,7 +4,8 @@ Scheduled maintenance is a clock for **card-less chores**: every night a
 switched-on chore opens one read-only session in Dark Army's own checkout,
 the session writes a report in the scout shape, and it may file **one Prep
 card a day**. It never starts work, never moves a card past Prep and never
-merges or pushes. This is the long-form contract; `CLAUDE.md`,
+merges or pushes. One chore is a script and no session: *The full test run*,
+below. This is the long-form contract; `CLAUDE.md`,
 `docs/context-host.md`, `docs/context-board.md` and `docs/kill-switch.md`
 point here. Code: `maintenance.py` (pure), `daemon_maintenance.py` (the
 verbs), the `maintenance` section in `api_server.py`.
@@ -101,9 +102,9 @@ master switch is off. A raise is logged and the next tick still comes.
 changes, so the section is news when a line changes and never on the clock;
 the menu-bar setters ask for it over the loop (`call_soon_threadsafe`).
 
-## The three chores
+## The three session chores
 
-All are `maintenance.CHORES`, with their own brief, constant opening prompt
+All are `maintenance.SESSION_CHORES`, with their own brief, constant opening prompt
 and `--allowed-tools` narrowing: the checkout's `Read(//<root>/**)`, `Grep`,
 `Glob`, the exact commands the brief runs, `Edit(//<root>/scout/**)` and the
 one card verb. **Never a bare `Read`, `Bash(*)` or a write outside `scout/`.**
@@ -189,6 +190,67 @@ ignores a project's allow entries for an untrusted folder):
 
 A rule that stops matching turns every night into a stuck prompt, so
 re-measure after a CLI major version.
+
+## The full test run
+
+The fourth chore, `full_tests` (*Full test run*, `script=True`), runs every
+test on the main line once a night. It opens **no session**: the daemon starts
+`tools/full_run.py run --why night` with the checkout's `host/.venv` Python,
+in its own process group, output in `~/.dark-army/full-run.log`. Its switch is
+`maintenance_full_tests`, **off even under the master switch**. It takes
+bounds 1 to 4 (master and chore switch, board dispatch, the night window, the
+day written before the start) and not 5: it uses no Claude usage. Bound 6 is
+the running process; the script's own lock refuses a second run across a
+restart. The kill switch ends a run while the app is alive (it sweeps the app's
+children, `dark_army_menubar/kill_switch.py`, `plan`); a run outlives only an
+ordinary Quit. A start newer than the newest row, with no process behind it,
+reads *started …, left no result*.
+
+**The script** checks main's tip out in `.worktrees/full-run`, runs that
+commit's `tools/landing_check.py` there in its `full` scope and removes the
+folder. A tip already green on an undamaged record is not run (the row is
+marked `seen_at`); a run that ends early still writes a `not_proved` row. The
+`full` scope
+(`DARK_ARMY_CHECK_SCOPE=full`) runs all three suites whole: nothing asleep or
+carried, no test budget, at the back of the test queue. A few named failures
+(at most `RERUN_MOST`) are run again alone, whatever the load, and pass only
+when all pass; one that needed it twice in a week (`FULL_CARD_AT`) is `flaky`.
+The `TIMING` tests count like any other. The host suite also runs the two relay
+doors' `node --test` suites (`relay/`, `relay-ws/`, the latter with the main
+checkout's `node_modules`, no network); without `node` or the modules the host
+suite is `not_proved`, as is a suite where nothing ran (no venv, no iPhone).
+
+**The record** is `~/.dark-army/full-runs.jsonl` (0600, one JSON row a run,
+the newest 200): `at`, `why` (`night` / `release`), `commit`, `status`
+(`green` / `red` / `not_proved`), `suites` with seconds and failed names,
+`red`, `flaky`, `last_green`, `merges_since_green`, `since` (merge titles) and
+`minutes`. A wait that ran out, a stuck run or a check that crashed is
+`not_proved`, never red.
+
+**What the daemon does with it** (`_full_run_refresh`, every tick, switch on
+or off): the chore's line is the newest whole run (*Last full run … — passed*),
+each new row is counted once (`full_run_ended`), and a red or flaky night
+files **one Prep card**, `Full test run failed` (`Tests that fail by chance`
+when nothing was red), naming the tests and the
+merges since the last green run, cut to the board's prompt limit (*and N
+more*). No card while an open one of either title holds every name this one would
+write. A card the board refuses is logged and the row is passed.
+
+**After a green night run** the script runs `tools/flaky_list.py prove` as its
+child, output in the same log; its result never changes the run's verdict
+(`docs/test-budget.md`, *Tests that fail on a busy Mac*). The daemon reads the
+record each tick (`_flaky_refresh`): the chore's line says how many tests are on
+the list, a proof that ended is counted once (`flaky_tests_listed`), a new real
+fault files a Prep card, and the newly proven file at most one a week, one open
+at a time, as many as the card's prompt holds whole.
+
+**A release asks it** (`full_run.py green --commit <sha>`, the releasing
+skill). Suite by suite: the newest completed GitHub Tests verdict for it on
+that commit is a success, or the
+newest verdict on the record from an ancestor commit since which nothing the
+suite tests has changed is green (`full_run.TESTS`: for the host any file, for
+the panel `panel/`, `ios/` and shared fixtures, for the iPhone `ios/` and
+shared fixtures). A missing or damaged record proves nothing.
 
 ## The crew check
 
@@ -312,7 +374,11 @@ to a stamp. Any other session is untouched.
   `set_maintenance_chore` (`chore`, `enabled`), on `LAN_ACTIONS` **and**
   `REMOTE_ACTIONS`, handed through `request_preference` to the menu-bar app
   (`PHONE_PREFERENCES`, `PREFERENCE_REQUESTS`). **The start hour stays at the
-  desk**: `set_maintenance_hour` is a `PANEL_ACTIONS` verb only.
+  desk**: `set_maintenance_hour` is a `PANEL_ACTIONS` verb only. The phone's
+  chore ids include `full_tests`: it is off by default, needs the master switch
+  and board dispatch, starts once a window day in the desk's window, runs a
+  constant argv with no text from the wire, and the phone can already switch
+  chores that start paid sessions.
 - Panel: `MaintenanceModels.swift`, the This Mac page's Night maintenance group
   (`SettingsMenuModel.maintenanceRows`). Phone: `MaintenanceView.swift`, Your
   Mac's Night maintenance page, a press held as `settlingPreferences` until a

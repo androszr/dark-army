@@ -9,6 +9,7 @@ import os
 
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import relay
+from tests.phone_digests import _digests
 
 
 def _card(i, column="done", size=4000):
@@ -61,10 +62,12 @@ def test_an_oversize_board_sheds_its_oldest_finished_cards():
 
 def test_the_digest_fingerprints_the_slimmed_picture():
     state = _picture(done=300)
-    slim = api_mod.phone_picture(state)
-    assert (api_mod._state_digests(slim)
-            == api_mod._state_digests(api_mod.phone_picture(state)))
-    assert api_mod._state_digests(slim) != api_mod._state_digests(state)
+    before = _digests(state)
+    # A finished card too old to be sent cannot move the fingerprint.
+    state["board"]["cards"][20]["title"] = "renamed"
+    assert _digests(state) == before
+    state["board"]["cards"][299]["title"] = "renamed"  # the newest
+    assert _digests(state) != before
 
 
 def test_cards_that_are_never_shed_stay_even_over_budget():

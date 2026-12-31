@@ -124,6 +124,19 @@ enum ChatPageRules {
         return options > 0 ? .single : .none
     }
 
+    /// Whether the Chief Agent's Queue | Chat switch stands: not at full
+    /// height, nor with the message field's caret at the largest text sizes.
+    static func showsSwitch(fullHeight: Bool, typing: Bool, largestText: Bool) -> Bool {
+        !fullHeight && !(typing && largestText)
+    }
+
+    /// The line over the queue while the Chief Agent himself waits for the
+    /// person, `""` while he does not. A permission first.
+    static func hisLine(permission: Bool, questions: Int) -> String {
+        if permission { return "The Chief Agent needs your permission" }
+        return questions > 0 ? "The Chief Agent asks you something" : ""
+    }
+
     /// What a talk link does with what stands in the field's place.
     enum TalkArrival: Equatable {
         case listen

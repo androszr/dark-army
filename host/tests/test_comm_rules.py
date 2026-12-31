@@ -93,8 +93,6 @@ struct In: Decodable {
     let originBy: String?
     let missionSessionId: String?
     let tabSessionIds: [String]?
-    let helpers: Int?
-    let waiting: Bool?
 }
 let input = try! JSONDecoder().decode(In.self, from: FileHandle.standardInput.readDataToEndOfFile())
 var out: [String: Any] = [:]
@@ -109,6 +107,7 @@ if input.mode == "line" {
 } else if input.mode == "chip_label" {
     out["label"] = CommRules.chipLabel(for: input.text!) ?? NSNull()
     out["chiefChips"] = CommRules.chiefChips.map { [$0.key, $0.label, $0.question] }
+    out["abouts"] = CommRules.chiefChips.map { CommRules.phraseAbout($0.question) }
 } else if input.mode == "phrase_query" {
     out["query"] = CommRules.phraseQuery(in: input.text!) ?? NSNull()
 } else if input.mode == "chief_phrases" {
@@ -118,11 +117,6 @@ if input.mode == "line" {
         sessionId: input.sessionId!, originBy: input.originBy!,
         missionSessionId: input.missionSessionId!,
         tabSessionIds: input.tabSessionIds ?? [])
-    out["staysOffFleet"] = CommRules.staysOffFleet(
-        sessionId: input.sessionId!, originBy: input.originBy!,
-        missionSessionId: input.missionSessionId!,
-        tabSessionIds: input.tabSessionIds ?? [],
-        helpers: input.helpers ?? 0, waiting: input.waiting ?? false)
 } else {
     let status = CommRules.status(available: input.available!, alive: input.alive!,
                                   exited: input.exited!, sessionId: input.sessionId!,
@@ -270,23 +264,6 @@ def test_an_extra_comm_tab_is_mission_control_too(probe, sid, tabs, expected):
     assert out["isMissionRow"] is expected
 
 
-@pytest.mark.parametrize("sid,by,helpers,waiting,expected", [
-    ("s1", "", 0, False, True),          # Lead Agents, no helpers: off Fleet
-    ("s1", "", 1, False, False),         # a live helper: on Fleet, beside it
-    ("s2", "mission", 2, False, False),  # by the stamp too
-    ("s1", "", 1, True, True),           # waiting: a standing chat never reads as waiting
-    ("s3", "", 0, False, False),         # any other session is always on Fleet
-    ("s3", "", 0, True, False),
-])
-def test_mission_control_shows_on_fleet_only_with_live_helpers(
-        probe, sid, by, helpers, waiting, expected):
-    """Its brief promises a helper it spawns shows up on Fleet: the row is
-    kept while it has live helpers and is not waiting on a person."""
-    out = probe({"mode": "mission_row", "sessionId": sid, "originBy": by,
-                 "missionSessionId": "s1", "helpers": helpers, "waiting": waiting})
-    assert out["staysOffFleet"] is expected
-
-
 @pytest.mark.parametrize("path,start,end", [
     (REPO / "panel" / "Sources" / "BobPanel" / "PanelView.swift",
      "private var fleet: FleetFold {", "private var liveRows"),
@@ -321,9 +298,9 @@ def test_the_phone_fleet_keeps_mission_control_out_of_the_project_lists():
     text = FLEET_VIEW.read_text()
     start = text.index("static func rows(snapshot: Snapshot) -> [Row] {")
     body = text[start:text.index("static func stateWords(", start)]
-    assert "CommRules.staysOffFleet(" in body
-    assert "helpers: $0.agent.liveHelpers" in body
-    assert "waiting: $0.category == .waiting" in body
+    assert "!CommRules.isMissionRow(" in body
+    assert "helpers:" not in body
+    assert "waiting:" not in body
     assert "missionSessionId: mission" in body
     assert "snapshot.mission.sessionId" in body
     # The chips' waiting counts and working dots drop Lead Agents'
@@ -352,9 +329,9 @@ def test_the_mac_table_keeps_mission_control_out_of_the_project_lists():
     assert "fleet.rows(category)" in body
     fold = (REPO / "panel" / "Sources" / "BobPanel" / "FleetFold.swift").read_text()
     build = fold[fold.index("static func build("):fold.index("fold.live =")]
-    assert "CommRules.staysOffFleet(" in build
-    assert "helpers: $0.subagents" in build
-    assert "waiting: category == .waiting" in build
+    assert "!CommRules.isMissionRow(" in build
+    assert "helpers:" not in build
+    assert "waiting:" not in build
     assert "missionSessionId: missionSessionId" in build
     assert "fleetFolds.fold(agents: snapshot.agents, mission: snapshot.mission)" in text
     # No bucket is read raw: every `.rows(snapshot.agents)` outside the helper
@@ -529,7 +506,10 @@ def test_the_chief_chips_are_the_hosts_word_for_word():
     for key, label, line in chief.CHIEF_CHIPS:
         assert f'(key: "{key}", label: "{label}", question: "{line}"),' in region
         assert '"' not in line and "\\" not in line
-        assert not line.startswith(("/", "!"))
+        # One button is a command: the skill it names has to be there.
+        assert not line.startswith(("/", "!")) or line == "/waiting"
+    skill = (REPO / ".claude" / "skills" / "waiting" / "SKILL.md").read_text()
+    assert "\nname: waiting\n" in skill
     assert tuple(k for k, _l, _q in chief.CHIEF_CHIPS) == panel_analytics.CHIEF_CHIP_KEYS
     assert "Tidy main" not in region and "Speed up" not in region
 
@@ -544,9 +524,9 @@ def test_the_phrase_list_opens_only_on_a_lone_slash_word(probe, draft, query):
 
 
 @pytest.mark.parametrize("query,labels", [
-    ("", ["Status & next", "Go", "Fix it", "Leads?", "Lineup"]),
+    ("", ["Status & next", "/waiting", "Go", "Fix it", "Leads?", "Lineup"]),
     ("l", ["Leads?", "Lineup"]),
-    ("LI", ["Lineup"]),
+    ("WA", ["/waiting"]),
     ("n", ["Status & next"]),
     ("it", ["Fix it"]),
     ("zz", []),
@@ -575,8 +555,12 @@ def test_chip_label_relabels_only_exact_lines(probe):
     def label(text):
         return probe({"mode": "chip_label", "text": text})["label"]
 
-    chips = probe({"mode": "chip_label", "text": ""})["chiefChips"]
-    assert [c[0] for c in chips][0] == "status" and len(chips) == 5
+    listed = probe({"mode": "chip_label", "text": ""})
+    chips = listed["chiefChips"]
+    assert [c[0] for c in chips][0] == "status" and len(chips) == 6
+    assert chips[1] == ["waiting", "/waiting", "/waiting"]
+    assert listed["abouts"][1] == "Show every question that waits for you"
+    assert listed["abouts"][2] == chips[2][2]
     for key, name, line in chief.CHIEF_CHIPS:
         assert label(line) == name
         assert label(line.replace(" ", "  ", 2)) == name
@@ -619,14 +603,18 @@ def test_the_fix_it_chip_is_delegated_never_done_by_the_chief():
 
 def test_a_question_taken_to_his_chat_lands_where_the_chat_is():
     """Mac: Answer in chat shows the chat, not the terminal it was left on.
-    Phone: a talk link leaves the queue, whose page has no stop button."""
+    Phone: a talk link leaves the queue, whose side has no stop button."""
     mac = _code((REPO / "panel/Sources/BobPanel/PanelView.swift").read_text())
     opener = mac.split("private func openChiefConversation(", 1)[1].split("private func ", 1)[0]
     assert opener.index("flippedForChat(") < opener.index("pressSupport(")
     phone = _code((REPO / "ios/BobPhone/CommView.swift").read_text())
     arm = phone.split("private func armTalkIfAsked()", 1)[1].split("private func ", 1)[0]
     assert arm.index("takeTalk()") < arm.index(".start(")
-    # The queue is a page pushed from the tab's bar; a talk link pops it.
+    # A start that outlasted a switch to the queue is stopped.
+    assert "pane == .queue" in arm.split(".start(", 1)[1]
+    # The queue is a side of the tab; a talk link shows the chat first.
+    heard = phone.split(".onChange(of: router.talkSignal)", 1)[1].split(".onChange(", 1)[0]
+    assert heard.index("pane = .chat") < heard.index("armTalkIfAsked()")
     bar = _code((REPO / "ios/BobPhone/PhoneTopBar.swift").read_text())
     talk = bar.split(".onChange(of: router.talkSignal)", 1)[1].split(".onChange(", 1)[0]
-    assert "showingQuestions = false" in talk
+    assert "showingNeedsYou = false" in talk

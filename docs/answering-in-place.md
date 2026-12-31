@@ -58,14 +58,16 @@ draw each entry as an `AskCard`.
   (Deny on a permission). Only fresh presses, none in the first half second.
   While a card holds it the window's key monitor stands aside
   (`keys.controlFocused`); there is no new monitor. The list takes no keys.
-- **The queue:** in the Chief Agent's column every answer goes through
+- **The queue:** in the Chief Agent's column, or on his page's Queue side, every answer goes through
   `AskPresses` too (`from: .queue`; *Answer goes to Cipher in 4 s*), several
   parts with their typed lines (`answer(_:parts:from:)`) and a group by its
   exact ids (`answerAll`, else *The list changed. Look again.*). Snooze, Wake
   and Dismiss go at once, each refusal under its item. Nothing re-sorts while
-  the pointer, a menu or an open field is on the list (`OrderHold`), a folded
-  queue still shows an item with a refusal or a waiting answer, and a
-  half-typed answer lives until its question leaves. There (`lookWordsSelect`)
+  the pointer, a menu or an open field is on the list (`OrderHold`). A
+  half-typed answer, a part's pick and a refusal live until the question leaves,
+  also while the Chat side shows (`ChiefQueueDesk`), and an answer still in its
+  five seconds on the hidden side is offered Undo by the window's toast, never
+  twice (`showing(_:_:)` counts single cards). There (`lookWordsSelect`)
   an answer's words select and their links open (`LookOptionButton`): the button
   lies behind them, and one plain click on the words answers once the time for
   a second click has passed; a drag, a double click or a link never does. What was answered there

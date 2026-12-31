@@ -34,6 +34,8 @@ enum RailLayout {
         case agents
         /// Testing Machines: the other Macs that run tests.
         case testMachines
+        /// Costs: where the day's money went.
+        case costs
     }
 
     /// History and Reports take the board's place whatever is selected. The detail
@@ -67,6 +69,7 @@ enum RailLayout {
     static func pane(for spot: WindowSpot) -> LeftPane {
         if spot.place == .sessions, spot.agent == nil { return .agents }
         if spot.place == .testMachines, spot.agent == nil { return .testMachines }
+        if spot.place == .costs, spot.agent == nil { return .costs }
         return leftPane(tab: page(for: spot.place) ?? .agents, selected: spot.agent,
                  terminals: spot.place.isTerminalPlace)
     }

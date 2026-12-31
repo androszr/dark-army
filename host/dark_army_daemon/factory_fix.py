@@ -16,6 +16,7 @@ from typing import Optional, Sequence
 
 from . import factory_flow as flow
 from . import fast_track as ft
+from . import project_pace
 
 DAY_SECONDS = 86_400.0
 #: Hand-ins in 24 hours; a failed one counts.
@@ -89,8 +90,12 @@ _NEVER = (
     "host/dark_army_daemon/delivery.py",
     "docs/delivery-lead.md", "docs/delivery-lead-brief.md",
     # How a landing is judged.
-    "tools/landing_check.py", "tools/other_mac.py", "tools/touched_tests.py",
+    "tools/full_run.py", "tools/landing_check.py", "tools/other_mac.py", "tools/touched_tests.py",
+    "tools/other_mac_projects.py", "host/dark_army_daemon/machine_wall.py",
+    "host/dark_army_daemon/machine_projects.py",
     "tools/train_blame.py",
+    # What says a test may be taken out and pay for nothing.
+    "tools/flaky_list.py",
     "host/tests/guard_tier.py", "host/tests/slow_tier.py",
     "host/tests/ui_counts.py", "host/tests/swift_pin_keep.py",
     "tools/suite_budget.py", "host/tests/budget/",
@@ -463,7 +468,8 @@ def read_file(data) -> dict:
             "first_on": flow._num(data.get("first_on")),
             "resumed_at": flow._num(data.get("resumed_at")),
             "daily": str(data.get("daily") or "")[:10],
-            "history": history if isinstance(history, list) else []}
+            "history": history if isinstance(history, list) else [],
+            "pace": project_pace.read_pace(data.get("pace"))}
 
 
 def dump_file(state: dict) -> dict:
@@ -473,4 +479,5 @@ def dump_file(state: dict) -> dict:
             "first_on": state.get("first_on") or 0,
             "resumed_at": state.get("resumed_at") or 0,
             "daily": state.get("daily") or "",
-            "history": state.get("history") or []}
+            "history": state.get("history") or [],
+            "pace": project_pace.read_pace(state.get("pace"))}

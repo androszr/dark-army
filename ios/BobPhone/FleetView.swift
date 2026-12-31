@@ -191,6 +191,9 @@ struct FleetView: View {
     @State private var catchUpLine = AgentsFoot.unread
     /// Why a row is held in place (`menu`, `ask`, `undo`), and where.
     @State private var pins: [String: Pin] = [:]
+    /// The last reading `StandingWatch` wrote: each shown row's group, key
+    /// and end words, in order; nil until its first.
+    @State private var standing: [String]?
 
     private struct Pin: Equatable {
         var at = Date().timeIntervalSince1970
@@ -207,11 +210,15 @@ struct FleetView: View {
     }
 
     var body: some View {
-        ClockReader(clock: client.clock) {
-            // The ages are time passing, which publishes nothing.
-            TimelineView(.periodic(from: .now, by: 10)) { context in
-                list(now: context.date.timeIntervalSince1970)
-            }
+        // The ages and a menu's hold are time passing, which publishes
+        // nothing. The clock that reads them stands behind the list and never
+        // around it: a clock enclosing a `List` whose rows hold clocks of
+        // their own, as the line shown during a pull does, lays the whole
+        // list out on each of their ticks
+        // (`docs/machine-load.md`, *Rules that keep Dark Army quick*).
+        list(now: Date().timeIntervalSince1970)
+        .background {
+            StandingWatch(client: client, every: 10, read: standingNow, standing: $standing)
         }
         .safeAreaInset(edge: .bottom) { undoBar }
         .lookAsk($ask)
@@ -253,10 +260,11 @@ struct FleetView: View {
     // MARK: - the list
 
     private func list(now: Double) -> some View {
+        // Read, so that a changed reading draws the list again. The times
+        // drawn are `now`'s, never the watch's last.
+        _ = standing
         let roster = makeRoster()
-        let shown = AgentsRules.steady(
-            AgentsRules.filtered(roster, project: activeProject, terminals: terminalSessions),
-            anchors: anchors)
+        let shown = steadied(roster, now: now)
         let asks = asks()
         return List {
             header
@@ -297,6 +305,30 @@ struct FleetView: View {
             await client.refreshNow()
             await client.fetchLog(force: true)
             await countCatchUp()
+        }
+    }
+
+    /// The rows as drawn: filtered, with the held ones in their places.
+    private func steadied(_ roster: [AgentsRules.Group: [AgentsRules.Member]],
+                          now: Double) -> [AgentsRules.Group: [AgentsRules.Member]] {
+        AgentsRules.steady(
+            AgentsRules.filtered(roster, project: activeProject, terminals: terminalSessions),
+            anchors: anchors(at: now))
+    }
+
+    /// What the watch compares: the order and words that time alone changes.
+    /// No time of day goes in, so an unchanged page writes nothing.
+    private func standingNow(at date: Date) -> [String] {
+        let now = date.timeIntervalSince1970
+        let shown = steadied(makeRoster(), now: now)
+        return AgentsRules.Group.allCases.flatMap { group in
+            (shown[group] ?? []).map { member in
+                let found = member.leadTab == nil
+                    ? Self.found(member.sessionId, in: snapshot) : nil
+                let card = found.flatMap { client.boardCard(forSession: $0.agent.sessionId) }
+                let end = endWord(member, found: found, card: card, now: now)
+                return "\(group.rawValue)/\(member.key)/\(end.words)"
+            }
         }
     }
 
@@ -489,17 +521,6 @@ struct FleetView: View {
         var marks: [String] = []
         if agent.tabGone { marks.append("tab gone") }
         if LocalMark.shown(agent) { marks.append(LocalMark.word(agent)) }
-        let estimate = card?.runEstimate
-        var end = AgentsRules.endWord(
-            group: member.group, bucket: category.rawValue, finishWord: agent.finishWord,
-            waited: AskRules.waited(since: member.waitingSince, now: now),
-            left: AgentsRules.timeLeft(remainingSeconds: estimate?.remainingSeconds,
-                                       over: estimate?.over ?? false),
-            running: AskRules.waited(since: agent.startedAt ?? 0, now: now))
-        // Until the Mac confirms a press, the row wears the queue's word.
-        if let mark = client.queueMark(for: agent.sessionId) {
-            end = AgentsRules.EndWord(words: Receipt.spoken(mark: mark))
-        }
         let refusal = agentPresses.note(for: agent.sessionId, client: client)
         return AgentRowFacts(
             title: name(agent),
@@ -510,7 +531,8 @@ struct FleetView: View {
             face: Cast.character(for: agent),
             state: member.group == .waiting ? .needsYou
                 : (member.group == .working ? .working : .quiet),
-            end: end,
+            end: endWord(member, found: Row(agent: agent, category: category), card: card,
+                         now: now),
             note: refusal?.text ?? "", noteID: refusal?.id ?? "")
     }
 
@@ -541,9 +563,7 @@ struct FleetView: View {
                 status: status, helpers: agent?.liveHelpers ?? 0),
             face: agent.map { Cast.character(for: $0) } ?? Cast.character(forNickname: label),
             state: waiting ? .needsYou : (status == "thinking" ? .working : .quiet),
-            end: AgentsRules.EndWord(
-                words: waiting ? AskRules.waited(since: member.waitingSince, now: now) : "",
-                tone: .needsYou))
+            end: endWord(member, found: nil, card: nil, now: now))
     }
 
     /// The Scout Agent's row (his day) or the Delivery Agent's (how the work
@@ -559,9 +579,30 @@ struct FleetView: View {
             face: agent.map { Cast.character(for: $0) }
                 ?? Cast.character(forNickname: standing.title),
             state: waiting ? .needsYou : (member.bucket == "running" ? .working : .quiet),
-            end: AgentsRules.EndWord(
-                words: waiting ? AskRules.waited(since: member.waitingSince, now: now) : "",
-                tone: .needsYou))
+            end: endWord(member, found: nil, card: nil, now: now))
+    }
+
+    /// The word at a row's end at `now`: what the row draws and what the
+    /// watch compares. A lead's row says only how long it has waited.
+    private func endWord(_ member: AgentsRules.Member, found: Row?, card: BoardCard?,
+                         now: Double) -> AgentsRules.EndWord {
+        let waited = AskRules.waited(since: member.waitingSince, now: now)
+        guard member.leadTab == nil, let found else {
+            return AgentsRules.EndWord(words: member.group == .waiting ? waited : "",
+                                       tone: .needsYou)
+        }
+        let agent = found.agent
+        // Until the Mac confirms a press, the row wears the queue's word.
+        if let mark = client.queueMark(for: agent.sessionId) {
+            return AgentsRules.EndWord(words: Receipt.spoken(mark: mark))
+        }
+        let estimate = card?.runEstimate
+        return AgentsRules.endWord(
+            group: member.group, bucket: found.category.rawValue, finishWord: agent.finishWord,
+            waited: waited,
+            left: AgentsRules.timeLeft(remainingSeconds: estimate?.remainingSeconds,
+                                       over: estimate?.over ?? false),
+            running: AskRules.waited(since: agent.startedAt ?? 0, now: now))
     }
 
     // MARK: - the roster
@@ -633,19 +674,15 @@ struct FleetView: View {
 
     // MARK: - holding rows still
 
-    private var anchors: [String: AgentsRules.Anchor] {
-        let now = Date().timeIntervalSince1970
-        return Dictionary(
+    private func anchors(at now: Double) -> [String: AgentsRules.Anchor] {
+        Dictionary(
             pins.filter { AgentsRules.pinHolds(reason: $0.key, since: $0.value.at, now: now) }
                 .map { ($0.value.key, $0.value.anchor) },
             uniquingKeysWith: { a, _ in a })
     }
 
     private func pin(_ reason: String, _ key: String) {
-        let shown = AgentsRules.steady(
-            AgentsRules.filtered(makeRoster(), project: activeProject,
-                                 terminals: terminalSessions),
-            anchors: anchors)
+        let shown = steadied(makeRoster(), now: Date().timeIntervalSince1970)
         guard let anchor = AgentsRules.anchor(of: key, in: shown) else { return }
         pins[reason] = Pin(key: key, anchor: anchor)
     }
@@ -680,10 +717,10 @@ struct FleetView: View {
 
     // MARK: - rows other screens read
 
-    /// Every bucket's rows, **less Lead Agents'**: its session lives
-    /// in Dark Army's own checkout and would otherwise be listed as work on
-    /// that project (`CommRules.isMissionRow`). The Dashboard, Search and the
-    /// project page read these.
+    /// Every bucket's rows, **less the Team agents'**: they live in Dark
+    /// Army's own checkout and would otherwise be listed as work on that
+    /// project (`CommRules.isMissionRow`), helpers or not. The Dashboard,
+    /// Search and the project page read these.
     static func rows(snapshot: Snapshot) -> [Row] {
         let a = snapshot.agents
         let mission = snapshot.mission.sessionId
@@ -694,12 +731,10 @@ struct FleetView: View {
             + a.finished.map { Row(agent: $0, category: .finished) }
             + a.abandoned.map { Row(agent: $0, category: .abandoned) }
         return rows.filter {
-            !CommRules.staysOffFleet(sessionId: $0.agent.sessionId,
-                                     originBy: $0.agent.originBy,
-                                     missionSessionId: mission,
-                                     tabSessionIds: tabs,
-                                     helpers: $0.agent.liveHelpers,
-                                     waiting: $0.category == .waiting)
+            !CommRules.isMissionRow(sessionId: $0.agent.sessionId,
+                                    originBy: $0.agent.originBy,
+                                    missionSessionId: mission,
+                                    tabSessionIds: tabs)
         }
     }
 

@@ -62,6 +62,9 @@ def test_the_rules_are_the_iphones():
         return text[text.index(start):]
 
     assert pinned(PANEL / "AskRules.swift") == pinned(PHONE / "AskRules.swift")
+    # The Chief Agent's Queue and Chat words, the iPhone's file.
+    start = "enum ChiefPaneRules {"
+    assert pinned(PANEL / "ChiefPaneRules.swift") == pinned(PHONE / "ChiefPaneRules.swift")
 
 
 def test_the_inbox_is_still_read_in_one_place():

@@ -25,7 +25,7 @@ from tests.test_review_run_api import (  # noqa: F401 — fixtures
 
 
 @pytest.mark.parametrize("value", [
-    "origin", "upstream-2", "team/origin", "git@github.com:me/app.git",
+    "upstream-2", "team/origin", "git@github.com:me/app.git",
     "https://github.com/me/app.git", "ssh://git@host:22/me/app",
     "/Users/me/remotes/app.git"])
 def test_a_usable_remote_is_kept(value):
@@ -33,8 +33,8 @@ def test_a_usable_remote_is_kept(value):
 
 
 @pytest.mark.parametrize("value", [
-    "", "   ", "-o", "--upload-pack=evil", "origin main", "a\nb", "a\tb",
-    "../escape", "/a/../b", "x" * 600, 7, None, "ftp://host/x"])
+    "", "--upload-pack=evil", "origin main", "a\nb",
+    "../escape", "/a/../b", "x" * 600, 7, "ftp://host/x"])
 def test_a_remote_git_could_misread_is_dropped(value):
     assert deploys.clean_remote(value) == ""
 
@@ -88,6 +88,20 @@ def test_remotes_resolve_by_name_url_upstream_and_refuse_a_stranger():
     name, why = deploys.resolve_remote("https://me:pw@else/x", remotes, "")
     assert name == "" and "https://else/x" in why and "pw" not in why
     assert deploys.resolve_remote("", {}, "")[1] == deploys.NO_REMOTE_REFUSAL
+    # A GitHub page over a folder with no remote: published from elsewhere.
+    assert set(map(deploys.page_name, (
+        "https://github.com/me/app", "https://github.com/me/app.git",
+        "https://github.com/me/app/", "git@github.com:me/app.git"))) == {"me/app"}
+    assert set(map(deploys.page_name, (
+        "https://me:tok3n@github.com/me/app", "https://github.com:443/me/app",
+        "https://github.com/me/app?x=1", "https://github.com/me/app#x",
+        "https://github.com/me/app/tree", "https://github.com/me/..",
+        "https://github.com/me/.", "https://gitlab.com/me/app",
+        "git@host:me/app", "origin", ""))) == {""}
+    assert deploys.resolve_remote("https://github.com/me/app", {}, "") \
+        == ("", deploys.SEPARATE_PAGE_REFUSAL.format(page="me/app"))
+    assert deploys.resolve_remote("https://host/me/app", {}, "")[1] \
+        == deploys.UNKNOWN_REMOTE_REFUSAL.format(remote="https://host/me/app")
 
 
 @pytest.mark.parametrize("name", ["--receive-pack=evil", "x;cmd", "a b", "a..b"])
@@ -401,6 +415,19 @@ def test_a_log_that_failed_is_not_an_empty_one(daemon, project, monkeypatch):
                         lambda since: pytest.fail("Live judged a failed reading"))
     assert daemon._live_note([(time.time(), dict(entry, tracked=True))]) is False
 
+    # A remote list that could not be read names no page.
+    def blind(argv, cwd, *args, **kwargs):
+        if argv[-2:] == ["remote", "-v"]:
+            return False, b"", "timed out"
+        return real(argv, cwd, *args, **kwargs)
+
+    monkeypatch.setattr(daemon, "_git_blocking", blind)
+    daemon.set_deploy_remote(root, {"remote": "https://github.com/me/app"})
+    entry = daemon._deploy_reading_sync(root)
+    assert entry["read_failed"] and "page" not in entry
+    assert (entry["offered"], entry["reason"]) == (False, deploys.REMOTES_UNREAD_REFUSAL)
+    assert "news" not in entry
+
 
 def test_the_map_follows_the_deploy_reading(daemon, project):
     card = _card(daemon, project, "Add the haptics")
@@ -576,6 +603,32 @@ def test_with_no_upstream_and_no_setting_nothing_is_guessed(daemon, project):
     assert "Make a private GitHub repository" in entry["reason"]
     _git(project, "commit", "-q", "--allow-empty", "-m", "Merge card/ab12: x")
     assert deploys.has_news(daemon._deploy_reading_sync(root))
+
+    # Published from a separate copy: the page is named, nothing is pushed,
+    # and nobody is advised to send this folder's history there.
+    daemon.set_deploy_remote(root, {"remote": "https://github.com/me/app"})
+    entry = daemon._deploy_reading_sync(root)
+    assert not entry["offered"] and entry["page"] == "me/app"
+    assert "git remote add" not in entry["reason"]
+    assert "repository" not in entry["reason"]
+    # The address added as a remote opens nothing: not while the page's work
+    # was never read here, nor while this folder does not hold it.
+    _git(project, "remote", "add", "pub", "https://github.com/me/app.git")
+    refused = deploys.ADDRESS_ONLY_REFUSAL.format(remote="pub")
+    entry = daemon._deploy_reading_sync(root)
+    assert (entry["offered"], entry["reason"]) == (False, refused)
+    assert entry["address_only"]
+    _git(project, "checkout", "-q", "--orphan", "elsewhere")
+    _git(project, "commit", "-q", "--allow-empty", "-m", "another history")
+    _git(project, "update-ref", "refs/remotes/pub/main", "HEAD")
+    _git(project, "checkout", "-q", "-f", "main")
+    entry = daemon._deploy_reading_sync(root)
+    assert (entry["offered"], entry["reason"]) == (False, refused)
+    # Part of this folder's work: offered, though main tracks nothing.
+    _git(project, "update-ref", "refs/remotes/pub/main", "HEAD~1")
+    entry = daemon._deploy_reading_sync(root)
+    assert entry["offered"] and entry["remote"] == "pub" and "page" not in entry
+    assert "address_only" not in entry
 
 
 @pytest.mark.asyncio

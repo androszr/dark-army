@@ -112,12 +112,74 @@ final class DictationTests: XCTestCase {
         XCTAssertFalse(DictationFocus.isEditing(window))
     }
 
-    /// A window with nobody typing answers no, so triage keeps the alphabet.
-    func testEditingTextViewSaysNoWithoutACaret() {
+    /// A copy started with the talk key: its press moved the keyboard to the
+    /// field, and the C gives it back to the marked words.
+    @MainActor
+    func testTheTalkKeyHandsMarkedWordsBackForACopy() throws {
         let window = Self.makeWindow()
+        // A window with nobody typing answers no, so triage keeps the alphabet.
         window.makeFirstResponder(nil)
-        XCTAssertNil(DictationFocus.editingTextView(in: window))
         XCTAssertFalse(DictationFocus.isEditing(window))
+
+        let message = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 40))
+        message.isEditable = false
+        message.string = "marked words here"
+        let field = NSTextView(frame: NSRect(x: 0, y: 60, width: 200, height: 40))
+        window.contentView?.addSubview(message)
+        window.contentView?.addSubview(field)
+        func command(_ code: UInt16, _ characters: String) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+        }
+        func pressTalkKey() {
+            XCTAssertTrue(window.makeFirstResponder(message))
+            DictationFocus.lend(in: window)
+            XCTAssertTrue(window.makeFirstResponder(field))
+        }
+        let marks = NSRange(location: 0, length: 6)
+        message.setSelectedRange(marks)
+
+        pressTalkKey()
+        DictationFocus.giveBack(try command(9, "v"))
+        XCTAssertTrue(window.firstResponder === field, "V gives nothing back")
+        DictationFocus.giveBack(try command(8, "c"))
+        XCTAssertTrue(window.firstResponder === message)
+        XCTAssertEqual(message.selectedRange(), marks)
+
+        // A second modifier of one shortcut, with the field already focused.
+        pressTalkKey()
+        DictationFocus.lend(in: window)
+        DictationFocus.giveBack(try command(8, "c"))
+        XCTAssertTrue(window.firstResponder === message, "the first loan is kept")
+
+        // A release nobody hears: away from the app or window, or the mouse.
+        DictationFocus.watchForAway()
+        let click = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+            clickCount: 1, pressure: 1))
+        func assertForgotten(after end: () -> Void) throws {
+            pressTalkKey()
+            end()
+            DictationFocus.giveBack(try command(8, "c"))
+            XCTAssertTrue(window.firstResponder === field, "a stale loan is forgotten")
+        }
+        try assertForgotten {
+            NotificationCenter.default.post(
+                name: NSApplication.didResignActiveNotification, object: NSApp)
+        }
+        try assertForgotten {
+            NotificationCenter.default.post(
+                name: NSWindow.didResignKeyNotification, object: window)
+        }
+        try assertForgotten { DictationFocus.forgetLender(onMouse: click) }
+
+        message.setSelectedRange(NSRange(location: 0, length: 0))
+        pressTalkKey()
+        DictationFocus.giveBack(try command(8, "c"))
+        XCTAssertTrue(window.firstResponder === field, "nothing marked, nothing lent")
     }
 
     private static func makeWindow() -> NSWindow {

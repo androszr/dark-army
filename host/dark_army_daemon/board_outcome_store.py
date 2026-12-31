@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import board_outcomes as metrics
+from . import worktrees
 
 logger = logging.getLogger("dark-army.outcomes")
 
@@ -726,6 +727,60 @@ class OutcomeStoreMixin:
         sql += " ORDER BY r.bound_at, r.card_id, r.session_id"
         with self._lock:
             return [dict(r) for r in self._conn.execute(sql, tuple(params))]
+
+    def cost_run_facts(self, session_ids, short_ids=()) -> dict:
+        """What the board knows about these sessions, for the costs page: a
+        **read**, one short lock, nothing written. `sessions`: each session's
+        `{card_id, phase, bound_at}` runs; `titles`: the cards' titles;
+        `steps`: those cards' run reports (`session_id`, `ts`, `step`,
+        `verdict`); `cards_by_short`: the card behind each card-folder short
+        id (`worktrees.short_id`)."""
+        ids = [str(i) for i in session_ids or () if i]
+        shorts = {str(s) for s in short_ids or () if s}
+        sessions: dict = {}
+        titles: dict = {}
+        steps: dict = {}
+        by_short: dict = {}
+        with self._lock:
+            for start in range(0, len(ids), 500):
+                batch = ids[start:start + 500]
+                marks = ",".join("?" * len(batch))
+                for r in self._conn.execute(
+                        "SELECT session_id, card_id, phase, bound_at FROM"
+                        f" outcome_runs WHERE session_id IN ({marks})", batch):
+                    sessions.setdefault(r["session_id"], []).append(
+                        {"card_id": r["card_id"], "phase": r["phase"],
+                         "bound_at": r["bound_at"]})
+                for r in self._conn.execute(
+                        "SELECT DISTINCT card_id FROM card_run_steps WHERE"
+                        f" session_id IN ({marks})", batch):
+                    steps.setdefault(r["card_id"], [])
+            wanted = set(steps)
+            wanted.update(r["card_id"] for rows in sessions.values()
+                          for r in rows)
+            if shorts:
+                for r in self._conn.execute("SELECT id FROM cards"):
+                    short = worktrees.short_id(r["id"])
+                    if short in shorts:
+                        by_short[short] = r["id"]
+                        wanted.add(r["id"])
+            cards = list(wanted)
+            for start in range(0, len(cards), 500):
+                batch = cards[start:start + 500]
+                marks = ",".join("?" * len(batch))
+                for r in self._conn.execute(
+                        "SELECT id, title FROM cards WHERE id IN"
+                        f" ({marks})", batch):
+                    titles[r["id"]] = r["title"]
+                for r in self._conn.execute(
+                        "SELECT card_id, session_id, ts, step, verdict FROM"
+                        f" card_run_steps WHERE card_id IN ({marks})"
+                        " ORDER BY ts, rowid", batch):
+                    steps.setdefault(r["card_id"], []).append(
+                        {"session_id": r["session_id"], "ts": r["ts"],
+                         "step": r["step"], "verdict": r["verdict"]})
+        return {"sessions": sessions, "titles": titles, "steps": steps,
+                "cards_by_short": by_short}
 
     def run_figures(self) -> dict:
         """`{card_id: {cost, seconds, ticking, attempts}}` — the raw parts of

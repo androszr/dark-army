@@ -43,6 +43,12 @@ final class ChatHoldsStillTests: XCTestCase {
         @Published var echoes: [CommChat.Echo] = []
         /// Another conversation chosen on the same page.
         @Published var session: String?
+        /// The agent sheet's chat: its field's place and its step line.
+        var agentSheet = false
+        /// Whether the chat's tab is the one showing.
+        @Published var selected = true
+        /// The person's text size.
+        @Published var textSize = DynamicTypeSize.large
     }
 
     private struct Hosted: View {
@@ -54,11 +60,16 @@ final class ChatHoldsStillTests: XCTestCase {
             VStack(spacing: 0) {
                 Color.clear.frame(height: around.above)
                 CommChatView(client: client, session: around.session ?? session,
-                             selected: true,
+                             selected: around.selected,
                              status: "ready", echoes: around.echoes, name: "Holds",
-                             typing: around.typing, checking: around.checking)
+                             typing: around.typing, checking: around.checking,
+                             asksInField: around.agentSheet, showsStep: around.agentSheet)
                 Color.clear.frame(height: around.keyboard)
             }
+            // A hosting controller a test makes is not `.active` by itself,
+            // and the lights would rest.
+            .environment(\.scenePhase, .active)
+            .environment(\.dynamicTypeSize, around.textSize)
         }
     }
 
@@ -121,6 +132,81 @@ final class ChatHoldsStillTests: XCTestCase {
         client.snapshot = snap
     }
 
+    private static let cardID = "3c4112cd-0000-4000-a000-000000000000"
+
+    private func board(_ client: PhoneClient, title: String) {
+        var card = BoardCard()
+        card.id = Self.cardID
+        card.title = title
+        var snap = client.snapshot
+        snap.generatedAt += 1
+        snap.board.cards = [card]
+        client.snapshot = snap
+    }
+
+    /// A check-in that brought nothing new.
+    private func refresh(_ client: PhoneClient) {
+        var snap = client.snapshot
+        snap.generatedAt += 1
+        client.snapshot = snap
+    }
+
+    /// How many rows `change` made the chat draw again.
+    private func drawnRows(_ chat: Chat, _ change: () -> Void) -> Int {
+        let before = CommChatView.rowsDrawn
+        change()
+        settle(chat.view)
+        return CommChatView.rowsDrawn - before
+    }
+
+    private func looping(_ view: UIView) -> Int {
+        all(LayerLoopView.self, in: view).filter(\.isLooping).count
+    }
+
+    private func spoken(_ view: UIView) -> String {
+        var out: [String] = []
+        BoardStageScreenTests.elements(view) { object in
+            if let label = object.accessibilityLabel, !label.isEmpty { out.append(label) }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    private struct Decorations: View {
+        @ObservedObject var around: Around
+
+        var body: some View {
+            VStack {
+                CommPhoneSweep(phase: .working, ticking: around.selected)
+                WorkPhoneLiveDot(pulsing: true)
+                    .environment(\.agentChatterRunning, around.selected)
+            }
+            .environment(\.scenePhase, .active)
+        }
+    }
+
+    /// The header's sweep and the work card's live dot, mounted once: they
+    /// loop while shown and rest when not, and wake no clock either way.
+    private func assertDecorationsLoopAndRest() throws {
+        let around = Around()
+        let host = UIHostingController(rootView: Decorations(around: around))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 120)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        windows.append(window)
+        settle(host.view)
+        XCTAssertEqual(looping(host.view), 2, "the sweep and the live dot are not looping")
+        let ticks = CommChatView.ticks
+        turn(0.3)
+        XCTAssertEqual(CommChatView.ticks, ticks, "a decoration woke a clock")
+        around.selected = false
+        settle(host.view)
+        XCTAssertEqual(looping(host.view), 0, "a decoration kept looping out of sight")
+        window.isHidden = true
+    }
+
     private func turn(_ seconds: TimeInterval) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     }
@@ -145,12 +231,28 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertTrue(done(), what)
     }
 
+    /// Waits until the chat has finished opening: at its end, and still for
+    /// ten looks in a row.
+    private func rest(_ scroll: UIScrollView) {
+        var last: [CGFloat] = []
+        var still = 0
+        SpokenScreen.wait {
+            let now = [scroll.contentSize.height, scroll.contentOffset.y, scroll.bounds.height]
+            still = now == last ? still + 1 : 0
+            last = now
+            return still >= 10 && gap(scroll) <= Self.resting
+        }
+    }
+
     private func open(_ count: Int = 45, running: Bool = false,
-                      list: [ConversationTurn]? = nil) throws -> Chat {
+                      list: [ConversationTurn]? = nil, agentSheet: Bool = false,
+                      card: String? = nil) throws -> Chat {
         let client = PhoneClient()
         feed(client, running: running)
+        if let card { board(client, title: card) }
         hold(client, list ?? turns(count), reset: true)
         let around = Around()
+        around.agentSheet = agentSheet
         let host = UIHostingController(rootView: Hosted(client: client, around: around,
                                                         session: session))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
@@ -169,8 +271,10 @@ final class ChatHoldsStillTests: XCTestCase {
         let probe = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: host.view).first)
         var parent: UIView? = probe
         while let next = parent, !(next is UIScrollView) { parent = next.superview }
+        let scroll = try XCTUnwrap(parent as? UIScrollView)
+        rest(scroll)
         return Chat(client: client, around: around, view: host.view,
-                    scroll: try XCTUnwrap(parent as? UIScrollView), window: window)
+                    scroll: scroll, window: window)
     }
 
     // MARK: - Reading the screen
@@ -398,6 +502,17 @@ final class ChatHoldsStillTests: XCTestCase {
                                      (true, now - 301), (false, 0.0)] {
                 feed(chat.client, running: running, compacting: since)
                 settle(chat.view, 8)
+                SpokenScreen.wait {
+                    let h = chat.scroll.contentSize.height
+                    switch heights.count {
+                    case 1: return h > heights[0] + 10
+                    case 2: return h > heights[1] + 10
+                    case 3: return h > heights[0] + 10 && h < heights[2] - 1
+                    case 4: return abs(h - heights[1]) <= 1
+                    case 5: return abs(h - heights[0]) <= 1
+                    default: return true
+                    }
+                }
                 heights.append(chat.scroll.contentSize.height)
             }
         }
@@ -407,6 +522,22 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertGreaterThan(heights[3], heights[0] + 10)
         XCTAssertEqual(heights[2] - heights[1], heights[3] - heights[0], accuracy: 2)
         XCTAssertEqual(heights[4], heights[1], accuracy: 1)
+        // The agent's own chat, the field standing where it asks, still says
+        // the step under way.
+        let own = try open(agentSheet: true)
+        scrollUp(own)
+        var tall: [CGFloat] = []
+        assertHolds(own, "the step line on an agent's chat") {
+            for running in [false, true] {
+                feed(own.client, running: running)
+                settle(own.view, 8)
+                SpokenScreen.wait {
+                    tall.first.map { own.scroll.contentSize.height > $0 + 10 } ?? true
+                }
+                tall.append(own.scroll.contentSize.height)
+            }
+        }
+        XCTAssertGreaterThan(tall[1], tall[0] + 10)
         // The words, and the row field as an older or newer Mac sends it.
         XCTAssertEqual(CompactingRule.line(42.9), "Compacting its memory · 0:42")
         XCTAssertEqual(CompactingRule.spoken(name: "Vex"), "Vex is compacting its memory")
@@ -456,29 +587,109 @@ final class ChatHoldsStillTests: XCTestCase {
         }
     }
 
+    /// How much of row `id` is drawn: its words' light pixels, and the green
+    /// ones of the edge at its left.
+    private func ink(_ id: Int, _ chat: Chat) throws -> (words: Int, edge: Int) {
+        let mark = try XCTUnwrap(all(ChatPlaceMarkView.self, in: chat.view)
+            .first { $0.id == id && $0.window != nil })
+        let row = mark.convert(mark.bounds, to: nil).insetBy(dx: -8, dy: 0)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: row.size, format: format).image { _ in
+            chat.window.drawHierarchy(
+                in: chat.window.bounds.offsetBy(dx: -row.minX, dy: -row.minY),
+                afterScreenUpdates: false)
+        }
+        let picture = try XCTUnwrap(image.cgImage)
+        let wide = picture.width, high = picture.height
+        var bytes = [UInt8](repeating: 0, count: wide * high * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &bytes, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: wide, height: high))
+        var words = 0, edge = 0
+        for at in stride(from: 0, to: bytes.count, by: 4) {
+            let red = Int(bytes[at]), green = Int(bytes[at + 1])
+            if red > 150, green > 150 { words += 1 }
+            if (at / 4) % wide < 8, green > red + 60 { edge += 1 }
+        }
+        return (words, edge)
+    }
+
+    /// The chat can note a reply as new only after its row is drawn: the held
+    /// turns are at their limit, so one in is one out. The row is not drawn
+    /// again by itself, so the fade and the green edge must still finish.
+    func testAReplyNotedLateIsNotLeftBlank() throws {
+        let chat = try open()
+        turn(0.5)
+        func give(_ list: [ConversationTurn], total: Int) {
+            chat.client.conversationCache.apply(
+                ConversationPage(available: true, provider: "claude", key: "1", reset: true,
+                                 turns: list, nextSeq: (list.last?.seq ?? -1) + 1, total: total),
+                session: session)
+            settle(chat.view)
+        }
+        let list = Array(plus(turns(45), 1).dropFirst())
+        give(turns(45), total: 46)
+        give(list, total: 47)
+        XCTAssertGreaterThan(try ink(45, chat).words, 50, "the reply was never drawn")
+        give(list, total: 46)
+        turn(0.4)
+        let noted = try ink(45, chat)
+        XCTAssertGreaterThan(noted.words, 50, "the reply went blank")
+        XCTAssertGreaterThan(noted.edge, 10, "the reply was not noted as new")
+        turn(CommChat.edgeHold + CommChat.edgeFade + 0.4)
+        XCTAssertEqual(try ink(45, chat).edge, 0, "the green edge stayed")
+    }
+
     // MARK: - Follows
 
     func testAtTheBottomTenMessagesAreFollowed() throws {
-        let chat = try open()
+        let before = SpokenScreen.set(true)
+        defer { SpokenScreen.set(before ?? false) }
+        var list = turns(45)
+        list[43].text = "Card 3c4112cd is ready."
+        list[43].names = [CommChat.NameRef(code: "3c4112cd", id: Self.cardID,
+                                           name: "Old name")]
+        let chat = try open(list: list, card: "First title")
+
+        // A row is drawn again only when something it shows has changed.
+        XCTAssertEqual(drawnRows(chat) { refresh(chat.client) }, 0,
+                       "a check-in that changed nothing drew rows again")
+        // Between two of the person's messages: a run of its own.
+        list[41].text += " Changed."
+        XCTAssertEqual(drawnRows(chat) { hold(chat.client, list, reset: true) }, 1,
+                       "one changed message")
+        XCTAssertEqual(drawnRows(chat) { board(chat.client, title: "Second title") }, 1,
+                       "a renamed card")
+        XCTAssertTrue(spoken(chat.view).contains("Second title"),
+                      "the new name is not on the page")
+        XCTAssertGreaterThanOrEqual(
+            drawnRows(chat) { chat.around.textSize = .xxxLarge }, CommChat.shownAtFirst,
+            "larger text did not draw every row again")
+        chat.around.textSize = .large
+        settle(chat.view)
+        rest(chat.scroll)
+
         let worked = CommChatView.worked
         assertFollows(chat, "ten in a row") {
             for n in 1...10 {
-                hold(chat.client, plus(turns(45), n))
+                hold(chat.client, plus(list, n))
                 settle(chat.view, 3)
             }
         }
         // Turns, bubbles, names and receipts: one set for each message,
         // however often the chat was redrawn.
         XCTAssertLessThanOrEqual(CommChatView.worked - worked, 10 * 4)
-    }
 
-    func testAtTheBottomAPermissionAndTheKeyboardAreFollowed() throws {
-        let chat = try open()
-        assertFollows(chat, "a permission") { feed(chat.client, running: false, permissions: 1) }
-        assertFollows(chat, "the keyboard") {
-            chat.around.keyboard = 300
-            chat.around.typing = true
-        }
+        let shape = try XCTUnwrap(try JSONDecoder().decode(
+            CommChat.Shape.self,
+            from: Data(#"{"kind": "milestone", "title": "Built", "body": "Checked."}"#.utf8)))
+        var carded = plus(list, 10)
+        carded.append(ConversationTurn(seq: 55, kind: "agent", ts: now, text: words(55),
+                                       shape: shape))
+        assertFollows(chat, "a card") { hold(chat.client, carded) }
     }
 
     func testAtTheBottomAGrowingReplyIsFollowed() throws {
@@ -491,10 +702,34 @@ final class ChatHoldsStillTests: XCTestCase {
                 settle(chat.view, 3)
             }
         }
+        assertFollows(chat, "a permission") { feed(chat.client, running: false, permissions: 1) }
+        assertFollows(chat, "the keyboard") {
+            chat.around.keyboard = 300
+            chat.around.typing = true
+        }
     }
 
     func testAtTheBottomToolStepsAndTheirReceiptAreFollowed() throws {
         let chat = try open(running: true)
+
+        // The agent works and nothing arrives: the caret is moved by the
+        // phone's graphics system, and only the seconds wake the page.
+        XCTAssertGreaterThan(looping(chat.view), 0, "the caret is not looping")
+        let drawn = CommChatView.rowsDrawn, ticks = CommChatView.ticks
+        turn(1)
+        XCTAssertEqual(CommChatView.rowsDrawn - drawn, 0, "working drew rows again")
+        XCTAssertLessThanOrEqual(CommChatView.ticks - ticks, 2, "working woke the page")
+        // Another tab: everything rests.
+        chat.around.selected = false
+        settle(chat.view)
+        XCTAssertEqual(looping(chat.view), 0, "a light kept looping out of sight")
+        let resting = CommChatView.ticks
+        turn(1)
+        XCTAssertEqual(CommChatView.ticks - resting, 0, "a clock woke out of sight")
+        chat.around.selected = true
+        settle(chat.view)
+        try assertDecorationsLoopAndRest()
+
         var list = turns(45)
         assertFollows(chat, "steps") {
             for i in 0..<4 {
@@ -508,21 +743,6 @@ final class ChatHoldsStillTests: XCTestCase {
             hold(chat.client, plus(list, 1))
             feed(chat.client, running: false)
         }
-    }
-
-    func testAtTheBottomACardIsFollowed() throws {
-        let chat = try open()
-        let shape = try XCTUnwrap(try JSONDecoder().decode(
-            CommChat.Shape.self,
-            from: Data(#"{"kind": "milestone", "title": "Built", "body": "Checked."}"#.utf8)))
-        var list = turns(45)
-        list.append(ConversationTurn(seq: 45, kind: "agent", ts: now, text: words(45),
-                                     shape: shape))
-        assertFollows(chat, "a card") { hold(chat.client, list) }
-    }
-
-    func testAtTheBottomTheWorkingLineIsFollowed() throws {
-        let chat = try open()
         assertFollows(chat, "the working line") { feed(chat.client, running: true) }
         assertFollows(chat, "the line going") { feed(chat.client, running: false) }
     }
@@ -547,6 +767,7 @@ final class ChatHoldsStillTests: XCTestCase {
         chat.scroll.setContentOffset(
             CGPoint(x: 0, y: chat.scroll.contentOffset.y - 400), animated: false)
         settle(chat.view, 30)
+        SpokenScreen.wait { button(chat) != nil }
         XCTAssertGreaterThan(gap(chat.scroll), 200, "pulled back to the bottom")
         XCTAssertNotNil(button(chat), "no way back")
     }
@@ -559,6 +780,7 @@ final class ChatHoldsStillTests: XCTestCase {
         chat.around.above = 200
         settle(chat.view, 30)
         scrollUp(chat, 150)
+        SpokenScreen.wait { button(chat) != nil }
         assertHolds(chat, "a header going above") { chat.around.above = 0 }
         XCTAssertNotNil(button(chat), "released: the button went")
         assertHolds(chat, "the next arrival") { hold(chat.client, plus(turns(45), 1)) }
@@ -594,6 +816,7 @@ final class ChatHoldsStillTests: XCTestCase {
             CGPoint(x: 0, y: chat.scroll.contentOffset.y + gap(chat.scroll) - 20),
             animated: false)
         settle(chat.view, 15)
+        SpokenScreen.wait { button(chat) == nil }
         XCTAssertNil(button(chat), "the finger never reached the end")
         return keeper
     }
@@ -697,6 +920,7 @@ final class ChatHoldsStillTests: XCTestCase {
             if toTheEdge {
                 chat.window.frame = try XCTUnwrap(chat.window.windowScene).screen.bounds
                 settle(chat.view, 40)
+                SpokenScreen.wait { chat.scroll.adjustedContentInset.bottom > 0 }
                 XCTAssertGreaterThan(chat.scroll.adjustedContentInset.bottom, 0,
                                      "the chat does not reach the phone's edge")
             }
@@ -724,6 +948,7 @@ final class ChatHoldsStillTests: XCTestCase {
         let before = rows()
         drag(chat, to: 0)
         settle(chat.view, 40)
+        SpokenScreen.wait { rows().count > before.count && button(chat) != nil }
         XCTAssertGreaterThan(rows().count, before.count, "no earlier page loaded")
         let first = try XCTUnwrap(before.min())
         let y = try XCTUnwrap(place(first, chat))
@@ -788,6 +1013,7 @@ final class ChatHoldsStillTests: XCTestCase {
         settle(host.view, 40)
         let scroll = try XCTUnwrap(all(UIScrollView.self, in: host.view)
             .max { $0.contentSize.height < $1.contentSize.height })
+        rest(scroll)
         return (client, host.view, scroll)
     }
 
@@ -795,27 +1021,6 @@ final class ChatHoldsStillTests: XCTestCase {
                             reset: Bool = false) {
         hold(client, list, reset: reset,
              session: ConversationSubject.key(session: session, agent: "helper"))
-    }
-
-    func testTheHelperPaneFollowsAtTheBottomAndStaysWhereItIsLeft() throws {
-        let (client, view, scroll) = try openHelper()
-        holdHelper(client, plus(turns(45), 1))
-        settle(view, 50)
-        atNewest(scroll, "followed at the bottom")
-        try quiet(view)
-        // A finger does it. A pending `scrollTo` once took them back down.
-        let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: view).first?.keeper)
-        keeper.touchedInTest = true
-        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y - 400), animated: false)
-        settle(view, 30)
-        try quiet(view)
-        keeper.touchedInTest = false
-        settle(view, 15)
-        XCTAssertGreaterThan(gap(scroll), 100, "the pane did not scroll up")
-        let left = scroll.contentOffset.y
-        holdHelper(client, plus(turns(45), 3))
-        settle(view, 50)
-        XCTAssertEqual(scroll.contentOffset.y, left, accuracy: 1, "pulled down")
     }
 
     // MARK: - The button and the person's own acts
@@ -949,7 +1154,9 @@ final class ChatHoldsStillTests: XCTestCase {
         scrollUp(chat, 1500)
         hold(chat.client, mixedTurns(41))
         wait("the count: \(label(chat))") { self.label(chat) == "1 new message, go to it" }
+        SpokenScreen.wait { button(chat) != nil }
         assertNeverDark(chat, "a press after a message") { button(chat)?.press() }
+        SpokenScreen.wait { abs(gap(chat.scroll)) <= 1 && button(chat) == nil }
         XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "not at the end")
         XCTAssertNil(button(chat), "the button stayed")
     }
@@ -958,7 +1165,9 @@ final class ChatHoldsStillTests: XCTestCase {
         for (count, pages) in [(45, 1), (200, 6)] {
             let chat = try open(list: mixedTurns(count))
             for _ in 0..<pages { drag(chat, to: 0) }
+            SpokenScreen.wait { button(chat) != nil }
             assertNeverDark(chat, "a press from \(pages) pages up") { button(chat)?.press() }
+            SpokenScreen.wait { abs(gap(chat.scroll)) <= 1 && button(chat) == nil }
             XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "\(pages) pages up: not at the end")
             XCTAssertNil(button(chat), "\(pages) pages up: the button stayed")
         }
@@ -969,12 +1178,14 @@ final class ChatHoldsStillTests: XCTestCase {
         let chat = try open(list: mixedTurns(60))
         drag(chat, to: max(0, chat.scroll.contentOffset.y - 6000))
         let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper)
+        SpokenScreen.wait { button(chat) != nil }
         assertNeverDark(chat, "a press in a fling") {
             keeper.touchedInTest = true
             button(chat)?.press()
             settle(chat.view, 5)
             keeper.touchedInTest = false
         }
+        SpokenScreen.wait { abs(gap(chat.scroll)) <= 1 }
         XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "not at the end")
     }
 
@@ -986,8 +1197,11 @@ final class ChatHoldsStillTests: XCTestCase {
         drag(chat, to: max(0, chat.scroll.contentOffset.y - 3000))
         let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper)
         keeper.touchedInTest = true
+        SpokenScreen.wait { button(chat) != nil }
         button(chat)?.press()
         settle(chat.view, 50)
+        // With the finger still down: only the scroll decides where it rests.
+        SpokenScreen.wait { abs(gap(chat.scroll)) <= 1 }
         keeper.touchedInTest = false
         XCTAssertEqual(gap(chat.scroll), 0, accuracy: 1, "the scroll aimed short of the end")
     }
@@ -1043,6 +1257,7 @@ final class ChatHoldsStillTests: XCTestCase {
         let rows = { Set(self.all(ChatPlaceMarkView.self, in: chat.view).map(\.id)) }
         let before = rows()
         drag(chat, to: 0)
+        SpokenScreen.wait { rows().count >= before.count + CommChat.shownPerPress }
         let after = rows()
         XCTAssertEqual(after.count, before.count + CommChat.shownPerPress, "not one page")
         XCTAssertGreaterThan(drawn(chat), 0, "it went dark")

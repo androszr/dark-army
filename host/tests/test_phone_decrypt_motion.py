@@ -119,7 +119,9 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 # 23 Dec 2026: an article's own page too, and Results.
                 "ScoutingScreen.swift": 2, "OutcomeScreens.swift": 1,
                 # 26 Dec 2026: the access log pulls for its alerts.
-                "AccessLogView.swift": 1}
+                "AccessLogView.swift": 1,
+                # 30 Dec 2026: the frame the three Costs pages share.
+                "CostsView.swift": 1}
     actual = {}
     begins = 0
     for path in PHONE.glob("*.swift"):
@@ -233,9 +235,9 @@ def test_decoration_has_no_sensitive_input_or_rendering_engine():
 
 
 def test_every_navigation_link_has_an_inventoried_destination():
-    # KeyPage: the composer's "Add a key" link.
+    # KeyPage: the composer's "Add a key" link. CostsView: today's spend.
     allowed = {"PhoneAgentReport", "PhoneLifecycleReport",
-               "KnowledgeView", "KeyPage"}
+               "KnowledgeView", "KeyPage", "CostsView"}
     count = 0
     for path in PHONE.glob("*.swift"):
         code = _code(path.read_text())
@@ -244,7 +246,7 @@ def test_every_navigation_link_has_an_inventoried_destination():
         for link in links:
             assert link.group(1) in allowed, (path.name, link.group(1))
             count += 1
-    assert count == 3
+    assert count == 4
 
 
 def test_native_picker_launch_and_cancel_return_are_explicit():

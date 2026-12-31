@@ -155,3 +155,39 @@ def test_only_the_tail_is_read(tmp_path):
     _write(path, filler + [_perm("permission_requested"),
                            _perm("permission_resolved")])
     assert permission_pending(str(path), tail_bytes=4096) is False
+
+
+def _call(call_id, command="ls", prompt="p2", tool="run_terminal_command",
+          status=None):
+    update = {"sessionUpdate": "tool_call", "toolCallId": call_id,
+              "rawInput": {"command": command},
+              "_meta": {"x.ai/tool": {"name": tool}}}
+    if status:
+        update = {"sessionUpdate": "tool_call_update", "toolCallId": call_id,
+                  "status": status}
+    return {"method": "session/update",
+            "params": {"update": update, "_meta": {"promptId": prompt}}}
+
+
+def test_open_call_command_needs_exactly_one_open_call(tmp_path):
+    from dark_army_daemon.grok_events import open_call_command
+
+    def read(*lines):
+        path = tmp_path / "updates.jsonl"
+        _write(path, list(lines))
+        with path.open("a", encoding="utf-8") as fh:
+            # Too deeply nested for the parser, then a line cut mid-write.
+            fh.write("[" * 100_000 + "\n")
+            fh.write('{"params": {"update": {"sessionUpdate": "tool_call"')
+        return open_call_command(str(path), "run_terminal_command")
+
+    assert read(_call("a", "rm  x "), _call("e", tool="search_replace")) == "rm  x "
+    assert read(_call("a"), _call("b", "rm y")) == ""
+    assert read(_call("a"), _call("a", status="failed")) == ""
+    # Left open by an interrupted turn: only the newest turn's calls count.
+    assert read(_call("a", prompt="p1"), _call("b", "rm y")) == "rm y"
+    assert read(_call("a", prompt="p1"), _call("b", tool="search_replace")) == ""
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    assert open_call_command(str(fifo), "run_terminal_command") == ""
+

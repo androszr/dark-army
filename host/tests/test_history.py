@@ -1754,17 +1754,41 @@ def test_a_measured_zero_is_reported_and_no_measured_row_omits_the_key(store):
 
 def test_the_token_cost_uses_the_recorded_cache_split(store):
     now = time.time()
+    # A group that mixes a split reply and an unsplit one: neither loses money.
     store.add_turn("c", now, message_id="c1", model="claude-opus-4-8",
                    cache_creation=3_000_000, cache_write_5m=1_000_000,
-                   cache_write_1h=2_000_000, provider="claude")
+                   cache_write_1h=2_000_000, provider="claude",
+                   attr_agent="bc-verifier", agent_id="a1", attr_skill="buildidea")
     store.add_turn("c", now + 1, message_id="c2", model="claude-opus-4-8",
-                   cache_creation=1_000_000, provider="claude")
+                   cache_creation=1_000_000, provider="claude",
+                   attr_agent="bc-verifier", agent_id="a1", attr_skill="buildidea")
+    store.upsert_session("c", provider="claude")
     facts = store.session_efficiency(["c"])["c"]
     # Split: 1M x $6.25 + 2M x $10. Unsplit: the 5-minute rate, 1M x $6.25.
-    assert facts["token_cost_usd"] == pytest.approx(6.25 + 20.0 + 6.25)
+    total = 6.25 + 20.0 + 6.25
+    assert facts["token_cost_usd"] == pytest.approx(total)
     assert facts["cache_split_unknown_turns"] == 1
     row = store.other_daily(1, exclude=[])[0]
     assert row["cache_split_unknown_turns"] == 1
+    assert row["claude_estimated_cost_usd"] == pytest.approx(total)
+    usage = store.usage_attribution(since=now - 60)
+    figures = [
+        facts["cost_usd"],
+        store.daily_report(1)[-1]["cost_usd"],
+        store.by_model(1)[0]["cost_usd"],
+        store.by_agent(1)[0]["cost_usd"],
+        store.top_dispatches(1)[0]["cost_usd"],
+        usage["window_cost_usd"],
+        usage["models"][0]["cost_usd"],
+        usage["skills"][0]["cost_usd"],
+        usage["behaviours"][0]["cost_usd"],
+        _reprice(store, "c")]
+    assert figures == pytest.approx([total] * len(figures))
+
+
+def _reprice(store, session_id):
+    from dark_army_daemon import transcript_scan
+    return transcript_scan._reprice_session(store, session_id)
 
 
 def test_codex_turns_stay_out_of_every_report_that_predates_them(store):

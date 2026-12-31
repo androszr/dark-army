@@ -1,0 +1,51 @@
+{"cols": 120, "command": "rm nofile-00 nofile-01 nofile-02 nofile-03 nofile-04 nofile-05 nofile-06 nofile-07 nofile-08 nofile-09 nofile-10 nofile-11 nofile-12 nofile-13 nofile-14 nofile-15 nofile-16 nofile-17 nofile-18 nofile-19 nofile-20 nofile-21 nofile-22 nofile-23 nofile-24 nofile-25 nofile-26 nofile-27 nofile-28 nofile-29 nofile-30 nofile-31 nofile-32 nofile-33 nofile-34 nofile-35 nofile-36 nofile-37 nofile-38 nofile-39 nofile-40 nofile-41 nofile-42 nofile-43 nofile-44 nofile-45 nofile-46 nofile-47 nofile-48 nofile-49 nofile-50 nofile-51 nofile-52 nofile-53 nofile-54 nofile-55 nofile-56 nofile-57 nofile-58 nofile-59 nofile-60 nofile-61 nofile-62 nofile-63 nofile-64 nofile-65 nofile-66 nofile-67 nofile-68 nofile-69 nofile-70 nofile-71 nofile-72 nofile-73 nofile-74 nofile-75 nofile-76 nofile-77 nofile-78 nofile-79 nofile-80 nofile-81 nofile-82 nofile-83 nofile-84 nofile-85 nofile-86 nofile-87 nofile-88 nofilez", "on_disk": true, "read": "", "why": "cut"}
+
+  ~                                                                                           20k / 256k │ [Dashboard]
+
+
+
+
+
+
+
+
+     ❯ Call your run_terminal_command tool once with exactly the command between the markers, changing no    6:41 AM
+       character, adding no flag, no quoting and no second command. Give the call a short description.
+       Then stop. …
+
+
+     ◆ Thought for 2.0s
+
+     I'll run that command exactly once, then stop.                                                          6:41 AM
+
+     ◆ Running remove the named nofile paths
+
+
+
+
+
+
+
+
+
+
+   ◆ Remove the named nofile paths… 2.7s                                                         9.3s ⇣20.8k [↓][stop]
+
+  ┃
+  ┃  ›  Remove the named nofile paths
+  ┃  │ rm nofile-00 nofile-01 nofile-02 nofile-03 nofile-04 nofile-05 nofile-06 nofile-07 nofile-08 nofile-09·
+  ┃  ┆ nofile-10 nofile-11 nofile-12 nofile-13 nofile-14 nofile-15 nofile-16 nofile-17 nofile-18 nofile-19 nofile-20
+  ┃  ┆·nofile-21 nofile-22 nofile-23 nofile-24 nofile-25 nofile-26 nofile-27 nofile-28 nofile-29 nofile-30 nofile-31
+  ┃  ┆·nofile-32 nofile-33 nofile-34 nofile-35 nofile-36 nofile-37 nofile-38 nofile-39 nofile-40 nofile-41 nofile-42
+  ┃  … Ctrl+F to expand
+  ┃  e edit pattern
+  ┃
+  ┃  1 (○) Always allow: rm nofile-00 nofile-01 nofile-02 nofile-03 nofile-04 nofile-05 nofile-06 nofile-07 nofile…
+  ┃  3 (●) Yes, proceed
+  ┃  4 (○) No, reject (type to add feedback)
+  ┃  5 (○) Never allow: rm nofile-00
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+
+  1/5:select  │  Tab:next option  │  e:edit pattern  │  Ctrl+f:expand  │  Ctrl+c:cancel  │  Esc:scrollback
+

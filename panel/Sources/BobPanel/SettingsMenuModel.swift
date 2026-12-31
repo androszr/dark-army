@@ -394,8 +394,11 @@ enum SettingsMenuModel {
         "set_maintenance_docs",
         "set_maintenance_sweep",
         "set_maintenance_crew",
+        "set_maintenance_full_tests",
         "set_board_close_terminal",
         "set_board_compact",
+        "set_board_show_epics",
+        "set_board_sort_turned",
         "set_board_epics",
         "set_classic_look",
         "set_cyber_cursor",
@@ -409,6 +412,10 @@ enum SettingsMenuModel {
         "set_remote_access",
         "set_relay_ws",
     ]
+
+    /// The help on the two sort rows.
+    static let sortTooltip = "Only what you see changes. The Queue starts "
+        + "cards in the same order."
 
     /// `Panel.send` carries the state a switch *wants*. Every surviving
     /// toggle is a Bool.
@@ -728,11 +735,38 @@ enum SettingsMenuModel {
                 + "project, state and one button. Click a line to open the "
                 + "card's window. Off, the board is columns of cards."))
 
+        // The view of epics, never their making: that is the next row.
+        out.append(toggle(
+            "Show cards in epics",
+            action: "set_board_show_epics", isOn: s.boardShowEpics,
+            tooltip: "On, Prep and Backlog show each epic as a box with its "
+                + "cards. Off, they are one plain list, highest score first. "
+                + "Only the view changes: epics and their cards stay."))
+
+        // The order inside each column (`BoardSort`). Project is always
+        // offered here; the View menu leaves it out under one project.
+        let sort = BoardSort.named(s.boardSort)
+        out.append(submenu(
+            "Sort cards by", id: "submenu:board-sort",
+            tooltip: sortTooltip,
+            rows: BoardSort.allCases.map { one in
+                pick(one.word, action: "set_board_sort",
+                     value: .string(one.rawValue), selected: sort == one)
+            }))
+        out.append(toggle(
+            "Turn the order round",
+            action: "set_board_sort_turned", isOn: s.boardSortTurned,
+            tooltip: sortTooltip))
+
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.
         out.append(toggle(
-            "Group cards into epics automatically",
-            action: "set_board_epics", isOn: s.boardEpics))
+            "Group new cards into epics automatically",
+            action: "set_board_epics", isOn: s.boardEpics,
+            tooltip: "Dark Army puts cards that belong together into an epic, "
+                + "a few minutes after new ones arrive and twice a day. It works "
+                + "whether epics are shown or not; Show cards in epics decides "
+                + "what you see."))
         out.append(send("Regroup now", action: "regroup_epics"))
         out.append(info(EpicRegroupStatus.line(epicRegroup),
                         id: "info:epic-regroup"))
@@ -1249,8 +1283,10 @@ enum SettingsMenuModel {
         "Small chores Dark Army runs by itself at night: a docs check and a "
         + "survey of leftover work folders. Each opens a read-only session, "
         + "writes a report you can read in Reports, and may suggest one card "
-        + "in Prep. It never starts work, merges or pushes. Nothing runs "
-        + "while \"Dark Army may start sessions\" is off or the five-hour "
+        + "in Prep. The full test run opens no session: it runs every test and "
+        + "files a card only when one fails. Nothing here starts work, merges "
+        + "or pushes, or runs while \"Dark Army may start sessions\" is off. "
+        + "The chores that open a session also wait while the five-hour "
         + "window is busier than a light share."
 
     /// The start hours the night window offers (00 to 06).
@@ -1285,12 +1321,14 @@ enum SettingsMenuModel {
             toggle("Run maintenance at night",
                    action: "set_maintenance", isOn: s.maintenanceEnabled,
                    tooltip: "Off until you turn it on. On, each switched-on "
-                       + "chore below opens one session inside the night "
-                       + "window, at most once a day."))
+                       + "chore below runs inside the night window, at most "
+                       + "once a day."))
         let chores: [(id: String, title: String, action: String, isOn: Bool)] = [
             ("docs", "Docs check", "set_maintenance_docs", s.maintenanceDocs),
             ("sweep", "Leftover folders", "set_maintenance_sweep", s.maintenanceSweep),
             ("crew", "Crew check", "set_maintenance_crew", s.maintenanceCrew),
+            ("full_tests", "Full test run", "set_maintenance_full_tests",
+             s.maintenanceFullTests),
         ]
         for chore in chores {
             rows.append(toggle(chore.title, action: chore.action, isOn: chore.isOn))

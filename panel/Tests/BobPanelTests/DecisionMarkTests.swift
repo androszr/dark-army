@@ -64,6 +64,12 @@ final class DecisionMarkTests: XCTestCase {
     func testTheUndeliveredSentenceDecodesTolerantly() throws {
         let absent = try card(#"{"id":"a","title":"t","decision_answer":"Drop it"}"#)
         XCTAssertEqual(absent.decisionUndelivered, "")
+        XCTAssertEqual(absent.decisionSendWord, "Send again")
+        XCTAssertFalse(absent.answerUnsent)
+        let unsent = try card(#"{"id":"a","title":"t","answer_unsent":true}"#)
+        XCTAssertTrue(unsent.answerUnsent)
+        let now = try card(#"{"id":"a","title":"t","decision_send_word":"Send now"}"#)
+        XCTAssertEqual(now.decisionSendWord, "Send now")
         let empty = try card(#"{"id":"a","title":"t","decision_undelivered":""}"#)
         XCTAssertEqual(empty.decisionUndelivered, "")
         let wrong = try card(#"{"id":"a","title":"kept","decision_undelivered":7}"#)

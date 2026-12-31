@@ -252,6 +252,18 @@ final class LiveActivityRuleTests: XCTestCase {
         ]}}
         """)
         XCTAssertEqual(NeedsYouActivityRule.subject(from: stamped)?.since, 4870)
+        // A permission entry is dated by its ask; the card still counts
+        // from the row, the Mac's number.
+        let asked = try snapshot("""
+        {"generated_at": 5000, "agents": {"waiting": [
+          {"session_id":"w1","nickname":"Vex","project":"P","idle_seconds":123,
+           "quiet_since":4870}
+        ]}, "permissions": [
+          {"request_id":"r1","session_id":"w1","tool_name":"Bash","asked_at":4990}
+        ]}
+        """)
+        XCTAssertEqual(asked.decisionItems.first?.since, 4990)
+        XCTAssertEqual(NeedsYouActivityRule.subject(from: asked)?.since, 4870)
         // An undated frame leaves the clock at zero rather than inventing one.
         let undated = try snapshot("""
         {"agents": {"waiting": [
@@ -741,6 +753,10 @@ final class LiveActivityRuleTests: XCTestCase {
     }
 
     func testUnpairingClearsTheWidgetsNote() throws {
+        // GitHub builds the app unsigned, and iOS refuses an unsigned app the
+        // folder it shares with its widgets. A signed build always runs this.
+        try XCTSkipIf(FleetSummary.fileURL() == nil,
+                      "this build is unsigned, so iOS refuses it the widgets' shared folder")
         func holding(_ token: String) -> PhoneClient {
             let client = PhoneClient()
             client.standForTests(record: PairingRecord(

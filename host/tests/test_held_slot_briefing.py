@@ -66,6 +66,12 @@ def test_held_slot_line_stalled_coordinated_and_no_queue():
     assert "Cipher silent 64 min mid-turn" in line
     assert "(Bravo looks after it)" in line
     assert "cards wait" not in line and "card waits" not in line
+    assert "Done, Close its terminal or Send" in line
+    asked = chief.held_slot_line(
+        [("k", "x", 40.0)], {"k": _detail(reason="question", queued=0)})
+    assert "Cipher's question has waited 40 min and needs an answer" in asked
+    assert "Answer it, or bring it to the person" in asked
+    assert "Send back" not in asked and "Done" not in asked
 
 
 def test_held_slot_line_caps_at_three_cards_and_its_length():
@@ -150,6 +156,15 @@ async def test_names_held_card_after_ten_minutes(daemon, monkeypatch):
     assert events == [("run_slot_held_noted", {
         "reason": "idle", "minutes": 10, "queued": 8, "coordinated": False})]
 
+    # An open question is named as one, with its wait and none of its words.
+    d._pending_questions["card-s"] = {"id": "q1", "text": "Postgres?"}
+    d._session_states["card-s"]["ask_at"] = time.time() - 2400
+    reason, waited = d._held_slot_reason(_card(), "bob")
+    assert reason == "question" and 2399 <= waited <= 2460
+    line = chief.held_slot_line(
+        [("k", "x", waited / 60)], {"k": _detail(reason=reason)})
+    assert "question has waited 40 min" in line and "Postgres" not in line
+
 
 @pytest.mark.asyncio
 async def test_once_per_stall(daemon, monkeypatch):
@@ -203,7 +218,7 @@ async def test_rearms_on_a_new_run_of_the_same_card(daemon, monkeypatch):
 
 @pytest.mark.parametrize("what", [
     "waiting", "parked", "not_active", "backlog", "done", "bob", "lead",
-    "no_row", "no_session", "answer_waits"])
+    "no_row", "no_session", "answer_waits", "answer_kept"])
 @pytest.mark.asyncio
 async def test_what_is_not_named(daemon, monkeypatch, what):
     d, _ = daemon
@@ -227,6 +242,10 @@ async def test_what_is_not_named(daemon, monkeypatch, what):
     elif what == "no_session":
         card["session_id"] = ""
     elif what == "answer_waits":
+        card.update(decision_answer="a", decision_delivery="not_sent",
+                    link_state="live", decision_session_id=card["session_id"],
+                    answer_unsent=True)
+    elif what == "answer_kept":
         card.update(decision_answer="a", decision_delivery="held",
                     link_state="live", decision_session_id=card["session_id"])
     _, events, pushed, _ = _wire(d, monkeypatch, [card], category, row)

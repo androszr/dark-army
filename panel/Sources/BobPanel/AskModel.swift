@@ -215,8 +215,11 @@ enum AskModel {
         let row = snapshot.agents.row(session: item.sessionId)
         switch item.wire {
         case .permission:
-            let mine = snapshot.permissions.filter { $0.sessionId == item.sessionId }
-            if let prompt = mine.first(where: { $0.summary == item.detail }) ?? mine.first {
+            // By its request alone: two asks may start alike, and a press
+            // must never land on another question.
+            if let prompt = snapshot.permissions.first(where: {
+                $0.sessionId == item.sessionId && $0.requestId == item.requestId
+            }) {
                 out = permissionAsk(prompt, session: item.sessionId, in: snapshot)
             }
         case .question:

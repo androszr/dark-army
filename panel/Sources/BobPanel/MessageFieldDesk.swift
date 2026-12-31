@@ -196,11 +196,17 @@ enum MessageFieldDesk {
     static let startWords =
         "This is the start of the session. Anything earlier is in the terminal."
 
-    static func emptyTitle(chat: Chat, name: String) -> String {
+    /// An agent's chat says what is happening (`CommChat.quietTitle`); a
+    /// lead's and the Chief's invite a question.
+    static func emptyTitle(chat: Chat, name: String, running: Bool = false,
+                           asking: Bool = false, steps: Int = 0,
+                           carded: Bool = false) -> String {
         switch chat {
         case .chief: return "Ask the Chief Agent anything"
         case .lead: return "Ask \(short(name)) anything"
-        case .agent: return "Nothing said here yet"
+        case .agent:
+            return CommChat.quietTitle(name: name, running: running, asking: asking,
+                                       steps: steps, carded: carded)
         }
     }
 
@@ -277,6 +283,7 @@ enum MessageFieldDesk {
 
     private static let about = [
         "status": "What is moving and what waits",
+        "waiting": CommRules.waitingAbout,
         "go": "Take the step he recommends",
         "fix": "Puts the words in the field to finish",
         "leads": "Whether a lead is stuck or idle",
@@ -293,7 +300,7 @@ enum MessageFieldDesk {
         let wanted = query.lowercased()
         return phrases(chat: chat).filter { phrase in
             wanted.isEmpty || phrase.label.lowercased().split(separator: " ")
-                .contains { $0.hasPrefix(wanted) }
+                .contains { $0.drop(while: { $0 == "/" }).hasPrefix(wanted) }
         }
     }
 

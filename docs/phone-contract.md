@@ -369,12 +369,24 @@ Ready and Finished.
 
 **Order** (`BoardStageRule`, `BoardStage.swift`), outside Done: the cards that wait for the
 person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each
-half in the Mac's order; nothing moves while a finger is on a card. Queue is
-never sorted. Done sorts newest first only when its menu asks, for this
+half in the Mac's order; nothing moves while a finger is on a card. In Queue
+nothing that waits is lifted out of its place. Done sorts newest first only when its menu asks, for this
 visit. Prep and Backlog fold an epic's cards into one row (`BoardEpics`,
 byte-pinned with the Mac); a card of it that waits is still listed first, and
 the row opens the epic's page: how much is done, its cards in order and
-**Start the N planned** (`board_start_epic`, sent with `post`).
+**Start the N planned** (`board_start_epic`, sent with `post`). With epics hidden
+on the Mac (`board.show_epics`, absent is on) there is no epic row and no
+*Epics* page: every card is listed. The phone has no switch of its own.
+
+**The order inside a stage is the Mac's** (`board.sort_by`, `board.sort_turned`;
+absent is Score): `BoardSort`, byte-equal with the Mac's, sorts a stage's cards
+and, inside each project, the Queue's line, each card keeping its place number.
+It works through one memo per list, so a redraw compares and does not sort. The
+thin line says the order ("sorted by name"). Under another order the Queue has
+no ranking drag and no handle and opens at its top; the Queue's *Sooner* and the other named presses
+stay, while Prep and Backlog lose *Sooner* and the card screen its Move up and
+Move down. Done's *Sort by newest* wins there while it is on. The phone has no
+choice of its own.
 
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the
@@ -516,7 +528,9 @@ is said in the Mac's words.
 A half-second hold on a Prep, Backlog or Done card, or the stage menu's
 **Select cards**, pushes `BoardSelectView` with that card ticked
 (`PhoneCardHold`: 0.5s, 10pt, only where the Mac takes the stage's batch verb
-and at least two cards could be ticked). Tick, open and barred differ in
+and at least two cards could be ticked). The page builds the rows near the screen,
+asks what is ticked once per pass, and redraws a row only where its facts
+(`BoardSelectRowFacts`) changed (`docs/machine-load.md`). Tick, open and barred differ in
 shape and are spoken; `PhoneRowSelection.admits` keeps Prep and Backlog to
 one folder. The bar's one button reads **Plan n together** (`board_refine_batch`,
 `enqueueHeld` under `batch:refine`), **Start n together** (`board_start_batch`,
@@ -541,7 +555,11 @@ Catch up (Catch up is the history, a page behind one row at the foot of
 **Agents**, not above the decisions). Each subject is
 one row: `s:<sessionId>`, `c:<cardId>`, `r:<run id>` (a review run waiting on
 picks) or `p:<root>` (a project whose automatic starts are paused), stable as
-the reason changes.
+the reason changes. The exception is a permission ask: **each open one is its
+own row**, its id the subject plus `#<request id>`, with its own command and
+its own Allow and Deny, oldest first (`asked_at`), and its line names the
+agent's card after the project. The buzz and the Lock Screen card stay on an
+agent's oldest ask.
 Classification matches the Mac Inbox's **three kinds, named by what you
 do**, in this rank: **Answer** (a permission ask or a question), **Look at**
 (a card whose assistant has gone, or a hand-check somebody asked for),
@@ -702,7 +720,8 @@ has not yet complied and a refusal are drawn under the head on every page
 **Chat is `CommChatView` under the agent's name** (20 Dec 2026):
 `ConversationScreen` is a thin container — the chat's own header
 (`ChatHeader`: Back, face, name, state, the same menu), one
-`CommChatView(name: "nickname · provider", takenMark:…, asksInField: true)`
+`CommChatView(name: "nickname · provider", takenMark:…, asksInField: true,
+showsStep: true)`
 that owns the one watch, catch-up and follow loop, and **one message field**
 (`MessageField`, without pictures) pinned under it as a stack sibling, never
 an overlay, drawn whether the agent is working or stopped. An open ask stands
@@ -1092,7 +1111,10 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   failed the headline is "Your Mac is slow to answer" and the card says the
   answer is taking longer than usual. Needs you says the same with the same
   card, on the list and on the empty page, and a silent Mac is never "All
-  clear". Both pages count what they draw
+  clear". Needs you learns what time alone changes (the silence, a taken
+  answer's buttons, an old refusal) from a 5 s watch behind its list, never
+  from a clock around it (`docs/machine-load.md`, *Rules that keep Dark Army
+  quick*). Both pages count what they draw
   (`AskPress.waitingCount`): an entry a Dismiss hides is not counted.
 - **A held notification** (Catch up) whose ask is a permission or a single
   question draws that card at once, its buttons off and "Getting the
@@ -1112,7 +1134,10 @@ and later does not draw its toolbar background, so solid is made two ways:
 `signalTabBarBackground` on the `TabView` (older systems) and
 `signalTabBarGround` on each page builder, which lays `bar` over the page's
 bottom safe area under the system's bar, keyboard excluded, taking no press
-(`testTheSolidTabBarHidesTheListUnderIt`). A fresh launch, or a saved
+(`testTheSolidTabBarHidesTheListUnderIt`). The one around the `TabView`
+branches on the system alone, never on a setting: a flip there built the tabs
+anew, and with a search open that crashed UIKit
+(`testALockWhileTypingInSearch`). A fresh launch, or a saved
 place naming an unknown tab, lands on Dashboard. Pinned by
 `test_phone_tabs_and_search.py` and `test_phone_menu.py`.
 
@@ -1299,8 +1324,9 @@ look with its own bar:
 
 `SearchView` over `SearchRules`: one field over cards, agents, plans and
 reports, with four chips (Everything, Waiting for me, Mine, This week). Each
-group shows eight rows, then *Show all N*; a plan or report held from before
-draws first, then a fresh read; a report's text is searched from three
+group shows eight rows, then *Show all N*; nothing is searched before a word
+is typed, and a long group is built as it is scrolled; a plan or report held
+from before draws first, then a fresh read; a report's text is searched from three
 characters after a pause, only where the Mac supports it. A failed read says so
 in its own group with Retry. A card names its column as the Board does, Queue
 included (`SearchRules.column`). Nothing on the phone
@@ -1347,6 +1373,18 @@ and a failure is the Mac's own words. An agent whose row says
 `docs/session-state-contract.md`) draws `rebuildBox` on its screen with the
 two-press arm (`Arm.Slot.rebuild`). Pinned by `RebuildRulesTests.swift` and
 `test_phone_your_mac.py`.
+
+**Spend today opens Costs.** Where the Mac sends `spend`, the Dashboard has a
+row between the limits and the Mac, "Spend today, $1,015" over "List prices,
+not money charged" (or "Still counting"), and Limits shows the same figure.
+Against a Mac that publishes `costs_supported` either opens `CostsView`: Today
+/ 24 hours / 7 days, the total, the roles, a pushed page per role and one per
+card or terminal with *By step* and *By helper*, *Open card*, and each
+account's limit bars with no dollar amount. It reads the sealed `costs` kind on
+appear, on a change of range and on a pull, never on the poll, the background
+refresh or a widget. An older Mac sends neither: no row without `spend`, a
+plain line without `costs_supported`. Words and models are `CostBreakdown`,
+byte-pinned with the Mac.
 
 **History is one page under one choice of time.** Against a Mac that
 publishes `history_week_supported` the Menu's History tile is lit
@@ -1590,6 +1628,9 @@ a message landing below, or the oldest row leaving above for it, moves no word.
 On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.
+A row is drawn again only when something it shows changed (`ChatRowFacts`),
+and the chat's lights rest in another tab, while the app is not active and
+under Reduce Motion (`LayerLoop`).
 
 The **message field** is the foot (`MessageField.swift`, 23 Dec 2026; rules in
 `MessageFieldRules` and `FieldLines`, Foundation only, run under `swiftc` by
@@ -1616,7 +1657,7 @@ page that found the room kept with nobody typing.
 
 The **round button** is Talk when the field is empty and he is ready, Stop while
 he works and it is empty, Send once something is in it, and Stop dictating while
-a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's five,
+a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's six,
 "Fix it" filling the field; a lead's `CommRules.menuLines`), Add a photo, Take a
 picture, New card and Clear chat…; "/" still lists his phrases. A picture goes
 to the Mac as it is picked and wears its own thumbnail; one that did not go says
@@ -1664,7 +1705,8 @@ Each asks its one question on a sheet (`lookAsk`); only the yes ends or closes.
 told by `ChatChrome`): face, name, state, how many need the person (the Chief
 Agent's chat only), the jump's words while scrolled up, and ⌄ *Close keyboard*.
 It is one VoiceOver element with named actions. At full height one line of who
-spoke last stands over the field.
+spoke last stands over the field. On the Chief Agent's tab the Queue | Chat
+switch stays while typing, below the accessibility text sizes.
 
 **What asks the person stands in the field's place** (`MessageAsk`,
 `ChatPageRules.ask`): a permission first, else the open question. One pick-one
@@ -1678,12 +1720,13 @@ today's card. An answer the Mac turned down says why under its question
 (`AskPress.answerNote`). The draft and pictures stay behind it.
 
 **The conversation** (`CommChatView` with `asksInField`): no ask dock,
-permission card or working line of its own, no empty-chat rain, replies at body
+permission card or working line of its own (an agent's sheet passes
+`showsStep` and keeps the working line), no empty-chat rain, replies at body
 size, the person's bubble at most 80 % wide (long press: Copy, *Edit and send
 again*, Share), Dark Army's folded lines as centred pills, quiet shapes while
 loading and *This chat did not load* with Try again (never for a session that
-has written nothing yet: that is the empty chat). An agent's sheet, whose
-empty chat keeps its own quiet row, says the same reason with **Try again**, in
+has written nothing yet: that is the empty chat). A chat with `asksInField`
+false keeps its own quiet row and says the same reason with **Try again**, in
 place of "Can't reach the Mac". The reason, in order: the Mac's own for this
 session, the failed read's (`PhoneClient.conversationMisses`), why the Mac is
 out of reach, then "Your Mac has not answered yet." after 20 s
@@ -1699,9 +1742,8 @@ not moved. While he works a pill over
 the field (*Working · 1:12 · 2 helpers*) opens **What he is doing**. A report
 card offers **Merge** when it names exactly one card the Mac offers Review &
 merge for (held five seconds, under the card screen's own id, so one card is
-held once), else **Open card**. An agent's sheet keeps
-`asksInField` false, so none of this paragraph's look applies to it; it shares
-only the reason, **Try again** and the line under the last message above.
+held once), else **Open card**. An agent's sheet passes `asksInField` true,
+so this look applies to it too.
 
 **The jump to the newest** (`ChatJump`, Foundation only, one rule for every
 chat): shown whenever the reader is scrolled up, on its own line above the field
@@ -1738,16 +1780,13 @@ under a second Try again. An extra terminal that ended says so.
 
 **Lead Agents is not fleet work.** Its session lives in Dark Army's
 own checkout, so without a rule Agents would list it under that
-project. `FleetView.rows(snapshot:)` drops every row `CommRules.staysOffFleet`
-names — a row `CommRules.isMissionRow` matches (the snapshot's
-`mission.session_id`, or the `mission` origin stamp) **unless it has
-live helpers and is not waiting** (10 Dec 2026): then it is kept, so the
-helpers Lead Agents spawns show on Agents as its brief promises, and
-a waiting Lead Agents still never reaches the needs-you chip, which
-reads the same filtered rows. The Mac's `FleetFold.build` applies the
-same rule; the Comm tab still draws it by id, and Agents draws each lead
-once, as a lead. `test_comm_rules.py` runs
-the rule and pins the fleet's use of it.
+project. `FleetView.rows(snapshot:)` drops every row `CommRules.isMissionRow`
+matches (the `mission` origin stamp, else the snapshot's `mission.session_id`
+or `mission.tabs` ids): every Team agent, helpers or not, waiting or not, live
+or finished. The Leads group on the Agents tab is their place, and a chosen
+project hides it. The Mac's `FleetFold.build` applies the same rule; the Comm
+tab still draws each by id. `test_comm_rules.py` runs the rule and pins the
+fleet's use of it.
 
 **Open-on-appear, once per visit** (a visit: the tab coming to the front). Where
 `mission.available && !mission.alive`, the screen posts `mission_open` once per appearance
@@ -2848,7 +2887,7 @@ longer what keeps the dim clock honest. Foundation-only, run under
 **A state read may carry the usage bars** (21 Sep 2026): the phone sends
 `with_usage` on both `state` reads and the Mac folds `_usage_report_for`'s
 body in under a sibling `usage` key — on the full picture and the
-`unchanged` line alike, after `_state_digest`, so moving bars never change
+`unchanged` line alike, after the state digest, so moving bars never change
 the digest. `takeUsage(from:)` applies them as the `usage` read does; the
 separate leg runs only when nothing rode (an older Mac). **A press closes at
 the number the Mac names**: `accept(_:revision:)` lowers a `.cardRevision`
@@ -2894,8 +2933,8 @@ count alone; a count of 0 or an unknown one draws nothing. The line is one
 `lineLimit(1)` at a lower layout priority than the freshness text, so the card
 stays inside the 160pt ceiling. VoiceOver reads "N questions queued" and the
 kind. The line is its own link (`FleetLinks.chiefQueueURL`,
-`bobphone://chief?pane=queue`): pressing it opens the Chief Agent's tab with
-**Questions** pushed over it (`PhoneRouter.takeQueue`); the
+`bobphone://chief?pane=queue`): pressing it opens the Chief Agent's tab on
+its Queue side (`PhoneRouter.takeQueue`); the
 rest of the card still opens the waiting agent. The words of the question, the
 asker's name, the options and every id
 never ride: the wire is closed (`live_activity.queue_fields` reads `lane`,
@@ -2928,7 +2967,9 @@ never the string, and an older daemon's row decodes `false`) and `since` = the r
 `quiet_since` — the daemon's one stamp for the moment the row went quiet,
 the number its push carries too, so the two ends agree to the second;
 `generatedAt - idleSeconds` stands in against an older Mac (`Agent.
-quietSince` decodes 0), and it is the inbox's `since` as well.
+quietSince` decodes 0), and it is the inbox's `since` as well, except on a
+permission entry: the list dates that by the ask's own `asked_at`, while the
+card keeps the row's moment, the Mac's figure.
 `plan(current: subject:)` is the whole decision: nothing → something
 starts, changed updates, empty ends, equal (every key but a `since` drift
 under 2 s) is no step. **`current` is what is standing, not what was
@@ -3161,16 +3202,36 @@ phone or the Mac. A saved `voice.speakReplies` is ignored.
 ## The Chief Agent tab's question queue (21 Dec 2026)
 
 A question still held with the Chief Agent (`mission.chief_held`, lossy, empty
-from an older Mac) is not in this queue: the Questions page shows one quiet
+from an older Mac) is not in this queue: the Queue side shows one quiet
 line under its sections, and his chat shows the same line above the message
-field while one waits, which opens Questions. No count, badge or label moves.
+field while one waits, which opens the Queue side. No count, badge or label moves.
 **Show it to me now** is `chief_queue_snooze` with `choice: wake`.
 
-The Chief Agent tab is his chat. While questions wait, the bar's label counts
-them (*3 need you*; a Mac not answering still keeps the label first,
-`PillRule.chief`) and opens **Questions** (`ChiefQuestionsPage`, screen
-`chief_questions`), as the queue link does; a talk link leaves it. Questions is
-the person's question
+The Chief Agent tab has two sides under his name, and a **Queue | Chat**
+switch (`LookSegments`) over them, on the lead tab of no other page. It opens
+on Chat, keeps the side left while another tab shows, and starts on Chat again
+after a lock or a fresh start. The words and counts are `ChiefPaneRules`
+(Foundation only, one table: `test_phone_message_field.py`, case `label`):
+*Queue · 3*, *Queue · 0*, *Queue · 2 · 1 snoozed*, and *Queue* alone before the
+first picture; the awake number is coral only while it waits and its side is
+not the chosen one. It stands at zero, all snoozed, with a silent Mac, while he
+is off and in a helper's pane; it goes only at full height and with the message
+field's caret at the accessibility text sizes (`ChatPageRules.showsSwitch`).
+
+**Switching loses nothing**: the chat stays mounted and hidden under the queue
+(no polling, no touches, nothing for VoiceOver), so its place, the half-written
+message and his open ask are there on return, and the queue's picks, typed
+words and pending presses live on `ChiefQueueDesk`, owned by the tab. Going to
+Queue drops the field's caret and stops dictation. While he himself asks a
+question or a permission, the Queue side says so in one line under the switch
+that opens Chat (`ChatPageRules.hisLine`); it is answered in the chat alone.
+With no picture yet the empty queue says *Connecting to your Mac*.
+
+While questions wait, the bar's label counts them (*3 need you*; a Mac not
+answering still keeps the label first, `PillRule.chief`) and pressing it shows
+the Queue side (`ChiefQueueSide`, screen `chief_questions`), as the queue link
+does; a talk link shows Chat. The newer of those two links wins. The Queue side
+is the person's question
 queue (`docs/chief-agent.md`, *The question queue*): `MissionSection.chiefAsks`
 (`mission.chief_asks`, lossy decode, `[]` from an older Mac) drawn by
 `ChiefQueueView` in the Mac's order, in the same three lanes (BLOCKING, RISKY,
@@ -3182,8 +3243,8 @@ ids `queue:answer:<id>` and `queue:group:<key>`; a second answer sends the
 first; Face ID at the tap when away) and then written down synchronously
 (`enqueueHeld`); a chat card and this page cannot both answer one question
 (`ChiefQueueSend.inPlay(id:)`), and while a group's *Answer all* is held its
-questions' options wait for its Undo. *Answer all* stands in the bar when exactly one
-group allows it. A last row, *N other things need you*, opens Needs you.
+questions' options wait for its Undo. *Answer all* stands above its group.
+A last row, *N other things need you*, opens Needs you.
 **One question never holds another** (22 Dec 2026): every answer, snooze,
 bring back and answer-all is **queued, not awaited** (`client.enqueue`, *A
 press is queued, not awaited*), at home and away. A question is its own scope
@@ -3502,7 +3563,9 @@ screen goes through; un-pairing drops them all. A declined Face ID says so there
 too. An answer's or a card's refusal is never drawn on the row. A row under an
 open menu, question or Undo keeps its place (a menu holds it for a minute at
 most, because the system may never say it closed). A lead's chat opens on its
-tab once, so coming back to it moves nothing.
+tab once, so coming back to it moves nothing. The ages and a menu's hold are
+read by a 10 s watch behind the list (`StandingWatch`), never by a clock around
+it: the list is drawn again for them only when a word or the order has changed.
 
 At the foot: one row, **Catch up**, with its line. Pinned by
 `host/tests/test_phone_agents.py`, `AgentsRulesTests`, `AgentPressesTests`;
@@ -3775,12 +3838,15 @@ question first too; a permission has no words there, so the parked question
 stays on the page while the bar opens the agent.
 
 **An answer that did not arrive says so.** Under "You answered" the card
-screen draws `decision_undelivered`, the Mac's sentence, verbatim, with **Send
-again**; absent key, no line and no button. It stays drawn beside an open
+screen draws `decision_undelivered`, the Mac's sentence, verbatim, with a
+button titled by `decision_send_word` (**Send now** or **Send again**; an
+older Mac sends none and reads Send again); absent sentence, no line and no
+button. Where the Mac sends `answer_unsent` (failed or late, and in Needs you for
+it) its state reads "Your answer is stuck". It stays drawn beside an open
 session question. The press is `board_decision_answer` again with the stored
 `answer`, `expected_decision_question` and `resend: "1"`, and a refusal is
 read at the press. Without the mark a kept or replayed first press is refused,
-so it never acts as Send again (`docs/steering-queue.md`, *An answer on a
+so it never acts as the button (`docs/steering-queue.md`, *An answer on a
 card*).
 
 (13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked
@@ -3821,7 +3887,7 @@ rides a sealed kind*; `docs/analytics.md`).
   overlays (`composer`, `needs_you`, `profile`, `usage`, `quick_decisions`,
   `manual_check`) push and pop on appear / disappear. The screen is the top sheet, else the overlay, else the
   menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
-  values equal `PHONE_SCREENS`; the Questions page is `chief_questions`). The
+  values equal `PHONE_SCREENS`; the Queue side is `chief_questions`). The
   leads' chat reports `comm`, the word its tab used; the Agents tab, and the
   Fleet section kept off the Menu's grid, report `fleet`; and the Chief Agent
   tab reports `chief`. `.inactive` / `.background` close the open

@@ -37,7 +37,6 @@ STATICS = (
     "static func pruned(_ folds: Set<String>, known: Set<String>) -> Set<String>",
     "static func encode(joined folds: Set<String>) -> String",
     "static func decode(joined text: String) -> Set<String>",
-    "static func countLine(title: String, count: Int) -> String",
     "static func hasEpics(_ sections: [Section]) -> Bool",
     "static func looseKey(_ row: String) -> String",
     "static let stageRows",

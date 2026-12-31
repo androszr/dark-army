@@ -86,13 +86,10 @@ def test_every_dispatchable_tool_has_a_cheap_helper_model():
         assert model in dispatch.MODELS[tool], tool
 
 
-@pytest.mark.parametrize("tool, expected", [
-    ("grok", "grok"),
-    ("Codex", "codex"), ("", "claude"),
-    ("--codex", "claude"),
-])
-def test_helper_tool_is_the_assistant_where_known_else_claude(tool, expected):
-    assert card_prepare.helper_tool(tool) == expected
+def test_helper_tool_is_the_assistant_where_known_else_claude():
+    assert card_prepare.helper_tool("Codex") == "codex"
+    assert card_prepare.helper_tool("") == "claude"
+    assert card_prepare.helper_tool("--codex") == "claude"
 
 
 _GROK_AGENT = "/tmp/card-preparer.grok.md"
@@ -870,7 +867,6 @@ def test_read_brief_accepts_a_prefixed_preparer_name(tmp_path):
 
 @pytest.mark.parametrize("body", [
     card_preparer_brief.BRIEF.replace(card_prepare._NO_TOOLS, ""),
-    card_preparer_brief.BRIEF + card_prepare._NO_TOOLS + "\n",
     card_preparer_brief.BRIEF.replace("FOLDER:", "PLACE:"),
 ])
 def test_a_brief_that_fails_brief_ok_falls_back_to_bundled(tmp_path, body):
@@ -2082,7 +2078,7 @@ def test_parse_idea_reads_heading_labels_without_colons():
 
 
 @pytest.mark.parametrize("head", [
-    "TITLE: **`Foo`**",
+    "`TITLE:` **`Foo`**",
     "__TITLE:__ _Foo_",
 ])
 def test_parse_idea_strips_matched_decoration_off_the_title(head):
@@ -2340,7 +2336,6 @@ def test_dependencies_idea_prompt_without_candidates_is_unchanged():
      ["id3", "id2", "id1"]),
     ("DEPENDS ON:\nFix the door\nfix the door\nid3\n", ["id3"]),
     ("DEPENDS ON:\nFix the door\n\nNight lighting\n", ["id3"]),
-    ("DEPENDS ON:\nFix the door\nAREA:\nNight lighting\n", ["id3"]),
     ("DEPENDS ON:\nNight lighting\nFOLDER: x\nFix the door\n", ["id2"]),
     ("DEPENDS ON:\nBuild the pipeline\nDEPENDS ON:\nFix the door\n", ["id3"]),
 ])

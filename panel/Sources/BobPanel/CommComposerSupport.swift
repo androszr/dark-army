@@ -6,6 +6,42 @@ import UniformTypeIdentifiers
 // unsent draft kept per session, files and images dropped or pasted in as
 // paths, and the conversation following its own bottom edge.
 
+// MARK: the card's request
+
+/// What the card asked of this run, at the top of its chat: the card's words,
+/// never a bubble of the person's.
+struct CardRequestBlock: View {
+    let request: CommChat.CardRequest
+
+    private var spoken: String {
+        var parts = ["From the card"]
+        if request.heading != parts[0] { parts.append(request.heading) }
+        parts.append(request.title)
+        if !request.words.isEmpty { parts.append(request.words) }
+        return parts.joined(separator: ". ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(request.heading)
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
+            Text(request.title)
+                .lookFont(.body, .semibold)
+                .foregroundStyle(Look.text)
+            if !request.words.isEmpty {
+                Text(request.words)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+}
+
 // MARK: drafts
 
 /// Each session's unsent words, as a terminal keeps its input line: leaving
@@ -736,7 +772,7 @@ struct CommWorkingRow: View {
                     .truncationMode(.middle)
             }
             TimelineView(AnimationTimelineSchedule(minimumInterval: Self.tick, paused: !ticking)) { context in
-                let t = context.date.timeIntervalSince(start)
+                let t = Self.past(context.date.timeIntervalSince(start))
                 if step.line.isEmpty {
                     Self.words(t, still: reduceMotion)
                 } else {
@@ -771,7 +807,7 @@ struct CommWorkingRow: View {
     /// Lit every other tick; always lit with reduced motion.
     private static func caret(_ ctx: inout GraphicsContext, x: CGFloat, y: CGFloat,
                               t: Double, still: Bool) {
-        guard still || Int(t / tick) % 2 == 0 else { return }
+        guard still || Int(past(t) / tick) % 2 == 0 else { return }
         ctx.fill(Path(CGRect(x: x, y: y - 6.5, width: 6, height: 13)),
                  with: .color(CommChatLook.cyber))
     }
@@ -810,11 +846,16 @@ struct CommWorkingRow: View {
         .accessibilityHidden(true)
     }
 
-    static func verb(at t: Double) -> String { verbs[Int(t / 4) % verbs.count] }
+    /// Seconds gone by, never below zero. A paused timeline keeps its old date
+    /// while a newer message moves the start past it, and a negative time took
+    /// the whole window down (31 Dec 2026).
+    static func past(_ t: Double) -> Double { t.isFinite ? min(max(0, t), 1e9) : 0 }
 
-    static func dots(at t: Double) -> String { String(repeating: ".", count: Int(t * 2) % 4) }
+    static func verb(at t: Double) -> String { verbs[Int(past(t) / 4) % verbs.count] }
 
-    static func clock(_ t: Double) -> String { MessageFieldDesk.spell(t) }
+    static func dots(at t: Double) -> String { String(repeating: ".", count: Int(past(t) * 2) % 4) }
+
+    static func clock(_ t: Double) -> String { MessageFieldDesk.spell(past(t)) }
 }
 
 // MARK: where the chat stands

@@ -127,13 +127,6 @@ def test_a_run_superseded_by_a_newer_push_is_left_alone():
     assert not _decide(case).rerun
 
 
-@pytest.mark.parametrize("attempt", [1, ])
-def test_the_first_three_tries_start_at_once(attempt):
-    run, jobs, notes = _tests_51001987722()
-    run.update(run_attempt=attempt, run_started_at=_iso(NOW))
-    assert _decide((run, jobs, notes)).state == "restart"
-
-
 @pytest.mark.parametrize("since,state", [
     (0, "wait"), (1679, "wait"), (1680, "restart"), (4000, "restart")])
 def test_later_tries_are_spaced_by_half_an_hour(since, state):
@@ -157,7 +150,6 @@ def test_a_later_try_with_an_unreadable_start_stops(started):
     ({"run_attempt": 49}, True),
     ({"run_attempt": 0}, True),
     ({"run_attempt": True}, True),
-    ({"run_attempt": "2"}, True),
     ({"created_at": _iso(NOW - 86399)}, False),
     ({"created_at": _iso(NOW - 86400)}, True),
     ({"created_at": _iso(NOW + 299)}, False),

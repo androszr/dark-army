@@ -12,6 +12,8 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
     /// The other Macs that run tests (`TestMachinesPage`).
     case testMachines = "test_machines"
     case chief, delivery, leads, support, scout
+    /// Where the day's money went (`CostsPage`), opened from Spend today.
+    case costs
 
     /// The places the View menu and ⌘1 to ⌘8 name, in the keys' order. A
     /// new page comes last, so the others keep the keys they had.
@@ -37,6 +39,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .history: return "History"
         case .sessions: return "Agents"
         case .testMachines: return "Testing Machines"
+        case .costs: return "Costs"
         case .chief: return "Chief Agent"
         case .delivery: return "Delivery Agent"
         case .leads: return "Lead Agents"
@@ -55,6 +58,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .history: return "clock.arrow.circlepath"
         case .sessions: return "person.2"
         case .testMachines: return "desktopcomputer"
+        case .costs: return "dollarsign.circle"
         case .chief: return "briefcase"
         case .delivery: return "gauge.with.needle"
         case .leads: return "antenna.radiowaves.left.and.right"
@@ -180,6 +184,8 @@ enum WindowLayout {
     static let foldBelow: CGFloat = 1_000
     /// Below this *toolbar* width search is an icon, one ring stays, More goes.
     static let compactToolbarBelow: CGFloat = 760
+    /// Below this toolbar width a bar with a shrinking menu drops its segments.
+    static let menuBarSegmentsFrom: CGFloat = 900
 
     /// The narrowest the board and an agent stand side by side.
     static let boardBeside: CGFloat = 420

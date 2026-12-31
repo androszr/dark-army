@@ -62,14 +62,15 @@ from urllib.parse import unquote, parse_qs
 
 from . import cpu_watch
 from . import github_remote
+from . import cost_breakdown
 from . import (access_log, agent_report, attachments, bearings, board,
                board_queue, board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, comm_complete, conversation, daemon_board,
-               devices, enrollment, event_log, fleet_figures, grok_billing,
-               goals, image_preview, insights,
+               devices, dictation, enrollment, event_log, fleet_figures, grok_billing,
+               goals, held_board, image_preview, insights,
                lan_hosts, limits, live_activity, manual_check, merges,
                maintenance, mission, phone_analytics, procedure_check,
-               refusals, phone_board, relay,
+               refusals, phone_agents, phone_board, relay,
                scout_index, session_io, srp,
                steering,
                terminal_stream,
@@ -243,6 +244,23 @@ HISTORY_INSIGHTS_TOKEN_DAY_KEYS = ("day", "label", "tokens_k", "text")
 #: The sealed answer's bound before sealing.
 HISTORY_INSIGHTS_MAX_BYTES = 64 * 1024
 
+# The `costs` read is a **closed** projection of `costs_report(range)`, the
+# same on the loopback door and both sealed doors (`docs/sealed-reads-contract.md`,
+# *`costs` is a sealed read*): every row rebuilt from these tuples, so no
+# session id, folder, account or helper id can leave.
+COSTS_BODY_KEYS = (
+    "available", "reason", "range", "as_of", "counting", "total_usd", "turns",
+    "unpriced_turns", "split_unknown_turns", "codex_turns", "roles",
+)
+COSTS_ROLE_KEYS = ("key", "name", "usd", "turns", "count", "cards_only",
+                   "helpers", "items")
+COSTS_ITEM_KEYS = ("kind", "key", "card_id", "title", "usd", "turns", "steps",
+                   "helpers")
+COSTS_STEP_KEYS = ("key", "name", "usd")
+COSTS_HELPER_KEYS = ("name", "count", "usd", "dearest_usd")
+#: The answer's bound before sealing; over it items fold into `more`.
+COSTS_MAX_BYTES = 64 * 1024
+
 # A request line plus headers. Anything larger is not a client of ours.
 MAX_HEADER_BYTES = 16 * 1024
 MAX_BODY_BYTES = 256 * 1024
@@ -373,7 +391,7 @@ _FLEET_FIGURES_KEY = "fleet_figures"
 CARDS_DELTA_KEY = "cards_delta"
 CARD_ORDER_KEY = "card_order"
 # The phone's sealed `state` read partitions its delta answer on this same
-# tuple (`_state_digests`, `_state_answer`), and the phone ignores a name it
+# tuple (`phone_state`, `_state_answer`), and the phone ignores a name it
 # does not decode.
 _MAINTENANCE_CHORE_IDS = tuple(c.id for c in maintenance.CHORES)
 _OMITTABLE_SECTIONS = (
@@ -386,14 +404,13 @@ _OMITTABLE_SECTIONS = (
     "test_machines",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
-# carries. `phone_picture` is the one seam both phone sites call. `spend` is
-# the dashboard's day at API prices; the phone keeps `fleet_figures`.
+# carries. `phone_picture` is the one seam both phone sites call.
 # `setting_asks` is Lead Agents' Settings proposals and open request:
 # Mac only, the phone gets nothing (`docs/transport-contract.md`).
 # `fleet_activity` is NOT here: the phone's Menu > Map draws it (station ids,
 # tool names, call seq/end, counts and hand-off words only, never a clock,
 # path, command or key; `docs/fleet-map-contract.md`).
-_LOOPBACK_ONLY_SECTIONS = ("spend", "setting_asks", "model_router",
+_LOOPBACK_ONLY_SECTIONS = ("setting_asks", "model_router",
                            "local_split", "test_machines")
 
 
@@ -414,6 +431,29 @@ CARDS_WITHHELD_KEY = "cards_withheld"
 CARDS_LEFT_OUT_KEY = "cards_left_out"
 
 
+# The sections whose moving figures travel on a beat: each one's digest is a
+# hash of a held (news, full) pair, replaced when the news moved, or once
+# `PHONE_FIGURES_SECONDS` have passed and anything did (`ApiServer._beat`,
+# `docs/transport-contract.md`, *The figures beat*). The last four have no
+# news of their own and follow the beat.
+PHONE_FIGURES_SECONDS = 30
+_BEAT_SECTIONS = ("agents", "board", "collaboration", "mesh", "work_road",
+                  "vitals")
+# A card's figures, and a speed-up row's, which are not news on their own.
+_CARD_FIGURES = frozenset({"run_figures", "run_estimate",
+                           "review_merge_estimate", "goal_line"})
+# Which projects are sped up (and until when) is news: the phone draws a Stop.
+_SPEED_UP_FIGURES = frozenset({"line", "running", "limit", "planning"})
+
+
+class PhonePicture(collections.namedtuple(
+        "PhonePicture",
+        "state digest section_digests left_out card_news")):
+    """The phone's `state` picture as one call made it: the fitted state, its
+    whole digest and one per section, the open cards left out and the sent
+    cards' digests (`None` where they cannot be keyed)."""
+
+
 def _phone_json(value) -> str:
     """The phone's `state` answer as it is written: no spaces, so a long
     board fits more cards. The budget measures with the same writer."""
@@ -425,19 +465,25 @@ def _embedded_bytes(value) -> int:
     return len(json.dumps(_phone_json(value)).encode("utf-8"))
 
 
-def _phone_fit(state: dict) -> tuple[dict, list[dict]]:
+def _phone_fit(state: dict, held=None, *, bot: bool = False
+               ) -> tuple[dict, list[dict]]:
     """`(picture, left_out)`: `phone_picture`'s answer, and the open cards it
-    had no room for, as the rows `open_cards` serves."""
+    had no room for, as the rows `open_cards` serves. `held` is the variant's
+    prepared cards (`phone_board.Prepared`). The paired bot keeps whole agent
+    rows: it is a model that may read any of them."""
     picture = {k: v for k, v in state.items()
                if k not in _LOOPBACK_ONLY_SECTIONS}
+    if not bot and "agents" in picture:
+        picture["agents"] = phone_agents.lean(picture["agents"])
+    held = held if held is not None else phone_board.Prepared()
     fitted, left_out, withheld = phone_board.fit(
-        picture, PHONE_PICTURE_MAX_BYTES, _embedded_bytes)
+        picture, PHONE_PICTURE_MAX_BYTES, _embedded_bytes, held)
     if withheld:
         board = dict(fitted["board"])
         board[CARDS_WITHHELD_KEY] = withheld
         if left_out:
             board[CARDS_LEFT_OUT_KEY] = {
-                "token": _left_out_token(left_out),
+                "token": _left_out_token(left_out, held),
                 "counts": phone_board.tally(left_out),
                 "places": phone_board.places(
                     picture["board"]["cards"], board["cards"], left_out)}
@@ -445,12 +491,67 @@ def _phone_fit(state: dict) -> tuple[dict, list[dict]]:
     return fitted, left_out
 
 
-def _left_out_token(rows: list[dict]) -> str:
+def _left_out_token(rows: list[dict], held) -> str:
     """What the phone's fetched copy of the left-out cards can go stale
     against: it moves when one of them is edited, moved or deleted."""
-    return hashlib.sha256(json.dumps(
-        _news(rows, _CLOCK_FIELDS | _POLL_ECHO_FIELDS),
-        sort_keys=True).encode()).hexdigest()[:16]
+    return _sha("".join(
+        held.digests(row, _card_digests)[0] for row in rows))[:16]
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _canonical(value) -> str:
+    """`value` without its clocks and poll echoes, as it is hashed."""
+    return json.dumps(_news(value, _CLOCK_FIELDS | _POLL_ECHO_FIELDS),
+                      sort_keys=True)
+
+
+def _card_digests(card) -> tuple[str, str]:
+    """`(full, news)` for one card: the second without its figures."""
+    stripped = _news(card, _CLOCK_FIELDS | _POLL_ECHO_FIELDS)
+    full = _sha(json.dumps(stripped, sort_keys=True))
+    if not isinstance(stripped, dict) or not _CARD_FIGURES & stripped.keys():
+        return full, full
+    return full, _sha(json.dumps(
+        {k: v for k, v in stripped.items() if k not in _CARD_FIGURES},
+        sort_keys=True))
+
+
+def _board_news(board: dict) -> dict:
+    """`board` without the moving part of its own speed-up rows."""
+    rows = board.get("speed_up")
+    if not isinstance(rows, list):
+        return board
+    return dict(board, speed_up=[
+        {k: v for k, v in row.items() if k not in _SPEED_UP_FIGURES}
+        if isinstance(row, dict) else row for row in rows])
+
+
+def _board_hashes(board, held) -> tuple[str, str, Optional[dict[str, str]]]:
+    """`(full, news, card_news)` for the board section, made from each card's
+    remembered digests rather than by walking the board again. `card_news` is
+    card id -> full digest, or `None` where a card lacks a string id or an id
+    repeats (the whole board is then sent)."""
+    cards = board.get("cards") if isinstance(board, dict) else None
+    if not isinstance(cards, list):
+        full = _canonical(board)
+        if isinstance(board, dict):
+            board = _board_news(board)
+        return _sha(full), _sha(_canonical(board)), None
+    rest = {k: v for k, v in board.items() if k != "cards"}
+    pairs = [held.digests(card, _card_digests) for card in cards]
+    full = _sha(_canonical(rest) + "".join(p[0] for p in pairs))
+    news = _sha(_canonical(_board_news(rest)) + "".join(p[1] for p in pairs))
+    keyed: Optional[dict[str, str]] = {}
+    for card, pair in zip(cards, pairs):
+        card_id = card.get("id") if isinstance(card, dict) else None
+        if not isinstance(card_id, str) or not card_id or card_id in keyed:
+            keyed = None
+            break
+        keyed[card_id] = pair[0]
+    return full, news, keyed
 
 
 def phone_picture(state: dict) -> dict:
@@ -474,53 +575,12 @@ def _news(value, drop=_CLOCK_FIELDS):
     return value
 
 
-def _state_digests(state) -> tuple[str, dict[str, str]]:
-    """The whole-picture fingerprint and one fingerprint per section.
-
-    One `_news` walk with both the moving clocks and the poll-echo fields set
-    aside; the whole digest is exactly `_state_digest`'s, and each section of
-    `_OMITTABLE_SECTIONS` present in `state` gets its own SHA-256 over the
-    same stripped, canonical JSON — the comparison `_flush` makes for the
-    panel, taken per section so the phone can keep the ones it holds."""
-    stripped = _news(state, _CLOCK_FIELDS | _POLL_ECHO_FIELDS)
-    whole = hashlib.sha256(
-        json.dumps(stripped, sort_keys=True).encode()).hexdigest()
-    sections = {
-        k: hashlib.sha256(
-            json.dumps(stripped[k], sort_keys=True).encode()).hexdigest()
-        for k in _OMITTABLE_SECTIONS if k in state
-    }
-    return whole, sections
-
-
 # How many recent board versions the phone's sealed `state` read remembers, so
 # a phone that quotes one of them is sent only the cards that moved since.
 # Mac-wide and memory only: a restart empties it and the next answer is whole
 # (`ApiServer._remember_phone_board`, `docs/transport-contract.md`, *The board
 # rides as a per-card delta*).
 PHONE_BOARD_VERSIONS = 8
-
-
-def _board_card_digests(board) -> Optional[dict[str, str]]:
-    """Card id -> a SHA-256 of that card's clock-stripped news, off the same
-    stripped board the section digest hashes; `None` when a card lacks a
-    string id or an id repeats (the panel's `_card_news` rule), which sends
-    every delta client the whole board. Digests, not the cards: a ring of
-    eight versions of an ~800 KB board stays a few tens of KB."""
-    news = ApiServer._card_news(
-        _news(board, _CLOCK_FIELDS | _POLL_ECHO_FIELDS))
-    if news is None:
-        return None
-    return {card_id: hashlib.sha256(text.encode()).hexdigest()
-            for card_id, text in news.items()}
-
-
-def _state_digest(state) -> str:
-    """A fingerprint of everything in `state` a phone would have to redraw.
-
-    Both the moving clocks and the fields that move because the poll itself
-    happened are set aside, so two quiet polls agree."""
-    return _state_digests(state)[0]
 
 
 def _valid_state_digest(value) -> str:
@@ -572,10 +632,13 @@ class _Frame:
     key order with `json.dumps`' default separators, so `render(every key)`
     is byte-identical to `json.dumps(state)`; `overrides` swaps one key's
     wire string (the review-only board, a delta board). No I/O, loop-local,
-    discarded after the flush."""
+    discarded after the flush.
+
+    With `board_cards` (`held_board.HeldBoard`) a changed board is joined from
+    per-card pieces, and every text is the one the whole path gives."""
 
     __slots__ = ("state", "stripped", "key_news", "section_news",
-                 "scalar_news", "news", "_wires", "_held")
+                 "scalar_news", "news", "_wires", "_held", "_board_cards")
 
     # The sections whose value the daemon replaces whole rather than mutates
     # (`_build_board_state`), so the *same object* in two frames is the same
@@ -586,9 +649,11 @@ class _Frame:
     # `held` is the owner's memo (`ApiServer._held_sections`); None = no memo.
     HELD_KEYS = ("board",)
 
-    def __init__(self, state: dict, held: Optional[dict] = None):
+    def __init__(self, state: dict, held: Optional[dict] = None,
+                 board_cards: Optional[held_board.HeldBoard] = None):
         self.state = state
         self._held = held
+        self._board_cards = board_cards
         self.stripped = {}
         self.key_news = {}
         for k, v in state.items():
@@ -598,8 +663,14 @@ class _Frame:
             if memo is not None and memo[0] is v:
                 self.stripped[k], self.key_news[k] = memo[1], memo[2]
                 continue
-            stripped = _news(v)
-            news = json.dumps(stripped, sort_keys=True)
+            parts = self._parts(k)
+            if parts is None:
+                stripped = _news(v)
+                news = json.dumps(stripped, sort_keys=True)
+            else:
+                stripped = _news(dict(v, cards=[]))
+                stripped["cards"] = [part.stripped for part in parts]
+                news = held_board.news_text(stripped, parts)
             self.stripped[k], self.key_news[k] = stripped, news
             if held is not None and k in self.HELD_KEYS:
                 # `v` is held so its identity cannot be reused by another
@@ -632,11 +703,49 @@ class _Frame:
             if memo is not None and memo[0] is value and memo[3] is not None:
                 text = memo[3]
             else:
-                text = json.dumps(value)
+                parts = self._parts(key)
+                text = json.dumps(value) if parts is None \
+                    else held_board.wire_text(value, parts)
                 if memo is not None and memo[0] is value:
                     self._held[key] = (memo[0], memo[1], memo[2], text)
             self._wires[key] = text
         return text
+
+    def _parts(self, key: str) -> Optional[list]:
+        """The held per-card pieces of section `key`; `None` for every other
+        section, without a held board, or when the cards cannot be keyed."""
+        if key != "board" or self._board_cards is None:
+            return None
+        return self._board_cards.parts(self.state.get("board"))
+
+    def card_news(self) -> Optional[dict]:
+        """`ApiServer._card_news` of this frame's board."""
+        parts = self._parts("board")
+        if parts is None:
+            return ApiServer._card_news(self.stripped.get("board"))
+        return {part.card["id"]: part.news for part in parts}
+
+    def _review_parts(self) -> Optional[list]:
+        """The pieces `board.review_only` keeps."""
+        parts = self._parts("board")
+        if parts is None:
+            return None
+        return [p for p in parts if not p.card.get("done_preview")]
+
+    def review_news(self, review_board: dict) -> str:
+        """The news text of the review-only board derived from this one."""
+        stripped = self.stripped.get("board")
+        parts = self._review_parts()
+        if parts is not None:
+            return held_board.news_text(stripped, parts)
+        return json.dumps(
+            board.review_only(stripped) if isinstance(stripped, dict)
+            else _news(review_board), sort_keys=True)
+
+    def review_wire(self, review_board: dict) -> str:
+        parts = self._review_parts()
+        return json.dumps(review_board) if parts is None \
+            else held_board.wire_text(review_board, parts)
 
     def render(self, omit=(), overrides=None) -> str:
         overrides = overrides or {}
@@ -909,6 +1018,11 @@ class ApiServer:
         # `_Frame`'s identity memo of the sections the daemon replaces whole
         # (`_Frame.HELD_KEYS`): key -> (object, stripped, sorted news, wire).
         self._held_sections: dict = {}
+        # The same board's pieces per card, so a changed board prepares only
+        # the cards that differ (`held_board`); and the review-only board,
+        # derived once per board object: (source, derived).
+        self._held_cards = held_board.HeldBoard(lambda card: _news(card))
+        self._review_memo: Optional[tuple] = None
 
         # The broadcast rate limiter. `_last_news` is the last frame *with its
         # clocks discounted*, which is what decides whether the next one is news.
@@ -952,6 +1066,13 @@ class ApiServer:
         # per-phone state: the key is the digest the phone already quotes.
         self._phone_boards: collections.OrderedDict[
             str, tuple[dict[str, str], list[str]]] = collections.OrderedDict()
+        # The phone's picture, kept between check-ins: one board's prepared
+        # cards per variant (finished cards in or out, phone or paired bot),
+        # and the held (news, full, since) pair per beat section. Loop-only,
+        # memory only, never per phone.
+        self._phone_prepared: dict[tuple, phone_board.Prepared] = {}
+        self._phone_beat: dict[tuple, tuple[str, str, float]] = {}
+        self._phone_clock = time.monotonic
 
     # --- lifecycle ---
 
@@ -1096,6 +1217,12 @@ class ApiServer:
 
     # --- state ---
 
+    def _review_board(self, section: dict) -> dict:
+        """`board.review_only(section)`, derived once per board object."""
+        if self._review_memo is None or self._review_memo[0] is not section:
+            self._review_memo = (section, board.review_only(section))
+        return self._review_memo[1]
+
     def state(self, *, done_review: bool = False) -> dict:
         """The whole frame.
 
@@ -1107,7 +1234,7 @@ class ApiServer:
         board_section = (
             self._board or getattr(self._daemon, "_board_state", {}) or {})
         if done_review:
-            board_section = board.review_only(board_section)
+            board_section = self._review_board(board_section)
         return {
             "generated_at": time.time(),
             "counts": self._counts,
@@ -1337,7 +1464,8 @@ class ApiServer:
         # board is derived from this same picture, never a second `state()`,
         # so both variants of one frame share its `generated_at`.
         with cpu_watch.timed("sse.state_build"):
-            frame = _Frame(self.state(), self._held_sections)
+            frame = _Frame(self.state(), self._held_sections,
+                           self._held_cards)
         now = time.monotonic()
         # Nothing moved but the clocks, and the panel had that a moment ago.
         # Deferred to the quiet floor rather than sent at once — which turns
@@ -1398,12 +1526,8 @@ class ApiServer:
         review_omitted = omitted
         review_board: Optional[dict] = None
         if self._done_review_clients:
-            review_board = board.review_only(frame.state["board"])
-            stripped_board = frame.stripped.get("board")
-            review_board_news = json.dumps(
-                board.review_only(stripped_board)
-                if isinstance(stripped_board, dict) else _news(review_board),
-                sort_keys=True)
+            review_board = self._review_board(frame.state["board"])
+            review_board_news = frame.review_news(review_board)
             review_omitted = omitted - {"board"}
             if review_board_news == self._last_review_board_news:
                 review_omitted = review_omitted | {"board"}
@@ -1431,7 +1555,7 @@ class ApiServer:
             card_news = None
             if (plain_delta_listens and "board" not in omitted) or (
                     review_delta_listens and "board" not in review_omitted):
-                card_news = self._card_news(frame.stripped.get("board"))
+                card_news = frame.card_news()
             if not plain_delta_listens:
                 self._last_cards_sent_full = {}
             elif "board" not in omitted:
@@ -1456,7 +1580,7 @@ class ApiServer:
             return get
 
         review_board_wire = lazy("review_board",
-                                 lambda: json.dumps(review_board))
+                                 lambda: frame.review_wire(review_board))
         payload = lazy("payload", lambda: frame.render())
         slim_payload = lazy(
             "slim", lambda: frame.render(omit=omitted)) if omitted else payload
@@ -1717,6 +1841,19 @@ class ApiServer:
                     return
                 status, ctype, body = await self._history_insights_loopback(
                     request.query)
+                await self._respond(writer, status, ctype, body)
+                return
+            if request.path == "/api/costs" and request.method == "GET":
+                # Where the money went, for the Mac's page: token-gated
+                # exactly as `/api/history-insights`, the same bytes the
+                # sealed `costs` kind answers.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                params = parse_qs(request.query or "")
+                status, ctype, body = await self._costs_for(
+                    {"range": params.get("range", [""])[0]})
                 await self._respond(writer, status, ctype, body)
                 return
             if request.path == "/api/scout-reports" and request.method == "GET":
@@ -4135,7 +4272,8 @@ class ApiServer:
         Every request after pairing is a **sealed frame** under the device's
         home key: `POST /api/home` (a frame whose `kind` is `state`, `usage`
         or `action` — the three things `_sealed_run` does), `POST /api/upload`
-        (a header frame in `X-Bob-Frame` and a sealed blob as the body) and
+        (a header frame in `X-Bob-Frame`, kind `upload` or `dictate`, and a
+        sealed blob as the body) and
         `POST /api/pair` (sealed under the QR's key, or plain from a typed
         address). Device identity is the `X-Bob-Channel` header, resolved
         through `devices.device_for_home_channel`; the seal is the proof. The
@@ -4266,6 +4404,14 @@ class ApiServer:
                                     json.dumps(
                                         {"error": HOME_UPDATE_REFUSAL}).encode())
                 return
+            if request.path == "/api/costs" and request.method == "GET":
+                # The costs ride the sealed `costs` kind on `/api/home`,
+                # never plaintext.
+                self._record_access("lan", peer, "plaintext")
+                await self._respond(writer, 426, "application/json",
+                                    json.dumps(
+                                        {"error": HOME_UPDATE_REFUSAL}).encode())
+                return
             if request.path == "/api/history-week" and request.method == "GET":
                 # The week rides the sealed `history_week` kind on
                 # `/api/home`, never plaintext. `/api/history` is not listed
@@ -4377,7 +4523,8 @@ class ApiServer:
         fast-forward is reused and only the other keyholder learns the
         counter. A plain 403 for a skewed clock would have a paired phone
         forgetting a valid pairing on every poll. Success notes the counter (durably for a write, an
-        upload or a terminal stream, coalesced for a read), stamps
+        upload, a voice clip (`dictate`) or a terminal stream, coalesced for
+        a read), stamps
         `last_seen`, and arms the away window: **this is the one
         lease-arming site**, and it sits after the successful open, never
         before, so a refused frame arms nothing.
@@ -4428,15 +4575,17 @@ class ApiServer:
             return None, None, (403, "application/json", json.dumps(
                 {"error": relay.REFUSAL_WORDS[err]}).encode())
         kind = str(frame.get("kind") or "")
-        if expect_kind is not None and kind != expect_kind:
+        wanted = (expect_kind,) if isinstance(expect_kind, str) else expect_kind
+        if wanted is not None and kind not in wanted:
             body = self._home_answer(device_id, key, {
                 "re": str(frame.get("id") or ""), "status": 400,
-                "error": f"that frame is not {expect_kind!r}",
+                "error": f"that frame is not {wanted[0]!r}",
             }, kind="err")
             self._record_access(door, peer, "kind", device_id=device_id)
             return None, None, (200, "text/plain", body)
         self._home_admit(device_id, int(frame["ctr"]),
-                         durable=(kind in ("action", "upload", "terminal_stream")))
+                         durable=(kind in ("action", "upload", "terminal_stream",
+                                           dictation.KIND)))
         return device_id, key, frame
 
     def _unpaired_answer(self, chan: str) -> tuple:
@@ -4500,7 +4649,7 @@ class ApiServer:
         # Three monotonic stamps — the seal's opening, the run, the reply's
         # sealing — are the LAN door's link timing (`link_timing.py`). The
         # first two ride the reply envelope as `timing` beside `body`
-        # (never inside the state body, so `_state_digest` is untouched);
+        # (never inside the state body, so the state digest is untouched);
         # all three go to the rollup after the answer is built.
         opened_at = time.monotonic()
         device_id, key, frame = self._home_open(request, wire=wire)
@@ -4516,7 +4665,7 @@ class ApiServer:
                     "terminal", "conversation", "done", "open_cards", "knowledge",
                     "access_log", "bearings", "scout_reports",
                     "scout_report", "autopilot", "manual_checks", "plans", "plan", "image",
-                    "history_week", "history_insights", "card_changes", "scouting",
+                    "history_week", "history_insights", "costs", "card_changes", "scouting",
                     "review_offer",
                     "worktrees", "project_git", "analytics", "action"):
             status, ctype, out = await self._sealed_run(
@@ -4535,7 +4684,7 @@ class ApiServer:
         }
         if kind == "state":
             # The relay's pass for this device, sealed under the home key
-            # beside `timing` — never in the state body (`_state_digest`
+            # beside `timing` — never in the state body (the state digest
             # stays untouched), never on the relay door's envelopes, never
             # on a snapshot. It is how a phone paired before the relay
             # asked for a pass collects it with no re-pair, and how a
@@ -4558,9 +4707,10 @@ class ApiServer:
 
     @staticmethod
     def _upload_preverify(headers: dict):
-        """``(device_id, key, frame)`` when `X-Bob-Frame` is an `upload`
-        frame that opens under `X-Bob-Channel`'s home key against the
-        counter floor *now*, else ``None``. Notes nothing."""
+        """``(device_id, key, frame)`` when `X-Bob-Frame` is an `upload` or a
+        `dictate` frame that opens under `X-Bob-Channel`'s home key against
+        the counter floor *now*, else ``None``. The helper bot never gets the
+        `dictate` verdict. Notes nothing."""
         chan = headers.get("x-bob-channel", "")
         wire = headers.get("x-bob-frame", "")
         device_id = devices.device_for_home_channel(chan) if chan else ""
@@ -4570,7 +4720,11 @@ class ApiServer:
         frame, _err = relay.open_frame(
             key, relay.DIR_PHONE_TO_MAC, wire,
             devices.last_home_recv_ctr(device_id), ns=relay.HOME)
-        if frame is None or frame.get("kind") != "upload":
+        if frame is None:
+            return None
+        kind = frame.get("kind")
+        if kind != "upload" and not (
+                kind == dictation.KIND and not devices.is_bot(device_id)):
             return None
         return device_id, key, frame
 
@@ -4586,6 +4740,9 @@ class ApiServer:
         if method == "POST" and path == "/api/upload":
             verified = cls._upload_preverify(headers)
             if verified is not None:
+                if verified[2].get("kind") == dictation.KIND:
+                    return (dictation.BODY_CAP, dictation.BODY_SECONDS,
+                            verified)
                 return (attachments.MAX_ATTACHMENT_BYTES + 1024,
                         UPLOAD_READ_TIMEOUT, verified)
         return MAX_BODY_BYTES, READ_TIMEOUT, None
@@ -4599,8 +4756,10 @@ class ApiServer:
         headroom means an exactly-oversize file still reaches
         `attachments.store_upload` and is refused *in words* rather than by a
         dropped connection, and still covers the blob's 28-byte nonce and
-        tag. Everything else — `/api/home` included — keeps `MAX_BODY_BYTES`,
-        which is a security boundary.
+        tag. A verified `dictate` frame (never the helper bot's) gets
+        `dictation.BODY_CAP` and `dictation.BODY_SECONDS` instead. Everything
+        else — `/api/home` included — keeps `MAX_BODY_BYTES`, which is a
+        security boundary.
 
         The frame is opened *here* because the body is read before any
         handler runs: without this, an unpaired host on the same Wi-Fi could
@@ -4681,9 +4840,11 @@ class ApiServer:
             # not an upload): the ordinary verifier, ordinary replay refusal.
             device_id, key, frame = self._home_open(
                 request, wire=request.headers.get("x-bob-frame", ""),
-                expect_kind="upload")
+                expect_kind=("upload", dictation.KIND))
         if device_id is None:
             return frame
+        if frame.get("kind") == dictation.KIND:
+            return await self._lan_dictate(request, device_id, key, frame)
         payload = frame.get("body")
         payload = payload if isinstance(payload, dict) else {}
         staging = str(payload.get("staging") or "")
@@ -4719,6 +4880,52 @@ class ApiServer:
                 logger.info("attachment stored: %s (%d bytes)", rel, size)
                 inner = 200, {"ok": True, "path": rel, "detail": ""}
         status, out = inner
+        body = self._home_answer(device_id, key, {
+            "re": frame_id,
+            "status": int(status),
+            "content_type": "application/json",
+            "body": json.dumps(out),
+        }, kind="reply")
+        return 200, "text/plain", body
+
+    async def _lan_dictate(self, request: _Request, device_id: str,
+                           key: bytes, frame: dict):
+        """One voice clip on the upload door, answered with its words or one
+        reason (`dictation.py`). The bot is refused whatever its Write grant.
+        The blob leaves `request.body` before anything is awaited, so only
+        `Desk` holds it, and only until it is opened."""
+        started = time.monotonic()
+        frame_id = str(frame.get("id") or "")
+        payload = frame.get("body")
+        sealed = request.body
+        request.body = b""
+        if devices.is_bot(device_id):
+            sealed = b""
+            heard = dictation.Heard("not_allowed")
+        else:
+            opening = functools.partial(
+                relay.open_blob, key, relay.DIR_PHONE_TO_MAC, frame_id,
+                sealed, ns=relay.HOME)
+            sealed = b""
+            turn = self._daemon.dictation.turn(payload, opening)
+            opening = None
+            heard = await turn
+        if heard.reason == "not_opened":
+            self._record_access("upload", getattr(request, "peer", ""), "blob",
+                                device_id=device_id)
+        taken = time.monotonic() - started
+        dictation.log_clip(heard, taken)
+        track = getattr(self._daemon, "track_event", None)
+        if track is not None:
+            try:
+                track("device_dictation_finished", {
+                    "outcome": heard.outcome,
+                    "sound": dictation.sound_bucket(heard.seconds),
+                    "turn_ms": int(taken * 1000),
+                }, source="phone_home")
+            except Exception:  # noqa: BLE001 - analytics never breaks a clip
+                logger.debug("dictation not tracked")
+        status, out = dictation.reply(heard)
         body = self._home_answer(device_id, key, {
             "re": frame_id,
             "status": int(status),
@@ -5122,7 +5329,11 @@ class ApiServer:
         "set_account_handoff",
         # Scheduled maintenance's master switch and one chore's, handed to
         # the menu-bar app like the two dials above. The start hour is not
-        # here: it stays at the desk, see docs/maintenance-runs.md.
+        # here: it stays at the desk, see docs/maintenance-runs.md. The chore
+        # ids include `full_tests`, which runs every test on the Mac: it is
+        # off by default, needs the master switch and dispatch, starts once a
+        # window day with a constant argv and no text from the wire, and the
+        # phone can already switch chores that start paid sessions.
         "set_maintenance", "set_maintenance_chore",
         # Saying "also update the readme" to the assistant already working a
         # card, from the sofa. At home this is the obvious half: the reach is
@@ -5469,7 +5680,11 @@ class ApiServer:
         "set_account_handoff",
         # Scheduled maintenance's master switch and one chore's, handed to
         # the menu-bar app like the two dials above. The start hour is not
-        # here: it stays at the desk, see docs/maintenance-runs.md.
+        # here: it stays at the desk, see docs/maintenance-runs.md. The chore
+        # ids include `full_tests`, which runs every test on the Mac: it is
+        # off by default, needs the master switch and dispatch, starts once a
+        # window day with a constant argv and no text from the wire, and the
+        # phone can already switch chores that start paid sessions.
         "set_maintenance", "set_maintenance_chore",
         # Away as well as at home, and its own decision rather than a copy of
         # the line above. The reach is already licensed — `reply` and
@@ -6328,6 +6543,74 @@ class ApiServer:
         tracker("phone_board_fitted",
                 {"step": step, "cards": len(cards), "left_out": left})
 
+    def phone_state(self, done_review: bool, *, headless: bool = False
+                    ) -> PhonePicture:
+        """The phone's picture and its digests: the one seam of the sealed
+        `state` read, `open_cards` and the relay socket push, so the token,
+        the digests and the picture agree on both doors.
+
+        The cards are prepared once per board (`phone_board.Prepared`) and
+        the figures that move by themselves wait for the beat: a section
+        that is sent carries its freshest values, only its digest is held."""
+        variant = (done_review, headless)
+        held = self._phone_prepared.get(variant)
+        if held is None:
+            held = self._phone_prepared[variant] = phone_board.Prepared()
+        state, left_out = _phone_fit(
+            self.state(done_review=done_review), held, bot=headless)
+        if headless:
+            # The paired bot never sees the Magpie section: what the
+            # person asks their notes is not an agent's to read.
+            state = {k: v for k, v in state.items() if k != "magpie"}
+            # Its socket has the phone's own frame limit and it has no
+            # second read, so what was left out is said on the row.
+            if isinstance(state.get("board"), dict):
+                state["board"] = phone_board.say_shortened(state["board"])
+        sections: dict[str, str] = {}
+        card_news = None
+        for name in _OMITTABLE_SECTIONS:
+            if name not in state:
+                continue
+            value = state[name]
+            if name not in _BEAT_SECTIONS:
+                sections[name] = _sha(_canonical(value))
+                continue
+            key: tuple = (name,)
+            news = ""
+            if name == "board":
+                key = (name,) + variant
+                full, news, card_news = _board_hashes(value, held)
+            else:
+                full = _sha(_canonical(value))
+                if name == "agents":
+                    key = (name, headless)
+                    news = _sha(_canonical(phone_agents.news(value)))
+            sections[name] = self._beat(key, news, full)
+        outside = _news(
+            {k: v for k, v in state.items() if k not in _OMITTABLE_SECTIONS},
+            _CLOCK_FIELDS | _POLL_ECHO_FIELDS)
+        # The fleet's figures move at every reading, so on the beat too:
+        # otherwise the short `unchanged` line would never be sent.
+        if _FLEET_FIGURES_KEY in outside:
+            outside[_FLEET_FIGURES_KEY] = self._beat(
+                (_FLEET_FIGURES_KEY,), "",
+                _sha(json.dumps(outside[_FLEET_FIGURES_KEY], sort_keys=True)))
+        digest = _sha(json.dumps(
+            {"outside": outside, "sections": sections}, sort_keys=True))
+        return PhonePicture(state, digest, sections, left_out, card_news)
+
+    def _beat(self, key: tuple, news: str, full: str) -> str:
+        """The digest of one beat section: of the held (news, full) pair,
+        replaced when the news moved, or when `PHONE_FIGURES_SECONDS` have
+        passed and the content did. A function of the Mac's picture, never
+        of a phone."""
+        now = self._phone_clock()
+        held = self._phone_beat.get(key)
+        if held is None or held[0] != news or (
+                held[1] != full and now - held[2] >= PHONE_FIGURES_SECONDS):
+            held = self._phone_beat[key] = (news, full, now)
+        return _sha(held[0] + held[1])
+
     def _state_answer(self, payload: dict, *, prebuilt=None,
                       headless: bool = False):
         """The sealed `state` read, answered conditionally.
@@ -6360,30 +6643,28 @@ class ApiServer:
         disagree. The Mac keeps no per-phone memory: the phone quotes what it
         holds every time, and a malformed or unknown quote is ignored.
 
-        ``prebuilt`` is the socket push's `(state, digest, section_digests)`
-        triple, built once per push from the same `state(done_review=True)`
-        this method would build, so every armed phone is answered off one
-        picture; the answer's bytes are unchanged.
+        The figures that move by themselves (cost, context, the tool in use,
+        a working agent's latest words) wait for the beat: within it the
+        digests stand, so the answer is the short line.
+
+        ``prebuilt`` is the socket push's `PhonePicture`, built once per push from the same `phone_state` this method
+        would call, so every armed phone is answered off one picture; the
+        answer's bytes are unchanged.
         """
         # The digest a phone quotes must fingerprint the picture it was
         # actually sent: a phone that asked for the review-only board and got
         # the full board's digest would hold one and quote the other for ever.
+        card_news = None
         if prebuilt is not None and not headless:
-            state, digest, section_digests = prebuilt
+            state, digest, section_digests = prebuilt[:3]
+            card_news = prebuilt.card_news
         else:
-            state = phone_picture(
-                self.state(done_review=payload.get("done") == "review"))
+            picture = self.phone_state(
+                payload.get("done") == "review", headless=headless)
+            state, digest, section_digests = picture[:3]
+            card_news = picture.card_news
             if not headless:
                 self._note_board_fitted(state.get("board"))
-            if headless:
-                # The paired bot never sees the Magpie section: what the
-                # person asks their notes is not an agent's to read.
-                state = {k: v for k, v in state.items() if k != "magpie"}
-                # Its socket has the phone's own frame limit and it has no
-                # second read, so what was left out is said on the row.
-                if isinstance(state.get("board"), dict):
-                    state["board"] = phone_board.say_shortened(state["board"])
-            digest, section_digests = _state_digests(state)
         if _valid_state_digest(payload.get("digest")) == digest:
             return 200, "application/json", _phone_json({
                 "unchanged": True,
@@ -6396,7 +6677,8 @@ class ApiServer:
         answer = {k: v for k, v in state.items() if k not in unchanged}
         # Every full board fingerprinted here is remembered, so a later
         # phone's quote of it can be answered with the cards that moved.
-        card_news = self._remember_phone_board(state, section_digests)
+        card_news = self._remember_phone_board(
+            state, section_digests, card_news)
         if (payload.get("cards") == "delta" and card_news is not None
                 and "board" not in unchanged):
             held = self._phone_boards.get(quotes.get("board", ""))
@@ -6416,26 +6698,27 @@ class ApiServer:
             answer["sections_unchanged"] = unchanged
         return 200, "application/json", _phone_json(answer).encode()
 
-    def _remember_phone_board(self, state: dict, section_digests: dict
+    def _remember_phone_board(self, state: dict, section_digests: dict,
+                              news: Optional[dict[str, str]]
                               ) -> Optional[dict[str, str]]:
-        """Remember this picture's board under its section digest and return
-        its per-card news digests; `None` when there is no board or its
-        cards cannot be keyed. A digest already held is only refreshed, so a
-        standing board costs a dictionary hit per check-in, and the ring is
-        bounded at `PHONE_BOARD_VERSIONS` (oldest dropped)."""
+        """Return this board's *fresh* per-card digests (`news`, from
+        `_board_hashes`) and remember, under the board's section digest,
+        those of the first board seen with it; `None` when there is no board
+        or its cards cannot be keyed. A card whose figures moved inside a
+        beat therefore differs from the remembered one and rides the next
+        delta. The ring is bounded at `PHONE_BOARD_VERSIONS` (oldest
+        dropped)."""
         digest = section_digests.get("board")
         board = state.get("board")
         if not digest or not isinstance(board, dict):
             return None
-        held = self._phone_boards.get(digest)
-        if held is not None:
-            self._phone_boards.move_to_end(digest)
-            return held[0]
-        news = _board_card_digests(board)
         if news is None:
             return None
-        self._phone_boards[digest] = (
-            news, [c["id"] for c in board["cards"]])
+        if digest in self._phone_boards:
+            self._phone_boards.move_to_end(digest)
+        else:
+            self._phone_boards[digest] = (
+                news, [c["id"] for c in board["cards"]])
         while len(self._phone_boards) > PHONE_BOARD_VERSIONS:
             self._phone_boards.popitem(last=False)
         return news
@@ -6450,7 +6733,7 @@ class ApiServer:
         **sibling key** `usage` on the state answer — the full picture and
         the short `unchanged` line alike, so the bars stay fresh while the
         picture stands — and makes no second trip. Folded in **after**
-        `_state_digest` has been taken, so the bars, which move every turn,
+        the state digest has been taken, so the bars, which move every turn,
         never make a standing picture look changed; the phone's `Snapshot`
         ignores the key. A usage read that fails leaves the state answer as
         it was, and the phone's own fallback leg asks separately. An older
@@ -6466,6 +6749,11 @@ class ApiServer:
             usage = await self._usage_for_state(query)
             if usage is None:
                 return body
+            # Spliced in before the last brace: the same bytes as reading
+            # the whole answer and writing it again, without doing either.
+            if len(body) > 2 and body.startswith(b"{") and body.endswith(b"}"):
+                return b"".join((body[:-1], b',"usage":',
+                                 _phone_json(usage).encode(), b"}"))
             answer = json.loads(body)
             answer["usage"] = usage
             return _phone_json(answer).encode()
@@ -6740,6 +7028,11 @@ class ApiServer:
             # branch like `history_week` — neither action tuple, no lease
             # check, no `remote_activity` record. Only `range` is read.
             return await self._history_insights_for(payload)
+        if kind == "costs":
+            # Where the money went: a **read**, above the `action` branch like
+            # `history_week` — neither action tuple, no lease check, no
+            # `remote_activity` record. Only `range` is read.
+            return await self._costs_for(payload)
         if kind == "action":
             action = str(payload.get("action") or "")
             # `board_create` alone is exempt: a card may be written *with*
@@ -7896,6 +8189,85 @@ class ApiServer:
             body["chart"]["markers"] = []
             out = json.dumps(body, allow_nan=False, default=str).encode()
         return 200, "application/json", out
+
+    async def _costs_for(self, payload=None):
+        """The `costs` read on all three doors: only `payload["range"]` is
+        read (closed set, `today` otherwise) and the answer is rebuilt from
+        the `COSTS_*_KEYS` tuples."""
+        key = payload.get("range") if isinstance(payload, dict) else None
+        if not isinstance(key, str) or key not in cost_breakdown.RANGES:
+            key = "today"
+        handler = getattr(self._daemon, "costs_report", None)
+        report = None
+        if handler is not None:
+            report = await handler(key)
+        if not isinstance(report, dict) or not report.get("available"):
+            reason = report.get("reason") if isinstance(report, dict) else ""
+            body = {"available": False, "range": key,
+                    "reason": str(reason or "the costs could not be read")}
+            return 200, "application/json", json.dumps(body).encode()
+
+        def pick(row, keys):
+            return {name: row[name] for name in keys
+                    if isinstance(row, dict) and row.get(name) is not None}
+
+        def rows(items, keys):
+            return [pick(r, keys) for r in items or [] if isinstance(r, dict)]
+
+        body = pick(report, COSTS_BODY_KEYS)
+        roles = rows(report.get("roles"), COSTS_ROLE_KEYS)
+        for role in roles:
+            role["items"] = rows(role.get("items"), COSTS_ITEM_KEYS)
+            for item in role["items"]:
+                item["steps"] = rows(item.get("steps"), COSTS_STEP_KEYS)
+                item["helpers"] = rows(item.get("helpers"), COSTS_HELPER_KEYS)
+        body["roles"] = roles
+        return 200, "application/json", self._costs_bytes(body)
+
+    @staticmethod
+    def _costs_bytes(body) -> bytes:
+        """`body` as bytes, at most `COSTS_MAX_BYTES`: the cheapest items
+        fold into their role's `more` row, which keeps their sum."""
+        def encode():
+            return json.dumps(body, allow_nan=False, default=str).encode()
+
+        out = encode()
+        # A role's own `more` row counts what `compose` already folded.
+        folded = {}
+        for n, role in enumerate(body.get("roles") or []):
+            items = role.get("items") or []
+            if items and items[-1].get("kind") == "more":
+                head = str(items[-1].get("title") or "").split(" ")[0]
+                folded[n] = int(head) if head.isdigit() else 0
+        while len(out) > COSTS_MAX_BYTES:
+            cheapest = sorted(
+                (item.get("usd") or 0.0, n, i)
+                for n, role in enumerate(body["roles"])
+                for i, item in enumerate(role["items"])
+                if item.get("kind") != "more")
+            if not cheapest:
+                break
+            # A batch at once, so a long page is a few passes.
+            batch = cheapest[:max(1, len(cheapest) // 8)]
+            for n in sorted({n for _u, n, _i in batch}):
+                role = body["roles"][n]
+                gone = {i for _u, m, i in batch if m == n}
+                items = role["items"]
+                more = items[-1] if items[-1].get("kind") == "more" else {}
+                cents = round(more.get("usd", 0.0) * 100)
+                turns = more.get("turns", 0)
+                for i in gone:
+                    cents += round((items[i].get("usd") or 0.0) * 100)
+                    turns += items[i].get("turns") or 0
+                folded[n] = folded.get(n, 0) + len(gone)
+                role["items"] = [
+                    item for i, item in enumerate(items)
+                    if i not in gone and item.get("kind") != "more"
+                ] + [{"kind": "more", "key": "more", "card_id": "",
+                      "title": f"{folded[n]} more", "usd": cents / 100,
+                      "turns": turns, "steps": [], "helpers": []}]
+            out = encode()
+        return out
 
     async def _history_week_limits(self, pick):
         """Claude's limit pressure for the week, projected through
@@ -9334,8 +9706,9 @@ class ApiServer:
                 or offset < 0:
             return 400, "application/json", json.dumps(
                 {"error": "offset must be a whole number"}).encode()
-        picture, left_out = _phone_fit(self.state(done_review=True))
-        board = picture.get("board") or {}
+        picture = self.phone_state(done_review=True)
+        left_out = picture.left_out
+        board = picture.state.get("board") or {}
         report = {
             "available": True,
             "token": (board.get(CARDS_LEFT_OUT_KEY) or {}).get("token", ""),

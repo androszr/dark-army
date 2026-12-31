@@ -260,8 +260,8 @@ def test_each_shape(rules):
 
 
 def test_the_longest_waiting_ask_leads_and_undated_comes_last(rules):
-    assert rules["lead"] == "s:a"
-    assert rules["undatedOnly"] == "s:undated"
+    assert rules["lead"] == "s:a#4"
+    assert rules["undatedOnly"] == "s:undated#2"
 
 
 def test_options_say_every_word_and_only_the_named_one_is_recommended(rules):
@@ -358,11 +358,20 @@ def test_the_dimmed_part_uses_no_subtle_ink():
 
 def test_needs_you_says_a_silent_mac_as_the_dashboard_does():
     needs = _text("NeedsYouView.swift")
-    assert "MacSilent.now(client, at: context.date)" in needs
     assert needs.count("MacSilentCard(client: client)") == 2
     assert "AskRules.emptyPage(" in needs
     assert "All clear" not in needs
     assert "MacSilentCard(client: client)" in _text("DashboardView.swift")
+    # The 5 s watch behind the list covers all that time alone changes: the
+    # silence, a taken answer giving its buttons back, an old refusal leaving.
+    watch = needs.split("struct StandingWatch", 1)[1].split("\n}\n", 1)[0]
+    assert "TimelineView(.periodic(from: .now, by: every))" in watch
+    assert "read(context.date)" in watch
+    stands = needs.split("StandingWatch(client: client, ", 1)[1].split("standing: $standing)", 1)[0]
+    assert "every: 5" in stands
+    assert "MacSilent.now(client, at: $0)" in stands
+    read = needs.split("private func standingNow(", 1)[1].split("\n    }\n", 1)[0]
+    assert "press.state(" in read and "rowNote(" in read
 
 
 def test_the_held_notification_card_only_where_it_answers_and_keeps_undo():

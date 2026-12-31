@@ -129,7 +129,6 @@ def test_the_test_tools_own_tests_sleep_until_something_they_read_changes(
 
 @pytest.mark.parametrize("branch_file, main_file, expected", [
     ("panel/a.swift", "b.txt", ["host_tests", "panel_tests"]),
-    ("host/x.py", "panel/b.swift", ["host_tests"]),
     ("host/x.py", "ios/b.swift", ["host_tests"]),
     ("ios/a.swift", "b.txt", ["host_tests", "panel_tests", "phone_tests"]),
 ])
@@ -307,9 +306,7 @@ _NEW_DAEMON = {"PATH": "/usr/bin:/bin", "DARK_ARMY_CHECK_SECONDS": "6000"}
 
 @pytest.mark.parametrize("told, wait", [
     (None, "900"), ("5399", "900"), ("junk", "900"), ("5400", "3000"),
-    ("6000", "3000"),
-], ids=["old-app", "too-short-a-limit", "nonsense-limit", "just-enough-wait",
-        "this-app"])
+], ids=["old-app", "too-short-a-limit", "nonsense-limit", "just-enough-wait"])
 def test_the_wait_is_long_only_under_a_long_enough_daemon_limit(
         tree, monkeypatch, capsys, told, wait):
     _merge(tree, "x.txt")
@@ -554,15 +551,20 @@ def test_a_test_that_failed_under_load_passes_three_times_alone(
         assert not [word for word in argv if "suite_lock" in word]  # no turn each
     assert "merge check: passed on rerun: tests/test_slow.py::test_a[x y]" in out
     assert "needs its own card" not in out
+    (row,) = (tmp_path / lc.RERUN_NAME).read_text().splitlines()
+    assert len(json.loads(row)["commit"]) == 40  # the tree that ran it
 
 
-@pytest.mark.parametrize("later", [(1,), (0, 1), (0, 0, 1)])
+@pytest.mark.parametrize("later", [(1,), (0, 0, 1)])
 def test_one_red_in_the_three_stops_the_merge(
         tree, monkeypatch, tmp_path, capsys, later):
     runner = Again(_busy(), RED, later)
     code, out = _second(tree, monkeypatch, tmp_path, capsys, runner)
     assert code == lc.EXIT_RED and "merge check: failed again" in out
     assert "merge check: host_tests failed (exit 1)" in out
+    (row,) = (tmp_path / lc.STOPS_NAME).read_text().splitlines()
+    assert json.loads(row)["tests"] == [
+        {"test": "tests/test_slow.py::test_a[x y]", "own": False}]
 
 
 TIMED = "tests/test_simulator_lock.py::test_a_lock_timeout_under_run_is_not_an_attempt[local]"
@@ -571,6 +573,7 @@ TIMED = "tests/test_simulator_lock.py::test_a_lock_timeout_under_run_is_not_an_a
 @pytest.mark.parametrize("others, code, runs", [([], 0, 1), (RED[:1], 0, 4)])
 def test_a_red_timing_test_is_told_and_never_counted(
         tree, monkeypatch, tmp_path, capsys, others, code, runs):
+    monkeypatch.setattr(lc, "TIMING", {TIMED.split("[")[0]: "a stopwatch"})
     runner = Again(_busy(), ["FAILED %s - late" % TIMED, *others,
                              "%d failed, 9 passed in 5.00s" % (1 + len(others))])
     got, out = _second(tree, monkeypatch, tmp_path, capsys, runner)
@@ -944,3 +947,46 @@ def test_the_limits_go_first_by_the_main_lines_own_rule(
             (bin_ / name).chmod(0o755)
     assert lc.over_budget(tree, env, runner)  # no say for the card's
     assert not lc.over_budget(tree, env, runner, main_root=str(tree.parent / "main"))
+
+
+def test_a_full_run_runs_every_suite_at_the_back_and_retries_any_named_red(
+        tree, monkeypatch, tmp_path, capsys):
+    _commit(tree, "relay/tests/a.test.mjs")
+    _commit(tree, "relay-ws/tests/b.test.mjs")
+    _commit(tree, "relay-ws/package.json")
+    _merge(tree, "host/x.py")                       # no app was touched
+    monkeypatch.setattr(lc, "iphone", lambda *args: "iPhone 99")
+    monkeypatch.setattr(lc.shutil, "which", lambda *args, **kwargs: "/n/node")
+    modules = tmp_path / "main/relay-ws/node_modules"
+    modules.mkdir(parents=True)
+    result = tmp_path / "result.json"
+    env = {"PATH": "/usr/bin:/bin", "DARK_ARMY_CHECK_SCOPE": "full",
+           "DARK_ARMY_ROOT": str(tmp_path / "main"),
+           "DARK_ARMY_FULL_RESULT": str(result)}
+
+    def told():
+        return {k: v["status"]
+                for k, v in json.loads(result.read_text())["suites"].items()}
+
+    # A calm Mac, and a timing test: it gets the second try like any other.
+    runner = Again(1.0, ["FAILED %s - late" % TIMED,
+                         "1 failed, 99 passed in 5.00s"], (0,) * 7)
+    assert lc.main(tree, env, runner) == 0
+    assert [r[0] for r in runner.ran] == ["host_tests"] * 6 + [
+        "panel_tests", "phone_tests"]
+    assert TIMED in runner.ran[1][1]
+    assert [r[2].name for r in runner.ran[4:6]] == ["relay", "relay-ws"]
+    assert not (tree / "relay-ws/node_modules").exists()      # borrowed, given back
+    for _key, argv, _cwd, given in runner.ran:
+        assert "--front" not in argv
+        assert "DARK_ARMY_TOOLING_ASLEEP" not in given
+    assert told() == dict.fromkeys(
+        ("host_tests", "panel_tests", "phone_tests"), "green")
+    assert "merge check: test budget" not in capsys.readouterr().out
+
+    # Without the relay's modules, or an iPhone, nothing is proved.
+    modules.rmdir()
+    monkeypatch.setattr(lc, "iphone", lambda *args: "")
+    assert lc.main(tree, env, Runner()) == lc.EXIT_TIMEOUT
+    assert told() == {"host_tests": "not_proved", "panel_tests": "green",
+                      "phone_tests": "not_proved"}

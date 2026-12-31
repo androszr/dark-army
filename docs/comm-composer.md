@@ -177,7 +177,12 @@ highlighted (`CommRangeMark`); a plain click clears it. ⌘C copies
 agent's name above each change of speaker, a folded message in full, steps and
 notes left out. Echo rows stay unselectable; the talk key types only into an
 editable view (`DictationFocus.promotionTarget`). Event `comm_selection_copied
-{surface: mac, messages, via: drag|shift|all}`. The Mac's long-document readers
+{surface: mac, messages, via: drag|shift|all}`. Marked words, or a range, come
+before the board's ⌘C (copy the card's title; `MarkedWords.held`), and a talk
+key that turns out to start ⌘C gives the keyboard back to the marked message
+(`DictationFocus.lend` / `giveBack`); the loan
+ends when the talk key is let go, the app or window loses the keyboard, or the
+mouse is pressed. The Mac's long-document readers
 (a card's Plan tab, its scout Report section, manual-check file, opened
 referenced file and Work report, the Reports pane reader and the Checks window)
 draw through `DocumentProseView`, the same `ChatProseView` in document mode: no
@@ -248,6 +253,24 @@ tagged lines, which the reader otherwise drops as the machine's own;
 that was sent, so the chat shows it above the answer and both apps' "sent"
 mark settles. Every other command stays out: the record does not say who
 typed it, and Dark Army types some itself (`/buildidea` opens a card).
+
+**A card's chat opens with the card's request** (`CommChat.cardRequest`, both
+clients): what kind of run it is, the card's title and its summary, read from
+the board and never from the transcript, so it is there before the agent's
+first word and stays above it, as the card's and never as a bubble of the
+person's. The card is the one the row's `origin_card` names (a `card-`
+origin), else the one bound to the session; a row with no origin names one only
+where its provider stamps none (Codex, Grok). `SHOWN_COMMANDS` stays closed.
+What Dark Army typed in plain words to start the run (`openingId`: turn 0 of a
+card's chat) folds as *Opening instructions*, by place and by card, not by the
+`foldLeads` list; a scout, plan or goal run folds it only when it starts with a
+slash or with one of `plainOpeningHeads` (`plain_prompts`' heads, a plan's split,
+an account hand-off), because its own line was dropped.
+An empty chat says what is happening (`quietTitle`: waiting for you, working,
+not written yet) and *Nothing said here yet* only when nothing has happened;
+under a request it is one quiet line, and none while the working line speaks.
+That line names the step in plain words (`stepWords`), a command by the
+description the agent gave it (`conversation.tool_brief`).
 
 ## The route (`comm_complete.py`)
 
@@ -526,9 +549,10 @@ several-question answer draw none). Daemon side and refusals:
 
 On the Mac only **Status & next** stands above his message field, while the
 field is empty and he asks nothing (`MessageFieldDesk.showsStatus`). Typing "/" in the box lists **Status &
-next** first, then **Go**, **Fix it**, **Leads?** and **Lineup**; letters
-after the slash narrow the list to the labels with a word starting with them
-("l" leaves Leads? and Lineup). The rule is `CommRules.phraseQuery(in:)`
+next** first, then **/waiting**, **Go**, **Fix it**, **Leads?** and
+**Lineup**; letters after the slash narrow the list to the labels with a word
+starting with them, a label's own "/" aside ("l" leaves Leads? and Lineup,
+"wa" leaves /waiting). The rule is `CommRules.phraseQuery(in:)`
 (the whole box must be that one word, so a pick never throws other words
 away) and `CommRules.chiefPhrases(matching:)`, over `CommRules.chiefChips`
 (`(key, label, question)`), byte-pinned across the Mac and the phone and
@@ -539,15 +563,18 @@ box, except **Fix it** on the Mac, which puts its line in the field to finish
 Continue, any other agent's Continue (`MessageFieldDesk.phrases(chat:)`).
 
 - **Mac.** The phrases join the `/` list above the commands, eight rows in
-  all (`CommComplete.merged`); a command typed in full stands above them.
+  all (`CommComplete.merged`); a command typed in full stands above them,
+  and a command a phrase already names is left out, so `/waiting` is listed
+  once and sent rather than inserted.
   Phrases and commands arrive together, and the foot reads "send" while
   a phrase that goes at once is selected.
 - **Phone.** A list floats over the chat with its bottom edge on the dock's
   top edge (`CommView.phraseList`), so the chat does not move; a tap sends,
   and staged photos stay staged. The phone has no command or file completion.
 
-Keys: `status`, `go`, `fix`,
-`leads`, `lineup`. Lines: Go "Proceed with your recommendation."; Fix it
+Keys: `status`, `waiting`,
+`go`, `fix`, `leads`, `lineup`. Lines: /waiting is the command itself, "Show
+every question that waits for you" beside it (`CommRules.phraseAbout`); Go "Proceed with your recommendation."; Fix it
 "Find the root cause of what I just showed you, fix it directly from here,
 then commit on main, rebuild and restart."; Leads? "Are any Lead Agents
 stuck or idle? Say which, why, and give idle ones queued work."; Lineup

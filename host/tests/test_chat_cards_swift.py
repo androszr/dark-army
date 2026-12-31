@@ -495,5 +495,5 @@ def test_the_keys_are_optional_and_the_words_stay(naming):
     assert naming["decode"] == [1, 0, 0, 1, 0, 0]
     assert naming["buttons"] == ["b", "a"]
     assert naming["commit"] == "Fix it"
-    assert naming["live"] == "Read · card=Fleet tiles"
+    assert naming["live"] == "Reading · card=Fleet tiles"
     assert naming["rawKept"] == ["3c4112cd", "3c4112cd"]

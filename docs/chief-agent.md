@@ -830,7 +830,12 @@ that the person can send it again from the card (where the agent has ended,
 that the next start carries it). The tab is credited and the card's thread
 written only once the line was accepted. Sent again by the person it is still
 the Lead's words; no Lead has Send again
-(`docs/steering-queue.md`, *An answer on a card*).
+(`docs/steering-queue.md`, *An answer on a card*). A failed or late answer
+stands under the person's Needs you, and the Chief Agent gets one `⚠` line
+about it (`answer_unsent_line`: title, project, short id and reason, never the
+question or the answer), taken back if the answer arrives first. A note to an
+agent whose card's answer has not arrived is refused `answer_unsent`, not
+`question_open`.
 
 **Judged again as it is typed.** The act carries a `lead` record (the Lead,
 the row, the pop-up's id, the question's stamp, the turn stamp) in the
@@ -1146,7 +1151,8 @@ never a Start. `chief.due_spells` holds the bookkeeping, in memory only.
 open projects (the published `_board_state["projects"]`, matched by root) are
 named or counted in the run queue (`chief.in_open_projects`); no list means no
 line. There is none at all, from any project, while any open project's queue
-holds `MAX_QUEUED_PER_PROJECT` cards (`chief.queue_full`). That silence uses up
+holds `MAX_QUEUED_PER_PROJECT` cards using a place, waiting ones not counted
+(`chief.queue_full`). That silence uses up
 nothing: the stretch is not marked told, so the line comes once a place opens
 and the Lead is still idle. A line gathered but not yet delivered is taken
 back, and its tabs re-armed, when the queue fills or a card it names is no
@@ -1156,15 +1162,19 @@ longer one to suggest; no other line is touched.
 `work_active` is true holds one of its project's run places. When its session
 is idle (bucket `sleeping`, not parked) for `chief.HELD_SLOT_MINUTES` (10), or
 mid-turn with no helper, no park and no event for `chief.HELD_STALL_MINUTES`
-(90), the next briefing names the card,
+(90), or has a question open while it is not under Needs you, the next briefing
+names the card,
 its agent, the time and the cards waiting behind it, once per card and session
 stretch; it re-arms when the agent works again, the card moves or the run
 changes. Why it happens: a session in a terminal Dark Army hosts is never
 evicted while that terminal runs (`_hosted_and_running`), so a finished card
 run that leaves its terminal open keeps its claim. The line offers the
 person Done, Close its terminal or Send back, never an action of Dark Army's
-own. A session waiting on the person, an answer waiting for a run place (Dark
-Army sends it) and a card with no session row are left out. A run stopped by
+own. For an open question (`question`, timed from the ask) it says
+"<agent>'s question has waited N min and needs an answer", offers "Answer it,
+or bring it to the person" instead of those three, and never carries the
+question's words. A session waiting on the person, an answer not yet arrived (kept, or
+under Needs you) and a card with no session row are left out. A run stopped by
 something outside its card parks a question instead and holds no place
 (`.claude/skills/buildidea/references/implement-questions.md`).
 
@@ -1337,7 +1347,9 @@ line (`_delegate_lines`); a turn the person sent a tab directly is watched
 by `_chief_asks`, which takes a baseline when Bob first appears.
 After a delegation's report is in, a later turn in that conversation that a
 background hand-back started (no typed prompt since, `_prompt_submits`) is
-carried once as a `↩`, and a `❓` where it closes on a question
+carried once as a `↩`, and a `❓` where it closes on a question. Another
+session's message does not count as typing: the window is held during its
+turn, and the peers' messages are subtracted afterwards
 (`_chief_follow_up`, `state["follow_ups"]`, memory only; ended by a typed
 prompt, a gone row or a `/clear`, a new delegation,
 `DELEGATION_TTL_SECONDS`, `chief.MAX_LATER_REPORTS` or `_forget_session`,
@@ -1475,8 +1487,9 @@ prompt keeps its name.
 - **Phone.** The bottom bar is Dashboard, **Chief** (a briefcase,
   `ChiefAgent.tabSymbol`), Board, Agents, Search (`PhoneTab.chief`). His tab is
   `CommView(chief: true)`: his one conversation with his header, opened
-  once per visit with `chief_open`; his waiting questions are counted on the
-  bar's label, which opens the **Questions** page.
+  once per visit with `chief_open`; a **Queue | Chat** switch always stands in
+  it, and his waiting questions are counted on it and on the bar's label,
+  which shows the Queue side.
   - The leads are a **Lead Agents** row on Agents.
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
     `comm` lands there (`PhoneLanding`).
@@ -1833,11 +1846,12 @@ loopback only.
 
 **The Mac.** The Chief column (`ChiefColumn`): his face, name and what he is
 doing in words, an arrow to his terminal and `⋯`; his own question, asked once
-(`ChiefOwnQuestion`; the dock where the middle draws his chat); then the queue
-(`ChiefQueueList`, `ChiefQueueRules`). It draws the lanes in the daemon's order
+(`ChiefOwnQuestion`; on his own page the chat's dock or the Queue side); then a
+**Queue | Chat** switch with the count, the iPhone's words, and one side
+(`docs/panel-window-contract.md`, *Queue and Chat*). The queue
+(`ChiefQueueList`, `ChiefQueueRules`) draws the lanes in the daemon's order
 as question cards, *Blocking*, *Risky*, *Next · his suggestions* and *Snoozed*,
-and is one line with **Show** while he asks (*Also queued · 2*) or while
-nothing blocks and nothing is risky. Words select and links open. Options are
+all of them. Words select and links open. Options are
 whole, *Recommended* once; **Something else…** a field; **Snooze** the daemon's
 choices, **Wake** for a put-off one; the link or card as a button; `⋯` holds
 **Answer in his chat**, **Copy the question** and **Dismiss**. A group that may
@@ -1848,7 +1862,7 @@ queue*). The column draws no Needs you list, so a
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
-**The phone.** The Chief Agent tab's **Questions** page draws the
+**The phone.** The Chief Agent tab's **Queue** side draws the
 same list, with Snooze, the Snoozed group and the several-part Send (`ChiefQueueView`; `docs/phone-contract.md`).
 
 **A Lead's question and the briefing.** A held line is the same line with its
@@ -1866,7 +1880,9 @@ The person often talks to him from the Claude app, where the queue is not
 drawn (`plans/2026-12-22-waiting-command.md`). `/waiting`
 (`.claude/skills/waiting/SKILL.md`, `disable-model-invocation: true`, this
 checkout only, never in the agent pack), or any line asking what waits, makes
-him call `dark_army_waiting` with `action` `show`, `more` or `answer`.
+him call `dark_army_waiting` with `action` `show`, `more` or `answer`. In his
+chat on the Mac and the iPhone it is also the second row of the "/" list, sent
+at one press (`docs/comm-composer.md`).
 **There is no field for an answer.** `ChiefWaitingMixin`
 (`daemon_chief_waiting.py`, the pure half in `chief_waiting.py`) serves his
 session alone, proved by the channel's secret.
@@ -2125,7 +2141,15 @@ are not in the queue, so the sentence names them beside it ("Also 1 question on
 screen: answer it on the Mac or phone.", `open_asks_for_person`). He never
 states a number himself. One wait is told once: a session still waiting is a
 new `⏳ NEEDS YOU` line only when what it is stopped on changed
-(`chief.ask_ids`).
+(`chief.ask_ids`). A permission wait's words are `asks permission for <tool>:
+<command>` (the command on one line, clipped to 110 characters; on a
+channel-relayed ask it is read from `input_preview`, clipped or not, since that
+`description` is the model's own words, used only where no command can be
+read), the newest
+question's followed by `(and N more)` where several are open, under the card's
+title; its ids are all the open request ids, so a second question, and what is
+left after one is answered, are each told. The command is an agent's text:
+data, and it gives him no way to answer.
 `chief_queue_file` refuses a question whose folded words are already open
 (`chief.ALREADY_OPEN_REFUSAL`; two named cards or links are two decisions; a
 risky second filing raises the open item's lane to `risky` first),

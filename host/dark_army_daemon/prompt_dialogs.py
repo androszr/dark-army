@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from typing import Optional
 
+from .vtgrid import char_width
+
 
 # Older Grok's label, then 1.0.116's (recorded live, 26 Dec 2026).
 GROK_ALLOW_ONCE = ("Allow once", "Yes, proceed")
@@ -56,6 +58,79 @@ def grok_choice(lines, verdict: str) -> Optional[str]:
     if len([1 for _, row_digit, _ in rows if row_digit == digit]) != 1:
         return None
     return digit
+
+
+# --- the command in the Grok dialog ------------------------------------------
+#
+# Recorded from live 1.0.116 and 1.0.122 sessions by
+# `tools/permission_dialog_record.py`; the screens are under
+# `tests/fixtures/permission_dialogs/`. The command stands under the `›`
+# description on `┃  │ ` rows; a row Grok wrapped itself starts `┃  ┆`, and a
+# hidden rest is marked `… Ctrl+F to expand`.
+
+#: What Grok draws where it left text out.
+GROK_CUT_MARKS = ("\u2026", "Ctrl+F to expand")
+#: Columns a 1.0.116 command row never uses: the rail and its padding on the
+#: left, the margin on the right (109 characters at 120 columns).
+GROK_ROW_CHROME = 11
+
+_GROK_DESCRIPTION = re.compile(r"^\s*┃  ›  ")
+_GROK_COMMAND = re.compile(r"^\s*┃  (?:│(?: (.*))?|(┆).*)$")
+_GROK_HIDDEN = re.compile(r"^\s*┃  \u2026 Ctrl\+F to expand$")
+#: All that may stand between the command and the allow row.
+_GROK_AFTER_COMMAND = re.compile(
+    r"^\s*┃(?:\s*|  e edit pattern|  [←→] (?:widen|narrow) scope"
+    r"|  [1-9] \([●○]\) .*)$")
+
+
+def grok_command(lines, cols: int) -> tuple[str, str]:
+    """``(command, "")`` for the one command the 1.0.116 dialog shows whole,
+    else ``("", why)``: ``no_dialog``, ``cut``, ``several`` or ``unclear``.
+
+    Only the block of ``┃`` rows that ends at the allow row is read, so the
+    same words anywhere else on the screen never count. A command over more
+    than one row is refused: a row cannot say for certain where it broke."""
+    if isinstance(lines, str):
+        lines = lines.splitlines()
+    if grok_choice(lines, "allow") is None:
+        return "", "no_dialog"
+    allow_rows = []
+    for at, line in enumerate(lines):
+        match = _GROK_ROW.match(line)
+        if (match and match.group(2).strip().casefold()
+                == GROK_ALLOW_ONCE[1].casefold()):
+            allow_rows.append(at)
+    if len(allow_rows) != 1:
+        return "", "no_dialog"
+    start = allow_rows[0]
+    while start and lines[start - 1].lstrip().startswith("┃"):
+        start -= 1
+    block = lines[start:allow_rows[0]]
+    described = [at for at, line in enumerate(block)
+                 if _GROK_DESCRIPTION.match(line)]
+    if len(described) != 1:
+        return "", "no_dialog"
+    run = []
+    for line in block[described[0] + 1:]:
+        match = _GROK_COMMAND.match(line)
+        if not match:
+            break
+        run.append(match)
+    if not run:
+        return "", "no_dialog"
+    after = block[described[0] + 1 + len(run):]
+    if (any(mark in match.string for match in run for mark in GROK_CUT_MARKS)
+            or any(_GROK_HIDDEN.match(line) for line in after)):
+        return "", "cut"
+    if len(run) > 1 or run[0].group(2):
+        return "", "several"
+    if not all(_GROK_AFTER_COMMAND.match(line) for line in after):
+        return "", "no_dialog"
+    command = run[0].group(1) or ""
+    if (not command or not command.isprintable() or command.endswith("\\")
+            or sum(map(char_width, command)) >= cols - GROK_ROW_CHROME):
+        return "", "unclear"
+    return command, ""
 
 
 def codex_choice(lines: str, verdict: str) -> Optional[str]:
