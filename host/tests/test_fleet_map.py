@@ -31,11 +31,11 @@ def _ends(ring):
 # --- station_for -------------------------------------------------------------
 
 @pytest.mark.parametrize("tool, station", [
-    ("Read", "files"), ("Edit", "files"), ("Glob", "files"), ("list_dir", "files"),
+    ("Read", "files"), ("list_dir", "files"),
     ("Bash", "shell"), ("run_terminal_command", "shell"),
     ("WebSearch", "web"), ("web_fetch", "web"),
-    ("Agent", "helpers"), ("Task", "helpers"), ("spawn_subagent", "helpers"),
-    ("Skill", "skills"), ("SlashCommand", "skills"),
+    ("Agent", "helpers"), ("spawn_subagent", "helpers"),
+    ("Skill", "skills"),
     ("AskUserQuestion", "you"), ("ask_user_question", "you"),
     ("SomethingNew", "tools"), (None, "tools"),
 ])

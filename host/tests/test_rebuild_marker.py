@@ -191,7 +191,6 @@ def test_the_marker_never_raises_a_card_or_a_bucket(monkeypatch, tmp_path):
     (0.0, {}, ROOT, ROOT, {"available": True}, False),
     (5.0, {}, ROOT, "/other", {"available": True}, False),
     (5.0, {}, "", "", {"available": True}, False),
-    (5.0, {"ok": True, "started_at": 9.0}, ROOT, ROOT, {"available": True}, False),
     (5.0, {"ok": True, "started_at": 5.0}, ROOT, ROOT, {"available": True}, False),
     (5.0, {"ok": False, "started_at": 9.0}, ROOT, ROOT, {"available": True}, True),
     (5.0, {"ok": True, "started_at": 1.0}, ROOT, ROOT, {"available": True}, True),

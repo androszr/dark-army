@@ -1483,6 +1483,10 @@ class BoardVerbsMixin:
         """
         return {
             "queue_writable": True,
+            # This daemon knows the `dictate` request on `POST /api/upload`
+            # (`dictation.py`). A version marker, not a promise that the
+            # speech permission or the language is there.
+            "dictation_supported": True,
             # This daemon publishes `queue_place`, `queue_ready`, `queue_wait`
             # and `queue_lines`; absent from an older one, which decodes
             # false, and neither client draws the Queue column.
