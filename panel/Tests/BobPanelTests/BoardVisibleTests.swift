@@ -195,6 +195,9 @@ final class BoardVisibleTests: XCTestCase {
         ticked.cards[0].summary = "moved on"
         slot.refresh(board: ticked, state: state)
         XCTAssertEqual(slot.sorts, sorts, "nothing the sort reads changed")
+        // The board's type stays short: reading a long one from its name was
+        // most of what a first opening cost (175,898 letters).
+        XCTAssertLessThan(String(reflecting: BoardView.Body.self).count, 20_000)
     }
 
     /// Merged and read: one short line, in the order it finished, so no
