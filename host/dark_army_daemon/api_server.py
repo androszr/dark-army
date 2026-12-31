@@ -66,7 +66,7 @@ from . import cost_breakdown
 from . import (access_log, agent_report, attachments, bearings, board,
                board_queue, board_workflow, card_timeline, claude_usage, codex_spenders,
                command_receipts, comm_complete, conversation, daemon_board,
-               devices, enrollment, event_log, fleet_figures, grok_billing,
+               devices, dictation, enrollment, event_log, fleet_figures, grok_billing,
                goals, held_board, image_preview, insights,
                lan_hosts, limits, live_activity, manual_check, merges,
                maintenance, mission, phone_analytics, procedure_check,
@@ -4272,7 +4272,8 @@ class ApiServer:
         Every request after pairing is a **sealed frame** under the device's
         home key: `POST /api/home` (a frame whose `kind` is `state`, `usage`
         or `action` — the three things `_sealed_run` does), `POST /api/upload`
-        (a header frame in `X-Bob-Frame` and a sealed blob as the body) and
+        (a header frame in `X-Bob-Frame`, kind `upload` or `dictate`, and a
+        sealed blob as the body) and
         `POST /api/pair` (sealed under the QR's key, or plain from a typed
         address). Device identity is the `X-Bob-Channel` header, resolved
         through `devices.device_for_home_channel`; the seal is the proof. The
@@ -4522,7 +4523,8 @@ class ApiServer:
         fast-forward is reused and only the other keyholder learns the
         counter. A plain 403 for a skewed clock would have a paired phone
         forgetting a valid pairing on every poll. Success notes the counter (durably for a write, an
-        upload or a terminal stream, coalesced for a read), stamps
+        upload, a voice clip (`dictate`) or a terminal stream, coalesced for
+        a read), stamps
         `last_seen`, and arms the away window: **this is the one
         lease-arming site**, and it sits after the successful open, never
         before, so a refused frame arms nothing.
@@ -4573,15 +4575,17 @@ class ApiServer:
             return None, None, (403, "application/json", json.dumps(
                 {"error": relay.REFUSAL_WORDS[err]}).encode())
         kind = str(frame.get("kind") or "")
-        if expect_kind is not None and kind != expect_kind:
+        wanted = (expect_kind,) if isinstance(expect_kind, str) else expect_kind
+        if wanted is not None and kind not in wanted:
             body = self._home_answer(device_id, key, {
                 "re": str(frame.get("id") or ""), "status": 400,
-                "error": f"that frame is not {expect_kind!r}",
+                "error": f"that frame is not {wanted[0]!r}",
             }, kind="err")
             self._record_access(door, peer, "kind", device_id=device_id)
             return None, None, (200, "text/plain", body)
         self._home_admit(device_id, int(frame["ctr"]),
-                         durable=(kind in ("action", "upload", "terminal_stream")))
+                         durable=(kind in ("action", "upload", "terminal_stream",
+                                           dictation.KIND)))
         return device_id, key, frame
 
     def _unpaired_answer(self, chan: str) -> tuple:
@@ -4703,9 +4707,10 @@ class ApiServer:
 
     @staticmethod
     def _upload_preverify(headers: dict):
-        """``(device_id, key, frame)`` when `X-Bob-Frame` is an `upload`
-        frame that opens under `X-Bob-Channel`'s home key against the
-        counter floor *now*, else ``None``. Notes nothing."""
+        """``(device_id, key, frame)`` when `X-Bob-Frame` is an `upload` or a
+        `dictate` frame that opens under `X-Bob-Channel`'s home key against
+        the counter floor *now*, else ``None``. The helper bot never gets the
+        `dictate` verdict. Notes nothing."""
         chan = headers.get("x-bob-channel", "")
         wire = headers.get("x-bob-frame", "")
         device_id = devices.device_for_home_channel(chan) if chan else ""
@@ -4715,7 +4720,11 @@ class ApiServer:
         frame, _err = relay.open_frame(
             key, relay.DIR_PHONE_TO_MAC, wire,
             devices.last_home_recv_ctr(device_id), ns=relay.HOME)
-        if frame is None or frame.get("kind") != "upload":
+        if frame is None:
+            return None
+        kind = frame.get("kind")
+        if kind != "upload" and not (
+                kind == dictation.KIND and not devices.is_bot(device_id)):
             return None
         return device_id, key, frame
 
@@ -4731,6 +4740,9 @@ class ApiServer:
         if method == "POST" and path == "/api/upload":
             verified = cls._upload_preverify(headers)
             if verified is not None:
+                if verified[2].get("kind") == dictation.KIND:
+                    return (dictation.BODY_CAP, dictation.BODY_SECONDS,
+                            verified)
                 return (attachments.MAX_ATTACHMENT_BYTES + 1024,
                         UPLOAD_READ_TIMEOUT, verified)
         return MAX_BODY_BYTES, READ_TIMEOUT, None
@@ -4744,8 +4756,10 @@ class ApiServer:
         headroom means an exactly-oversize file still reaches
         `attachments.store_upload` and is refused *in words* rather than by a
         dropped connection, and still covers the blob's 28-byte nonce and
-        tag. Everything else — `/api/home` included — keeps `MAX_BODY_BYTES`,
-        which is a security boundary.
+        tag. A verified `dictate` frame (never the helper bot's) gets
+        `dictation.BODY_CAP` and `dictation.BODY_SECONDS` instead. Everything
+        else — `/api/home` included — keeps `MAX_BODY_BYTES`, which is a
+        security boundary.
 
         The frame is opened *here* because the body is read before any
         handler runs: without this, an unpaired host on the same Wi-Fi could
@@ -4826,9 +4840,11 @@ class ApiServer:
             # not an upload): the ordinary verifier, ordinary replay refusal.
             device_id, key, frame = self._home_open(
                 request, wire=request.headers.get("x-bob-frame", ""),
-                expect_kind="upload")
+                expect_kind=("upload", dictation.KIND))
         if device_id is None:
             return frame
+        if frame.get("kind") == dictation.KIND:
+            return await self._lan_dictate(request, device_id, key, frame)
         payload = frame.get("body")
         payload = payload if isinstance(payload, dict) else {}
         staging = str(payload.get("staging") or "")
@@ -4864,6 +4880,52 @@ class ApiServer:
                 logger.info("attachment stored: %s (%d bytes)", rel, size)
                 inner = 200, {"ok": True, "path": rel, "detail": ""}
         status, out = inner
+        body = self._home_answer(device_id, key, {
+            "re": frame_id,
+            "status": int(status),
+            "content_type": "application/json",
+            "body": json.dumps(out),
+        }, kind="reply")
+        return 200, "text/plain", body
+
+    async def _lan_dictate(self, request: _Request, device_id: str,
+                           key: bytes, frame: dict):
+        """One voice clip on the upload door, answered with its words or one
+        reason (`dictation.py`). The bot is refused whatever its Write grant.
+        The blob leaves `request.body` before anything is awaited, so only
+        `Desk` holds it, and only until it is opened."""
+        started = time.monotonic()
+        frame_id = str(frame.get("id") or "")
+        payload = frame.get("body")
+        sealed = request.body
+        request.body = b""
+        if devices.is_bot(device_id):
+            sealed = b""
+            heard = dictation.Heard("not_allowed")
+        else:
+            opening = functools.partial(
+                relay.open_blob, key, relay.DIR_PHONE_TO_MAC, frame_id,
+                sealed, ns=relay.HOME)
+            sealed = b""
+            turn = self._daemon.dictation.turn(payload, opening)
+            opening = None
+            heard = await turn
+        if heard.reason == "not_opened":
+            self._record_access("upload", getattr(request, "peer", ""), "blob",
+                                device_id=device_id)
+        taken = time.monotonic() - started
+        dictation.log_clip(heard, taken)
+        track = getattr(self._daemon, "track_event", None)
+        if track is not None:
+            try:
+                track("device_dictation_finished", {
+                    "outcome": heard.outcome,
+                    "sound": dictation.sound_bucket(heard.seconds),
+                    "turn_ms": int(taken * 1000),
+                }, source="phone_home")
+            except Exception:  # noqa: BLE001 - analytics never breaks a clip
+                logger.debug("dictation not tracked")
+        status, out = dictation.reply(heard)
         body = self._home_answer(device_id, key, {
             "re": frame_id,
             "status": int(status),
