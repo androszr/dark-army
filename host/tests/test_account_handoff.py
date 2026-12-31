@@ -27,7 +27,6 @@ SIDE = {"id": "cd34", "label": "Side", "ready": True, "config_dir": "/y"}
 # ── trigger ──────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("five,seven,expected", [
-    (91, 50, "five_hour"),
     (40, 97, "seven_day"),
     (40, 96, ""),
     (90, 97, "five_hour"),

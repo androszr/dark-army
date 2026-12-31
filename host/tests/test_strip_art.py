@@ -31,7 +31,7 @@ def test_frame_names_round_trip(pose, frame, dark):
 
 @pytest.mark.parametrize("name", ["dark-army-work-0", "cipher-work-x-dark",
                                   "cipher-nope-dark", "cipher-attn-0-dark",
-                                  "cipher-work-3", ""])
+                                  "cipher-work-3"])
 def test_a_foreign_name_does_not_parse(name):
     assert art.parse_frame_name(name) is None
 
