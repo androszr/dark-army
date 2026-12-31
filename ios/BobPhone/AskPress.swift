@@ -428,7 +428,8 @@ final class AskPress: ObservableObject {
 
     func verdict(_ item: PhoneInboxItem, behavior: String,
                  client: PhoneClient) async {
-        await verdict(requestId: item.requestId, under: item.id,
+        // Under the agent's key: the ask's own entry goes with the ask.
+        await verdict(requestId: item.requestId, under: item.target.key,
                       scope: Self.scope(item), behavior: behavior, client: client)
     }
 

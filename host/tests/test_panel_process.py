@@ -410,3 +410,47 @@ def test_a_context_push_is_the_last_badge_the_panel_was_given():
     assert len([q for q in queued if q.get("action") == "badge"]) == 2
     panel.set_context(dock_badge=3)
     assert panel.set_badge(3) is False
+
+
+# --- a voice clip on the private line (`clip_words` / `clip_drop`) ------------
+
+
+def _clip_panel(alive=True):
+    """A real outbox with no sender thread: what waits for the panel."""
+    panel = object.__new__(PanelProcess)
+    panel._outbox = panel_process.deque()
+    panel._outbox_cond = threading.Condition()
+    panel.alive = lambda: alive
+    spawned = []
+    panel._spawn = lambda: spawned.append(True) or True
+    return panel, spawned
+
+
+def _queued(panel):
+    return [json.loads(line) for line, _quit in panel._outbox]
+
+
+def test_a_dictation_clip_never_starts_a_panel_and_a_dropped_one_leaves():
+    dead, spawned = _clip_panel(alive=False)
+    assert dead.clip_words("aa", b"\x01\x00", "en-US") is False
+    dead.drop_clip("aa")
+    assert _queued(dead) == [] and spawned == []
+    panel, _ = _clip_panel()
+    panel._enqueue({"action": "badge", "count": 1})
+    assert panel.clip_words("aa", b"\x01\x00", "") is True
+    assert panel.clip_words("bb", b"\x02\x00", "en-US") is True
+    assert panel._outbox[1][0].startswith(
+        b'{"action": "clip_words", "id": "aa", "lang": "", "pcm": "')
+    panel.drop_clip("aa")
+    assert [(q["action"], q.get("id")) for q in _queued(panel)] == [
+        ("badge", None), ("clip_words", "bb"), ("clip_drop", "aa")]
+
+
+def test_nothing_of_a_dictation_clip_is_held_once_written():
+    """The sender and the reader let go of each line: without it the last
+    clip, or the last words, stay in memory until the next one."""
+    import inspect
+    sender = inspect.getsource(PanelProcess._drain_outbox)
+    assert "line = None" in sender.split("stdin.flush()", 1)[1]
+    reader = inspect.getsource(PanelProcess._read_events)
+    assert "raw = message = None" in reader

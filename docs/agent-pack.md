@@ -228,8 +228,9 @@ after a confirmed press per project.
   do not stop a shell command: measured on CLI 2.1.352 with fake files, a
   wildcard (`cat .dark-army/k*`), a real `grep` (`command grep -r`, `git grep
   --no-index`, `rg --hidden --no-ignore`) and pre-approved pack script rows
-  printed a `Read`-denied key. A plain `grep -r` prints it only where the key
-  folder does not ignore itself. Three things narrow that. The shell guard
+  printed a `Read`-denied key. A plain `grep -r` prints it wherever the
+  shell has no `grep` function of Claude's own, and the guard refuses it.
+  Three things narrow that. The shell guard
   refuses such commands (`docs/hook-door-contract.md`, *The key check*). The
   shunt helpers `bulk_read.py` and `code_write.py --reference` refuse a
   protected file, by its real location, before opening anything (exit 2).
@@ -521,7 +522,13 @@ after a confirmed press per project.
   row (`Bash(python3 .claude/skills/buildidea/manual_check.py:*)`). `tests_first.py`
   ships the same way (`host/dark_army_daemon/tests_first.py`, three byte copies
   pinned by `test_tests_first.py`, allow row
-  `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). The starter
+  `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). Two more files
+  ship: `skills/buildidea/proof.py` (byte copy of Dark Army's, allow row
+  `Bash(python3 .claude/skills/buildidea/proof.py:*)`) and the page
+  `skills/buildidea/references/good-tests.md`, at most 2,000 bytes; the
+  template's `AGENTS.md` sends writers to it. A project without the page gets
+  the rule in Dark Army's words at Start (`dispatch.GOOD_TESTS_ORDERS`), and
+  every review reads the new tests first (`dispatch.NEW_TESTS_ORDERS`). The starter
   block gains `/manual-check/` after `/scout/`, anchored; offer-once, so a
   project already offered `/scout/` receives it on its next launch resync.
 - **The improvement loop ships with the pack.**

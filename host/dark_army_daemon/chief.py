@@ -354,11 +354,12 @@ STATUS_PLAIN_ENDING = (
     "number or press Go.")
 STATUS_LINE = STATUS_OPENING + STATUS_PLAIN_ENDING
 
-#: His other four phrases, `(key, label, line)`, in their list's order after
+#: His other five phrases, `(key, label, line)`, in their list's order after
 #: Status & next. `key` is the `chief_chip_pressed` analytics value; the
-#: lines are the person's own most repeated words, restated byte for byte in
-#: `CommRules.chiefChips` (`test_comm_rules.py`).
+#: lines are the `/waiting` command and the person's own most repeated words,
+#: restated byte for byte in `CommRules.chiefChips` (`test_comm_rules.py`).
 CHIEF_CHIPS = (
+    ("waiting", "/waiting", "/waiting"),
     ("go", "Go", "Proceed with your recommendation."),
     ("fix", "Fix it",
      "Find the root cause of what I just showed you, fix it directly from "
@@ -1199,9 +1200,74 @@ NO_PLAN_HINT = ("This card has no plan yet, so it cannot start. Plan it "
                 "\"Plan attached\" tells you when it can start.")
 
 
-def waiting_marks(agents, skip=()) -> dict:
+def asks_by_session(rows) -> dict:
+    """`{session_id: its open permission rows}`, in the order given (the
+    published list is oldest first)."""
+    out: dict = {}
+    for row in rows or ():
+        if isinstance(row, dict) and row.get("session_id"):
+            out.setdefault(str(row["session_id"]), []).append(row)
+    return out
+
+
+#: A command field inside a tool's JSON arguments, closed or cut off.
+_PREVIEW_COMMAND = re.compile(
+    r'"(?:command|file_path|path)"\s*:\s*"((?:\\.|[^"\\])*)("?)')
+
+
+def _preview_command(preview) -> str:
+    """The command or path named in a relayed ask's `input_preview`, the
+    tool's arguments as JSON that Claude Code may have cut short; "" where
+    none can be read."""
+    text = str(preview or "")
+    try:
+        parsed = json.loads(text, strict=False)
+    except (ValueError, RecursionError):
+        found = _PREVIEW_COMMAND.search(text)
+        if not found:
+            return ""
+        body = re.sub(r"\\u[0-9a-fA-F]{0,3}(?=\u2026?$)", "", found.group(1))
+        try:
+            value = json.loads(f'"{body}"', strict=False)
+        except ValueError:
+            value = body
+        cut = not found.group(2) and not value.endswith("\u2026")
+        return value + "\u2026" if value and cut else value
+    if isinstance(parsed, dict):
+        for key in ("command", "file_path", "path"):
+            if isinstance(parsed.get(key), str) and parsed[key].strip():
+                return parsed[key]
+    return ""
+
+
+def _permission_words(asks: list) -> str:
+    """A permission wait's words: the newest ask's tool and command, and how
+    many more stand. Both are an agent's own text: one line, no control
+    characters, clipped."""
+    newest = asks[-1]
+
+    def plain(value, limit):
+        text = "".join(c for c in str(value or "")
+                       if c.isprintable() or c.isspace())
+        return _one_line(text, limit)
+
+    tool = plain(newest.get("tool_name"), 40) or "a tool"
+    if newest.get("via") in ("hook", "codex-hook", "grok"):
+        command = newest.get("description") or newest.get("input_preview")
+    else:
+        # A channel relay's description is the model's words about its call.
+        command = (_preview_command(newest.get("input_preview"))
+                   or newest.get("description"))
+    command = plain(command, 110)
+    words = f"asks permission for {tool}" + (f": {command}" if command else "")
+    more = len(asks) - 1
+    return words + (f" (and {more} more)" if more else "")
+
+
+def waiting_marks(agents, skip=(), asks=None) -> dict:
     """`{session_id: (name, project, question)}` for every session waiting
-    on a person, Bob's own (`skip`) left out."""
+    on a person, Bob's own (`skip`) left out. `asks` is `asks_by_session`:
+    an open permission question is what the session waits on."""
     out = {}
     rows = (agents or {}).get("waiting") if isinstance(agents, dict) else None
     for row in rows or ():
@@ -1211,29 +1277,35 @@ def waiting_marks(agents, skip=()) -> dict:
         if not sid or sid in skip:
             continue
         q = row.get("question") if isinstance(row.get("question"), dict) else {}
+        open_asks = (asks or {}).get(sid)
         # A card run is told by its card's title, not its terminal's name.
         out[sid] = (_one_line(row.get("origin_title") or row.get("name")
                               or row.get("nickname"), 50),
                     str(row.get("project") or ""),
+                    _permission_words(open_asks) if open_asks else
                     _one_line(q.get("text") or row.get("ask_note")
                               or row.get("last_summary"), 110))
     return out
 
 
-def ask_ids(agents, prompts) -> dict:
+def ask_ids(agents, asks) -> dict:
     """`{session_id: the id of what it is stopped on}`: its open permission
-    prompt's, else its question's, else that its turn ended or failed. A wait
-    that says none of these has no id."""
+    questions' (all of them, sorted and joined, so a second one and the one
+    left after an answer are both new), else its question's, else that its
+    turn ended or failed. A wait that says none of these has no id. `asks` is
+    `asks_by_session`."""
     out = {}
     rows = (agents or {}).get("waiting") if isinstance(agents, dict) else None
     for row in rows or ():
         if not isinstance(row, dict):
             continue
         sid = str(row.get("session_id") or "")
-        prompt = (prompts or {}).get(sid) or {}
+        open_ids = "|".join(sorted(
+            str(a.get("request_id")) for a in (asks or {}).get(sid) or ()
+            if a.get("request_id")))
         q = row.get("question") if isinstance(row.get("question"), dict) else {}
         why = str(row.get("waiting_reason") or "")
-        ident = str(prompt.get("request_id") or q.get("id")
+        ident = str(open_ids or q.get("id")
                     or (why if why in ("turn", "failure") else ""))
         if sid and ident:
             out[sid] = ident

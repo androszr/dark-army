@@ -236,7 +236,8 @@ A `tab_gone` row says "tab gone" and draws the same `# work done` block
 
 **At most one item per row and one per card, and a card bound to a session
 is one subject with it** (`Inbox.oneEntryPerSubject`, the phone's twin: after
-the dismissals the top-ranked entry naming a session wins), and **no
+the dismissals the top-ranked entry naming a session wins, permission entries
+all staying), and **no
 kind-written sentence**: the word on the row (`InboxKind.word`) and the detail — the
 ask, the question, the agent's `last_summary` or the tool it stopped on, a
 card's summary or steps — say what this is. `Inbox.sentence(for:refusal:

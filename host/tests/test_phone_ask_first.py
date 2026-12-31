@@ -260,8 +260,8 @@ def test_each_shape(rules):
 
 
 def test_the_longest_waiting_ask_leads_and_undated_comes_last(rules):
-    assert rules["lead"] == "s:a"
-    assert rules["undatedOnly"] == "s:undated"
+    assert rules["lead"] == "s:a#4"
+    assert rules["undatedOnly"] == "s:undated#2"
 
 
 def test_options_say_every_word_and_only_the_named_one_is_recommended(rules):

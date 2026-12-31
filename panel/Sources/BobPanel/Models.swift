@@ -555,6 +555,8 @@ struct PermissionPrompt: Decodable, Identifiable, Hashable {
     var provider = ""
     var answerable = true
     var answerNote = ""
+    /// When it was asked, a UTC epoch; 0 from an older Mac.
+    var askedAt: Double = 0
 
     enum CodingKeys: String, CodingKey {
         case requestId = "request_id"
@@ -564,6 +566,7 @@ struct PermissionPrompt: Decodable, Identifiable, Hashable {
         case inputPreview = "input_preview"
         case provider, answerable
         case answerNote = "answer_note"
+        case askedAt = "asked_at"
     }
 
     init(from decoder: Decoder) throws {
@@ -576,6 +579,7 @@ struct PermissionPrompt: Decodable, Identifiable, Hashable {
         provider = c.value(.provider, "")
         answerable = c.value(.answerable, true)
         answerNote = c.value(.answerNote, "")
+        askedAt = c.value(.askedAt, 0.0)
     }
 
     /// What the prompt is asking, in one line. The description is Claude's own

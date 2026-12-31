@@ -6488,11 +6488,12 @@ class ChiefMixin:
             logger.warning("could not sweep the Leads' cards", exc_info=True)
         skip = self._mission_session_ids() | ({bob} if bob else set())
         agents = getattr(self, "_agents_snapshot_cache", None) or {}
-        wait = chief.waiting_marks(agents, skip=skip)
+        asks = chief.asks_by_session(self._permission_snapshot())
+        wait = chief.waiting_marks(agents, skip=skip, asks=asks)
         # What each is stopped on: a new ask in a wait he was told of is
         # told, the same one is not. Memory only.
         asks_before = state.get("wait_asks")
-        state["wait_asks"] = chief.ask_ids(agents, self._prompts_by_session())
+        state["wait_asks"] = chief.ask_ids(agents, asks)
         if not bob:
             # Nobody to tell: keep the baseline current, gather nothing. The
             # questions waiting on the person stay (a legacy Next is retired in the

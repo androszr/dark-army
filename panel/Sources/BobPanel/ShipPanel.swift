@@ -74,6 +74,15 @@ struct ShipLayout: Layout {
         proposal.replacingUnspecifiedDimensions(by: CGSize(width: 600, height: 400))
     }
 
+    /// No guide of its own, as `BoardBeside`: the default asks every child.
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect,
+                           proposal: ProposedViewSize, subviews: Subviews,
+                           cache: inout ()) -> CGFloat? { nil }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect,
+                           proposal: ProposedViewSize, subviews: Subviews,
+                           cache: inout ()) -> CGFloat? { nil }
+
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
                        subviews: Subviews, cache: inout ()) {
         let open = subviews.count > 1

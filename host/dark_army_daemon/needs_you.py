@@ -42,11 +42,16 @@ def _dicts(rows) -> list:
 
 def entries(*, agents, notified=(), prompts=(), cards=(), trips=(),
             proposals=(), review_runs=(), staff=(), acks=()) -> list[dict]:
-    """The ranked list, one entry per subject. Every argument is the
-    published wire shape; ``staff`` is the staff session ids."""
+    """The ranked list, one entry per subject, and one per open permission
+    question. Every argument is the published wire shape; ``staff`` is the
+    staff session ids."""
     agents = agents if isinstance(agents, dict) else {}
     notified = {str(s) for s in notified or () if s}
-    prompted = {str(p.get("session_id") or "") for p in _dicts(prompts)} - {""}
+    asks: dict[str, list] = {}
+    for prompt in _dicts(prompts):
+        asks.setdefault(str(prompt.get("session_id") or ""), []).append(prompt)
+    asks.pop("", None)
+    prompted = set(asks)
     staff = set(staff or ())
     runs = _dicts(review_runs)
     covered = {str(r.get("session_id") or "") for r in runs
@@ -54,8 +59,12 @@ def entries(*, agents, notified=(), prompts=(), cards=(), trips=(),
     out: list[dict] = []
 
     def add(kind, key, title, *, project="", session_id="", material="",
-            fp=None):
+            fp=None, prompt=None):
+        prompt = prompt or {}
+        asked = prompt.get("asked_at")
         out.append({
+            "request_id": str(prompt.get("request_id") or ""),
+            "asked_at": asked if isinstance(asked, (int, float)) else 0,
             "kind": kind, "key": key, "session_id": session_id,
             "project": str(project or ""), "title": title,
             "mac_only": kind == "setting_proposed",
@@ -78,7 +87,10 @@ def entries(*, agents, notified=(), prompts=(), cards=(), trips=(),
             project = "" if ours else row.get("project")
             question = inbox_ack.question_material(inbox_ack.question_list(row))
             if sid in prompted:
-                kind, material = "permission", ""
+                for prompt in asks[sid]:
+                    add("permission", "s:" + sid, title, project=project,
+                        session_id=sid, material="", prompt=prompt)
+                continue
             elif question:
                 kind, material = "question", question
             elif sid in covered:
@@ -90,7 +102,8 @@ def entries(*, agents, notified=(), prompts=(), cards=(), trips=(),
     for rows in agents.values():
         present.update(str(r.get("session_id") or "") for r in _dicts(rows))
     for sid in sorted(prompted - present):
-        add("permission", "s:" + sid, sid, session_id=sid)
+        for prompt in asks[sid]:
+            add("permission", "s:" + sid, sid, session_id=sid, prompt=prompt)
 
     seen_cards: set[str] = set()
     for card in _dicts(cards):
@@ -139,12 +152,14 @@ def entries(*, agents, notified=(), prompts=(), cards=(), trips=(),
     out = [e for e in out if e["kind"] in inbox_ack.NEVER_KINDS
            or (e["key"], e["kind"], e["fp"]) not in hidden]
     out.sort(key=lambda e: (RANKS[e["kind"]],
-                            live_activity.title_key(e["title"]), e["key"]))
+                            live_activity.title_key(e["title"]),
+                            e["key"], e["asked_at"], e["request_id"]))
     kept: list[dict] = []
     taken: set[str] = set()
     for entry in out:
         sid = entry["session_id"]
-        if sid and sid in taken:
+        # Every open question stands; a session's other entries give way.
+        if sid and sid in taken and entry["kind"] != "permission":
             continue
         taken.add(sid)
         kept.append(entry)

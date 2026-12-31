@@ -293,6 +293,15 @@ a finding graded **FIX** — never BLOCK, whatever its confidence — naming the
 rule and the file and line. A taste finding never turns the verdict to STOP on
 its own.
 
+### A weak new test
+
+Every run, deep or not. Read the change's new and changed tests first, those
+reported `NOT PROVEN` before the others, and judge them by
+`.claude/skills/buildidea/references/good-tests.md`. A
+weak one is a finding graded **FIX**: the behaviour it names breaks and it
+stays green. The fix is to repair it or take it out, never an older or
+protected test.
+
 ## Step 6: say it in plain language
 
 This is the point of the skill. The reader may not write code.

@@ -45,10 +45,12 @@ tools: Read, Write, Edit, Glob, Grep, Bash
    report `blocked` with the specific mismatch. Do not improvise a new design.
 3. **Tests first.** Before any product file, write the tests the plan's
    `## Test plan` names, from the person's point of view where a behaviour can
-   be stated that way. Then run
+   be stated that way. Read
+   `.claude/skills/buildidea/references/good-tests.md`
+   before you write one. Then run
    `python3 .claude/skills/buildidea/tests_first.py red --scratch "$SCRATCH" --
-   <the project's own test command for those files>` (a compile failure is a
-   legitimate red; a command naming a simulator goes after `--` as `bash
+   <the project's own test command for those files>` (`never ran` is not red:
+   write the smallest stub; a command naming a simulator goes after `--` as `bash
    .claude/skills/buildidea/gate.sh simulator -- bash -c '<command>'`). Exit 4: the tests already pass, so
    sharpen them. A plan with nothing a test can check gets `tests_first.py none
    --scratch "$SCRATCH" --reason '…'`. On a re-dispatch the record exists and is

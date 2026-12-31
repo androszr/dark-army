@@ -75,6 +75,23 @@ final class SearchRulesTests: XCTestCase {
                      card("new-title", "Trail new", age: 10)]
         XCTAssertEqual(run("trail", cards: cards).cards.map(\.id),
                        ["new-title", "old-title", "new-summary"])
+
+        // A thousand results, 600 found by title and 400 by summary alone,
+        // with many equal dates: the same order, and each title asked once.
+        let titled = (0..<1000).map { $0 % 5 < 3 }
+        let many = (0..<1000).map { n in
+            card("m\(n)", titled[n] ? "Trail \(n)" : "Other \(n)",
+                 summary: titled[n] ? "" : "trail", age: Double(n % 7))
+        }
+        let expected = [true, false].flatMap { byTitle in
+            (0..<7).flatMap { age in
+                (0..<1000).filter { titled[$0] == byTitle && $0 % 7 == age }.map { "m\($0)" }
+            }
+        }
+        let asked = SearchRules.titlesAsked
+        let found = run("trail", cards: many).cards.map(\.id)
+        XCTAssertLessThanOrEqual(SearchRules.titlesAsked - asked, 1000)
+        XCTAssertEqual(found, expected)
     }
 
     func testAccentsAndCaseFollowTheExistingRules() {

@@ -555,7 +555,11 @@ Catch up (Catch up is the history, a page behind one row at the foot of
 **Agents**, not above the decisions). Each subject is
 one row: `s:<sessionId>`, `c:<cardId>`, `r:<run id>` (a review run waiting on
 picks) or `p:<root>` (a project whose automatic starts are paused), stable as
-the reason changes.
+the reason changes. The exception is a permission ask: **each open one is its
+own row**, its id the subject plus `#<request id>`, with its own command and
+its own Allow and Deny, oldest first (`asked_at`), and its line names the
+agent's card after the project. The buzz and the Lock Screen card stay on an
+agent's oldest ask.
 Classification matches the Mac Inbox's **three kinds, named by what you
 do**, in this rank: **Answer** (a permission ask or a question), **Look at**
 (a card whose assistant has gone, or a hand-check somebody asked for),
@@ -1130,7 +1134,10 @@ and later does not draw its toolbar background, so solid is made two ways:
 `signalTabBarBackground` on the `TabView` (older systems) and
 `signalTabBarGround` on each page builder, which lays `bar` over the page's
 bottom safe area under the system's bar, keyboard excluded, taking no press
-(`testTheSolidTabBarHidesTheListUnderIt`). A fresh launch, or a saved
+(`testTheSolidTabBarHidesTheListUnderIt`). The one around the `TabView`
+branches on the system alone, never on a setting: a flip there built the tabs
+anew, and with a search open that crashed UIKit
+(`testALockWhileTypingInSearch`). A fresh launch, or a saved
 place naming an unknown tab, lands on Dashboard. Pinned by
 `test_phone_tabs_and_search.py` and `test_phone_menu.py`.
 
@@ -1317,8 +1324,9 @@ look with its own bar:
 
 `SearchView` over `SearchRules`: one field over cards, agents, plans and
 reports, with four chips (Everything, Waiting for me, Mine, This week). Each
-group shows eight rows, then *Show all N*; a plan or report held from before
-draws first, then a fresh read; a report's text is searched from three
+group shows eight rows, then *Show all N*; nothing is searched before a word
+is typed, and a long group is built as it is scrolled; a plan or report held
+from before draws first, then a fresh read; a report's text is searched from three
 characters after a pause, only where the Mac supports it. A failed read says so
 in its own group with Retry. A card names its column as the Board does, Queue
 included (`SearchRules.column`). Nothing on the phone
@@ -1649,7 +1657,7 @@ page that found the room kept with nobody typing.
 
 The **round button** is Talk when the field is empty and he is ready, Stop while
 he works and it is empty, Send once something is in it, and Stop dictating while
-a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's five,
+a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's six,
 "Fix it" filling the field; a lead's `CommRules.menuLines`), Add a photo, Take a
 picture, New card and Clear chat…; "/" still lists his phrases. A picture goes
 to the Mac as it is picked and wears its own thumbnail; one that did not go says
@@ -2959,7 +2967,9 @@ never the string, and an older daemon's row decodes `false`) and `since` = the r
 `quiet_since` — the daemon's one stamp for the moment the row went quiet,
 the number its push carries too, so the two ends agree to the second;
 `generatedAt - idleSeconds` stands in against an older Mac (`Agent.
-quietSince` decodes 0), and it is the inbox's `since` as well.
+quietSince` decodes 0), and it is the inbox's `since` as well, except on a
+permission entry: the list dates that by the ask's own `asked_at`, while the
+card keeps the row's moment, the Mac's figure.
 `plan(current: subject:)` is the whole decision: nothing → something
 starts, changed updates, empty ends, equal (every key but a `since` drift
 under 2 s) is no step. **`current` is what is standing, not what was

@@ -2043,6 +2043,7 @@ async def test_an_over_long_criterion_refuses_the_whole_press(
     # stays `""` — the fallback to Universal is the daemon's, not this
     # function's.
     ("AREA: **Pocket** — phones & widgets", "pocket"),
+    ("## AREA\nPocket", "pocket"),
 ])
 def test_parse_area(raw, want):
     assert card_prepare.parse_area(raw) == want
@@ -2333,7 +2334,6 @@ def test_dependencies_idea_prompt_without_candidates_is_unchanged():
      ["id3", "id2", "id1"]),
     ("DEPENDS ON:\nFix the door\nfix the door\nid3\n", ["id3"]),
     ("DEPENDS ON:\nFix the door\n\nNight lighting\n", ["id3"]),
-    ("DEPENDS ON:\nFix the door\nAREA:\nNight lighting\n", ["id3"]),
     ("DEPENDS ON:\nNight lighting\nFOLDER: x\nFix the door\n", ["id2"]),
     ("DEPENDS ON:\nBuild the pipeline\nDEPENDS ON:\nFix the door\n", ["id3"]),
 ])

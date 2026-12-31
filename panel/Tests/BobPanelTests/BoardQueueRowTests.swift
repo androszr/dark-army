@@ -132,15 +132,23 @@ final class BoardQueueRowTests: XCTestCase {
     }
 
     /// Under sixty Backlog lines the Queue's lines are not built, and
-    /// take the same room. One that asks or is chosen is built and gone to;
-    /// once seen they stay; another project's board starts afresh.
+    /// take the same room. Coming near builds five of them at a time; one that
+    /// asks or is chosen is built and gone to; once seen they stay; another
+    /// project's board starts afresh. Trays above stay only while one project
+    /// is chosen.
     @MainActor
     private func assertAFarQueueIsEmptySpaceUntilItIsNeeded() throws {
-        let queued = queue(6)
+        let queued = queue(12)
         let backlog = (100..<160).map { card($0, place: nil) }
+        let prep = (200..<203).map { n in
+            var one = card(n, place: nil)
+            one.column = "prep"
+            return one
+        }
         BoardQueueCell.drawnPlaces = [:]
-        let (window, host, _, _, state) = mount(
-            board(queued + backlog + [card(1, project: "beta", place: nil)]))
+        let (window, host, frames, _, state) = mount(
+            board(prep + queued + backlog + [card(1, project: "beta", place: nil)]),
+            project: "alpha")
         defer { window.close() }
         func scrollers(_ view: NSView) -> [NSScrollView] {
             ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollers)
@@ -155,6 +163,21 @@ final class BoardQueueRowTests: XCTestCase {
         XCTAssertGreaterThan(room, 60 * BoardCardView.lineHeight)
         XCTAssertEqual(BoardQueueCell.drawnPlaces, [:], "the far Queue drew its lines")
 
+        // Its first five lines come within a screen of the view; the next
+        // five do not yet.
+        let heading = try XCTUnwrap(frames.values["row:queue"])
+        let near = try scroller().contentView
+        near.scroll(to: NSPoint(x: 0, y: heading.maxY + 2 * BoardCardView.lineHeight
+                                        - 2 * near.bounds.height))
+        try scroller().reflectScrolledClipView(near)
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return !BoardQueueCell.drawnPlaces.isEmpty
+        }, "a near Queue drew nothing")
+        settle(host, turns: 10)
+        XCTAssertEqual(Set(BoardQueueCell.drawnPlaces.values), Set(8...12),
+                       "the Queue did not come five lines at a time")
+
         state.askCard(BoardCardAsk(cardId: queued[0].id, verb: .remove))
         XCTAssertTrue(PumpWait.until {
             BoardQueueCell.drawnPlaces[queued[0].id] != nil
@@ -166,7 +189,7 @@ final class BoardQueueRowTests: XCTestCase {
         state.projectFilter = ["beta"]
         settle(host, turns: 10)
         BoardQueueCell.drawnPlaces = [:]
-        state.projectFilter = []
+        state.projectFilter = ["alpha"]
         settle(host)
         XCTAssertEqual(try scroller().contentView.bounds.minY, 0, accuracy: 1)
         XCTAssertEqual(BoardQueueCell.drawnPlaces, [:], "switching project drew the far Queue")
@@ -174,8 +197,8 @@ final class BoardQueueRowTests: XCTestCase {
         // The keys go straight to the Queue, whose line has no place yet.
         state.pick.choose(backlog[0].id)
         state.keyPresses.send(.move(.right))
-        if state.pick.chosen != queued[5].id { state.keyPresses.send(.move(.left)) }
-        XCTAssertEqual(state.pick.chosen, queued[5].id)
+        if state.pick.chosen != queued.last?.id { state.keyPresses.send(.move(.left)) }
+        XCTAssertEqual(state.pick.chosen, queued.last?.id)
         let clip = try scroller().contentView
         XCTAssertTrue(PumpWait.until { clip.bounds.minY > 0 },
                       "the chosen queued line was left out of sight")
@@ -185,18 +208,32 @@ final class BoardQueueRowTests: XCTestCase {
         state.pick.choose(backlog[0].id)
         settle(host)
         BoardQueueCell.bodyEvaluations = 0
+        BoardTrays.left = 0
         for y in [0, room - clip.bounds.height] {
             clip.scroll(to: NSPoint(x: 0, y: y))
             try scroller().reflectScrolledClipView(clip)
             settle(host)
         }
         XCTAssertEqual(BoardQueueCell.bodyEvaluations, 0, "the Queue's lines were drawn anew")
+        XCTAssertEqual(BoardTrays.left, 0, "a tray left with one project chosen")
         XCTAssertEqual(try length(), room, "the board's length moved under the reader")
         state.refuse(queued[0].id, "the folder is busy")
         XCTAssertTrue(PumpWait.until {
             host.layoutSubtreeIfNeeded()
             return ((try? length()) ?? 0) > room
         }, "a queued card's refusal took no room")
+
+        // With all projects shown a far tray leaves again.
+        state.projectFilter = []
+        settle(host)
+        BoardTrays.left = 0
+        let all = try scroller().contentView
+        all.scroll(to: NSPoint(x: 0, y: try length() - all.bounds.height))
+        try scroller().reflectScrolledClipView(all)
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return BoardTrays.left > 0
+        }, "no far tray left with all projects shown")
     }
 
     /// With a full Queue, an update redraws the queued cards it changed and
@@ -289,24 +326,25 @@ final class BoardQueueRowTests: XCTestCase {
             settle(host, turns: 20)
             XCTAssertEqual(BoardVisible.sortsRun, 0, "sorted for nothing it reads, \(how)")
 
-            for tick in 1...3 {
-                let frame = """
-                {"generated_at": \(tick + 10),
-                 "agents": {"running": [{"session_id": "s\(tick)", "nickname": "n\(tick)",
-                                         "current_tool": "Edit", "idle_seconds": \(tick)}],
-                            "waiting": [], "sleeping": [], "finished": [], "abandoned": []}}
-                """
-                let prepared = await DaemonClient.prepareFrame(frame, lastApplied: "",
-                                                               via: "test")
-                let p = try XCTUnwrap(prepared)
-                XCTAssertEqual(redrawn {
-                    client.apply(p.snapshot, normalized: p.normalized, via: "test")
-                }, [], "agents only, \(how)")
-                XCTAssertEqual(BoardVisible.sortsRun, 0, "agents only, \(how)")
-            }
+            let frame = """
+            {"generated_at": 11,
+             "agents": {"running": [{"session_id": "s1", "nickname": "n1",
+                                     "current_tool": "Edit", "idle_seconds": 1}],
+                        "waiting": [], "sleeping": [], "finished": [], "abandoned": []}}
+            """
+            let prepared = await DaemonClient.prepareFrame(frame, lastApplied: "",
+                                                           via: "test")
+            let p = try XCTUnwrap(prepared)
+            XCTAssertEqual(redrawn {
+                client.apply(p.snapshot, normalized: p.normalized, via: "test")
+            }, [], "agents only, \(how)")
+            XCTAssertEqual(BoardVisible.sortsRun, 0, "agents only, \(how)")
 
+            // The renames here add to the title, so no card changes places under
+            // a sort by name: a card that moves to another run of lines is
+            // built again.
             XCTAssertEqual(redrawn([ids[0]]) {
-                shown.cards[0].title = "A queued card, renamed"
+                shown.cards[0].title += ", renamed"
                 publish()
             }, [ids[0]], how)
             XCTAssertEqual(BoardQueueCell.bodyEvaluations, 1, how)
@@ -351,7 +389,7 @@ final class BoardQueueRowTests: XCTestCase {
             XCTAssertEqual(redrawn(epics ? left : []) { state.setShowsEpics(false) },
                            epics ? left : [], "hiding epics, \(how)")
             XCTAssertEqual(redrawn([ids[1]]) {
-                shown.cards[0].title = "Renamed while epics are hidden"
+                shown.cards[0].title += ", while epics are hidden"
                 publish()
             }, [ids[1]], "epics hidden, \(how)")
         }
@@ -374,6 +412,16 @@ final class BoardQueueRowTests: XCTestCase {
         let drawn = BoardQueueRow.drawn(cards, held: .init(order: order, since: Date()))
         XCTAssertEqual(drawn.map(\.card.id), order)
         XCTAssertEqual(drawn.map(\.place), [3, 2, 1])
+
+        // The lines come in runs of five, top to bottom, none lost or doubled.
+        let twelve = queue(12)
+        let runs = BoardQueueRow.trays(BoardQueueRow.drawn(twelve, held: nil))
+        XCTAssertEqual(runs.map(\.count), [5, 5, 2])
+        XCTAssertEqual(runs.flatMap { $0 }.map(\.card.id), twelve.map(\.id))
+        let back = Array(twelve.map(\.id).reversed())
+        let kept = BoardQueueRow.drawn(twelve, held: .init(order: back, since: Date()))
+        XCTAssertEqual(BoardQueueRow.trays(kept).flatMap { $0 }.map(\.card.id), back)
+        XCTAssertEqual(BoardQueueRow.trays([]).count, 0)
     }
 
     @MainActor

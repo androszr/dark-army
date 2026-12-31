@@ -797,7 +797,7 @@ line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, a
 `queue_column_supported` absent (an older Mac) draws the board as before.
 
 One group per project, the next card at the bottom, every card listed (`BoardQueueLine`, byte-equal on both clients, which also works out every move's
-`before_id`). On the Mac an update redraws only the cards it changed (`BoardQueueCell`). In the lines view a project's lines are built once they come within a screen of what is seen and then stay (`QueueLinesNear`); until then an empty space of their exact height. A card revealed, chosen or asking is drawn wherever it stands. A line says its place, `Next`, the card's marks and, for a card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out, drag
+`before_id`). On the Mac an update redraws only the cards it changed (`BoardQueueCell`). In the lines view a project's lines are built five at a time, once they come within a screen of what is seen, and then stay (`QueueLinesNear`); until then an empty space of their exact height. A card revealed, chosen or asking is drawn wherever it stands. A line says its place, `Next`, the card's marks and, for a card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out, drag
 and drop, a context menu and VoiceOver actions; a drop from Backlog or Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
 `queue_column_supported`, as is the phone's; the phone's move buttons are also absent without `queue_writable`.
 

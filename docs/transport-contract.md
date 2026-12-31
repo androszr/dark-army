@@ -32,7 +32,7 @@ answered as a sealed `err` with `ctr_expected`, everything else 403 in
 unconditionally (a different key from the relay's, with a different
 reason to exist), rides `begin_pairing`'s reply to the panel for the QR,
 is stored in `devices.json` with two home counters of its own
-(`note_home_recv_ctr` durable for `action` / `upload`,
+(`note_home_recv_ctr` durable for `action` / `upload` / `dictate`,
 `next_home_send_ctr` reserved), and dies with `unpair`. The three old
 plaintext routes — `GET /api/state`, `GET /api/usage`, `POST /api/action`
 — answer **426** in `HOME_UPDATE_REFUSAL`'s words and run nothing; no
@@ -424,7 +424,7 @@ rule.** `_read_request(reader, body_rule=None)` decides `(cap, timeout)`
 *after* the request line **and headers** are parsed; `None` keeps
 `MAX_BODY_BYTES` / `READ_TIMEOUT` for both callers, and `_lan_body_rule`
 widens this route **only for a header frame that verifies** (`X-Bob-Frame`
-opened under the channel's home key, kind `upload`, **without noting the
+opened under the channel's home key, kind `upload` or `dictate` (below), **without noting the
 counter** — the handler opens it again through `_home_open` and would
 otherwise refuse its own request as a replay) — the body is read before
 any handler runs, so a rule that did not open the frame would let a
@@ -455,6 +455,77 @@ deleting a staged file** — an abandoned staging folder is the 24 h orphan
 sweep's job. A folder holding only pictures is kept 30 days
 (`attachments.CHAT_PICTURE_KEEP_SECONDS`): a picture sent in a chat is named
 by no card and stays on screen.
+
+### A voice clip becomes words
+
+A paired device sends one sealed voice clip to `POST /api/upload` and gets
+its words back, turned into text on this Mac only (`dictation.py`,
+`ClipWords.swift`). The same door and lock as a picture: `X-Bob-Channel`,
+`X-Bob-Frame` and a `relay.seal_blob` body bound to the frame's id.
+
+**Request.** Frame kind `dictate`, header body `{"v": 1, "format":
+"pcm_s16le", "rate": 16000, "channels": 1, "bytes": N, "lang": "en-US"}`.
+`lang` is optional, a language tag of at most 16 characters. The blob is the
+raw little-endian samples; `N` is their length before sealing, even, 9,600
+(0.3 s) to 1,920,000 (60 s).
+
+**Reply.** A sealed `reply` in the upload's envelope. Success is `{"ok":
+true, "v": 1, "text": …, "lang": …, "on_device": true}`: one line of 1 to
+2,000 characters with no control characters, `lang` the one that was used.
+Otherwise `{"ok": false, "reason": …, "detail": <one sentence>}`:
+
+| Reason | Inner status | When |
+|---|---|---|
+| `bad_sound` | 400 | a header this Mac does not take, or a wrong length |
+| `not_opened` | 403 | the blob does not open under this frame |
+| `not_allowed` | 403 | the helper bot, whatever its Write grant |
+| `nothing_heard` | 409 | no words in the sound |
+| `not_on_device` | 409 | this Mac cannot do that language by itself |
+| `mic_consent` | 409 | speech recognition is not allowed for Dark Army |
+| `not_ready` | 409 | no panel to listen, it went away, or listening broke off midway |
+| `too_long` | 413 | the header says over 60 s, or over 2,000 characters |
+| `busy` | 429 | one clip is already in hand, or the person is talking at the Mac |
+| `timed_out` | 504 | no words within 40 s |
+
+**Limits, as plain facts.**
+
+- The larger body (1,920,000 + 1,024 bytes) is for a verified `dictate` frame
+  alone. A stranger and the bot keep 256 KB.
+- The bot gets `not_allowed` up to 256 KB; above that the connection closes
+  with no answer.
+- Over 60 s is `too_long` only when the header's `bytes` says so and the body
+  fits the cap. A larger body closes the connection unread, so the client
+  stops at 60 s itself.
+- The whole body must arrive within 20 s (a picture keeps 60 s).
+- Unlike a picture's captured header, a captured whole clip does open, so a
+  replay during its own flight may be heard again, its answer sealed, at worst
+  costing the real clip one `busy`.
+- The 40 s start when the body is in; the client counts its 45 s from the
+  last byte it sent.
+- With no `lang` the Mac uses its own language, never English instead. A
+  named language may be met by another region of it.
+- Only speech recognition is needed: no microphone is opened, and the Mac
+  never asks for a permission because of a remote request.
+- One listener at a time: another clip, or the person talking to Dark Army at
+  the Mac, is `busy`.
+- Words over 2,000 characters are refused, never cut.
+- A wrong format, an unknown `v`, a clip under 9,600 bytes and a malformed
+  `lang` are all `bad_sound`.
+- `board.dictation_supported` is in every sealed state, the one read away
+  from home and the bot's included. It says only that this Mac knows the
+  request; away from home the client must not offer it.
+
+**The private line.** The daemon hands the samples to the panel over the
+panel's stdin (`clip_words`, `clip_drop`), which no third process can read,
+and the words return on its stdout (`clip_words_done`). No route serves a
+voice and no file is made. Sound and words are held in memory and released on
+every way out; no log, event, access-log line or diary row holds them. They
+are released, not overwritten, and macOS may page memory to its encrypted
+swap: the promise is "not kept", not "wiped".
+
+**What it is not.** Not an action (on neither phone tuple), not on the relay,
+not a plain route. The counter is noted durably and the preverified-frame
+rule above applies.
 
 ## The parity verbs are on both phone tuples
 

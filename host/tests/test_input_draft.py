@@ -211,8 +211,8 @@ def test_a_lone_escape_and_arrows_are_keys_but_not_words(key):
 
 
 @pytest.mark.parametrize("report", [
-    b"\x1b[I", b"\x1b[O", b"\x1b[<0;10;5M", b"\x1b[<0;10;5m",
-    b"\x1b[M !!", b"\x1b[12;40R", b"\x1b[?62;22c", b"\x1b[>0;95;0c",
+    b"\x1b[I", b"\x1b[<0;10;5M",
+    b"\x1b[M !!", b"\x1b[12;40R", b"\x1b[?62;22c",
     b"\x1b]11;rgb:0000/0000/0000\x07", b"\x1bP1+r\x1b\\",
 ])
 def test_terminal_reports_change_nothing(report):

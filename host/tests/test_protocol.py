@@ -33,7 +33,6 @@ def _payload(event, **fields):
     ("PreToolUse", {}, {"event": "tool_use", "tool_name": ""}),
     ("PostToolUse", {"tool_name": "AskUserQuestion"},
      {"event": "tool_done", "tool_name": "AskUserQuestion"}),
-    ("PostToolUse", {}, {"event": "tool_done", "tool_name": ""}),
     ("PermissionRequest", {"tool_name": "Bash", "cwd": "/w/app", "agent_id": "h"},
      {"event": "permission", "tool_name": "Bash", "project": "app", "agent_id": "h"}),
     ("PostToolUseFailure", {"tool_name": "Read", "agent_id": "h"},

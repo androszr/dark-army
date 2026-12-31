@@ -35,10 +35,14 @@ struct AskWho {
         name = nickname.isEmpty ? item.title : nickname
     }
 
-    /// "pocket-weather · waiting 4 min".
-    static func place(_ item: PhoneInboxItem, now: Double, waiting: Bool) -> String {
+    /// "pocket-weather · waiting 4 min"; a permission ask names its card
+    /// after the project, as the Mac does.
+    static func place(_ item: PhoneInboxItem, snapshot: Snapshot,
+                      now: Double, waiting: Bool) -> String {
         let age = AskRules.waited(since: item.since, now: now)
-        return [item.project.isEmpty ? "Other" : item.project,
+        let card = item.wire == .permission
+            ? snapshot.board.card(forSession: item.sessionId)?.title ?? "" : ""
+        return [item.project.isEmpty ? "Other" : item.project, card,
                 age.isEmpty ? "" : (waiting ? "waiting " + age : age)]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -84,7 +88,7 @@ struct AskRow: View {
     private func row(now: Double) -> some View {
         let who = AskWho(item, snapshot: snapshot)
         let card = item.card(in: snapshot)
-        var lines = [AskWho.place(item, now: now, waiting: false)]
+        var lines = [AskWho.place(item, snapshot: snapshot, now: now, waiting: false)]
         if inFull {
             if !item.detail.isEmpty { lines.append(item.detail) }
             let mac = PhoneInbox.sentence(for: item, refusal: card?.dispatchError ?? "",
@@ -192,7 +196,8 @@ struct AskCard: View {
         let question = AskPress.question(session: item.sessionId, snapshot: snapshot)
         let shape = AskPress.shape(item, snapshot: snapshot)
         let place = placeOverride
-            ?? AskWho.place(item, now: now, waiting: item.wire != .permission)
+            ?? AskWho.place(item, snapshot: snapshot, now: now,
+                           waiting: item.wire != .permission)
         VStack(alignment: .leading, spacing: 6) {
             switch shape {
             case .pickOne:

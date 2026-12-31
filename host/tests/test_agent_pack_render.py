@@ -730,16 +730,25 @@ def test_the_manual_check_checker_renders_mirrors_and_is_allowed(profile):
 
 @pytest.mark.parametrize("profile", pack_render.PROFILES)
 def test_the_tests_first_helper_renders_mirrors_and_is_allowed(profile):
-    """`tests_first.py` ships beside `manual_check.py`: byte-equal to the
-    daemon's module, 0644, with its own allow row in every profile."""
+    """The tests-first helper, the proof helper and the page a test writer
+    reads ship on both trees, byte-equal to Dark Army's, 0644; each helper has
+    its own allow row, and the page stays short enough to be read."""
     mapping = _mapping(profile)
-    module = (_REPO / "host" / "dark_army_daemon" / "tests_first.py").read_bytes()
-    for key in (".claude/skills/buildidea/tests_first.py",
-                ".agents/skills/buildidea/tests_first.py"):
-        assert mapping[key] == module, key
-        assert key not in pack_render.executable_keys(mapping), key
+    own = ".claude/skills/buildidea/"
+    originals = {
+        "tests_first.py": (_REPO / "host/dark_army_daemon/tests_first.py").read_bytes(),
+        "proof.py": (_REPO / own / "proof.py").read_bytes(),
+        "references/good-tests.md":
+            (_REPO / own / "references/good-tests.md").read_bytes()}
+    keys = {tree + name: name for name in originals
+            for tree in (own, ".agents/skills/buildidea/")}
+    assert {key: mapping[key] for key in keys} == {
+        key: originals[name] for key, name in keys.items()}
+    assert not set(keys) & set(pack_render.executable_keys(mapping))
     rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
-    assert "Bash(python3 .claude/skills/buildidea/tests_first.py:*)" in rows
+    assert {"Bash(python3 .claude/skills/buildidea/tests_first.py:*)",
+            "Bash(python3 .claude/skills/buildidea/proof.py:*)"} <= set(rows)
+    assert len(originals["references/good-tests.md"]) <= 2000
 
 
 @pytest.mark.parametrize("profile", pack_render.PROFILES)

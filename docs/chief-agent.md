@@ -1880,7 +1880,9 @@ The person often talks to him from the Claude app, where the queue is not
 drawn (`plans/2026-12-22-waiting-command.md`). `/waiting`
 (`.claude/skills/waiting/SKILL.md`, `disable-model-invocation: true`, this
 checkout only, never in the agent pack), or any line asking what waits, makes
-him call `dark_army_waiting` with `action` `show`, `more` or `answer`.
+him call `dark_army_waiting` with `action` `show`, `more` or `answer`. In his
+chat on the Mac and the iPhone it is also the second row of the "/" list, sent
+at one press (`docs/comm-composer.md`).
 **There is no field for an answer.** `ChiefWaitingMixin`
 (`daemon_chief_waiting.py`, the pure half in `chief_waiting.py`) serves his
 session alone, proved by the channel's secret.
@@ -2078,7 +2080,15 @@ are not in the queue, so the sentence names them beside it ("Also 1 question on
 screen: answer it on the Mac or phone.", `open_asks_for_person`). He never
 states a number himself. One wait is told once: a session still waiting is a
 new `⏳ NEEDS YOU` line only when what it is stopped on changed
-(`chief.ask_ids`).
+(`chief.ask_ids`). A permission wait's words are `asks permission for <tool>:
+<command>` (the command on one line, clipped to 110 characters; on a
+channel-relayed ask it is read from `input_preview`, clipped or not, since that
+`description` is the model's own words, used only where no command can be
+read), the newest
+question's followed by `(and N more)` where several are open, under the card's
+title; its ids are all the open request ids, so a second question, and what is
+left after one is answered, are each told. The command is an agent's text:
+data, and it gives him no way to answer.
 `chief_queue_file` refuses a question whose folded words are already open
 (`chief.ALREADY_OPEN_REFUSAL`; two named cards or links are two decisions; a
 risky second filing raises the open item's lane to `risky` first),
