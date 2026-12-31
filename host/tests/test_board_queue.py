@@ -1662,54 +1662,95 @@ async def test_a_dependency_hold_in_one_project_leaves_another_alone(
     assert store.get(card["id"])["queue_state"] == "queued"
 
 
+def _fill(store, project, n, *, start, waiting_on=None, waiting_ids=None):
+    """`n` cards queued straight through the store. `waiting_on` makes each
+    wait on that card; `waiting_ids` collects the ids that wait."""
+    waiting_ids = set() if waiting_ids is None else waiting_ids
+    for i in range(n):
+        filler = _make(store, root=str(project), title=f"filler {start + i}")
+        if waiting_on:
+            store.update(filler["id"], {"blocked_by": waiting_on})
+            waiting_ids.add(filler["id"])
+        got, why = store.update(
+            filler["id"], {"queue_state": "queued",
+                           "queued_at": float(start + i)},
+            waiting_ids=waiting_ids)
+        assert got is not None, why
+    return waiting_ids
+
+
+def _one_agent_at_work(d, store, project):
+    running = _make(store, root=str(project), title="running")
+    store.update(running["id"], {"link_state": "live", "session_id": "s1",
+                                 "column_name": "in_progress"})
+    _hear(d, "s1")
+
+
 @pytest.mark.asyncio
-async def test_the_twenty_first_press_on_a_dependency_held_card_is_refused_in_the_stores_words(
+async def test_a_waiting_card_uses_no_place_and_the_twenty_first_ready_one_is_refused(
         daemon, project, monkeypatch):
-    """`MAX_QUEUED_PER_PROJECT` stands: a press on a full queue is refused with
-    the store's sentence and the card is left with no `queue_state`."""
     d, store = daemon
     opened: list = []
+    events: list = []
     _stub_spawn(d, monkeypatch, opened, project)
-    _dep, card = _dependent_pair(store, project)
-    for i in range(board_mod.MAX_QUEUED_PER_PROJECT):
-        filler = _make(store, root=str(project), title=f"filler {i}")
-        store.update(filler["id"], {"queue_state": "queued",
-                                    "queued_at": float(i + 1)})
+    monkeypatch.setattr(
+        d.analytics(), "track", lambda name, props=None, **_kw: events.append(
+            (name, dict(props or {}))))
+    _one_agent_at_work(d, store, project)
+    dep = _make(store, root=str(project), title="the foundation")
+    waiting = _fill(store, project, 5, start=1, waiting_on=dep["id"])
+    _fill(store, project, 15, start=6, waiting_ids=waiting)
+    a, b, w = (_make(store, root=str(project), title=t,
+                     plan_path=_plan(project, t, [f"host/{t}.py"]))
+               for t in ("a", "b", "w"))
+    store.update(w["id"], {"blocked_by": dep["id"]})
 
-    ok, detail = await d.dispatch_card(card["id"])
+    ok, detail = await d.dispatch_card(a["id"])
+    assert not ok and store.get(a["id"])["queue_state"] == "queued", detail
+    _fill(store, project, 4, start=30, waiting_ids=waiting)
+    ok, detail = await d.dispatch_card(b["id"])
     assert not ok
-    assert detail == (f"bob already has {board_mod.MAX_QUEUED_PER_PROJECT} "
-                      "cards queued")
-    assert store.get(card["id"])["queue_state"] == ""
+    assert detail == (
+        "bob has no free place in its queue: 20 cards are queued and ready "
+        "to start, and the limit is 20 for each project. A place comes free "
+        "when one starts or is taken out of the queue.")
+    assert store.get(b["id"])["queue_state"] == ""
+    assert b["id"] in d._queue_wanted
+
+    ok, detail = await d.dispatch_card(w["id"])
+    assert detail == _dependency_reason(["the foundation"], True)
+    assert store.get(w["id"])["queue_state"] == "queued"
+    ok, detail = await d.dispatch_card(a["id"])
+    assert "twentieth in line" in detail
     assert opened == []
+    assert [p for n, p in events if n == "queue_limit_met"] == [
+        {"outcome": "joined", "kind": "ready", "ready": 15, "waiting": 5},
+        {"outcome": "refused", "kind": "ready", "ready": 20, "waiting": 5},
+        {"outcome": "joined", "kind": "waiting", "ready": 20, "waiting": 5}]
 
 
 @pytest.mark.asyncio
-async def test_the_ninth_to_twentieth_press_queues_and_the_twenty_first_says_20(
+async def test_a_waiting_card_that_becomes_ready_keeps_its_place_past_a_full_queue(
         daemon, project, monkeypatch):
     d, store = daemon
     opened: list = []
     _stub_spawn(d, monkeypatch, opened, project)
-    cards = [_make(store, root=str(project), title=f"card {i}",
-                   plan_path=_plan(project, f"p{i}", ["host/a.py"]))
-             for i in range(22)]
-    ok, detail = await d.dispatch_card(cards[0]["id"])
-    assert ok, detail
+    dep = _make(store, root=str(project), title="the foundation")
+    waiting = _fill(store, project, 1, start=1, waiting_on=dep["id"])
+    (first,) = waiting
+    _fill(store, project, 20, start=2, waiting_ids=waiting)
+    store.update(dep["id"], {"column_name": "done"})
 
-    for n, card in enumerate(cards[1:21], start=1):
-        ok, detail = await d.dispatch_card(card["id"])
-        assert not ok
-        assert store.get(card["id"])["queue_state"] == "queued", (n, detail)
-
-    ok, detail = await d.dispatch_card(cards[21]["id"])
-    assert not ok
-    assert detail == "bob already has 20 cards queued"
-    assert store.get(cards[21]["id"])["queue_state"] == ""
-    # The repeat press names the place, to the end of the line.
-    for index, word in ((9, "ninth"), (20, "twentieth")):
-        ok, detail = await d.dispatch_card(cards[index]["id"])
-        assert detail == _already_queued_reason(index, True)
-        assert f"{word} in line" in detail
+    assert store.get(first)["queue_state"] == "queued"
+    assert d._queue_decision(store.cards(), active=set()) == [first]
+    lines = {e["project"]: e for e in d._build_board_state()["queue_lines"]}
+    assert (lines["bob"]["queued"], lines["bob"]["waiting"]) == (21, 0)
+    _one_agent_at_work(d, store, project)
+    late = _make(store, root=str(project), title="late",
+                 plan_path=_plan(project, "late", ["host/l.py"]))
+    ok, detail = await d.dispatch_card(late["id"])
+    assert not ok and "21 cards are queued and ready" in detail
+    assert store.get(late["id"])["queue_state"] == ""
 
 
 @pytest.mark.asyncio
@@ -2335,6 +2376,7 @@ def test_a_card_being_split_is_held_in_both_readers(daemon, project):
     cards = store.cards()
     held = d._dependency_held_ids(cards, set(), set())
     assert held == {split["id"]}
+    assert d._dependency_waiting_ids(cards, set(), set()) == set()
     assert d._queue_decision(cards, active=set()) == [behind["id"]]
     lines = [dict(c) for c in cards]
     d._publish_queue_places(lines, [], {})

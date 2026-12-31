@@ -46,6 +46,15 @@ struct NeedsYouView: View {
     @State private var ask: LookAsk?
     /// Quick decisions is pushed on this tab's stack.
     @State private var quickOpen = false
+    /// The last reading `StandingWatch` wrote; nil until its first.
+    @State private var standing: Standing?
+
+    /// What time alone changes on the page. Nothing publishes it.
+    private struct Standing: Equatable {
+        var silent: Bool
+        var states: [AskState]
+        var notes: [String]
+    }
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -54,10 +63,15 @@ struct NeedsYouView: View {
     private var snapshot: Snapshot { client.snapshot }
 
     var body: some View {
-        ClockReader(clock: client.clock) {
-            TimelineView(.periodic(from: .now, by: 5)) { context in
-                page(silent: MacSilent.now(client, at: context.date))
-            }
+        // The page's clock stands behind the list and never around it: a
+        // clock enclosing a `List` whose rows hold clocks of their own locks
+        // SwiftUI's layout for seconds on every update
+        // (`docs/machine-load.md`, *Rules that keep Dark Army quick*). The
+        // first frame reads the silence itself, so a silent Mac is said at
+        // once.
+        page(silent: standing?.silent ?? MacSilent.now(client, at: Date()))
+        .background {
+            StandingWatch(client: client, read: standingNow, standing: $standing)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Look.canvas)
@@ -77,6 +91,16 @@ struct NeedsYouView: View {
             // elsewhere.
             verdicts.keep(only: ids)
         }
+    }
+
+    /// What the watch compares: the silence, and each drawn entry's state and
+    /// line, which a taken answer and an old refusal change by time alone.
+    /// No time of day goes in, so an unchanged page writes nothing.
+    private func standingNow(silent: Bool) -> Standing {
+        let items = client.decisionItems.filter { !press.isHidden($0, client: client) }
+        return Standing(silent: silent,
+                        states: items.map { press.state($0, client: client) },
+                        notes: items.map { rowNote($0) ?? "" })
     }
 
     /// The list, or the empty page. While the Mac is silent both say so,
@@ -372,6 +396,31 @@ struct NeedsYouView: View {
             .foregroundStyle(ink)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 6)
+    }
+}
+
+/// The page's 5 s clock, alone behind it. It draws nothing and writes
+/// `standing` only when the reading differs, so the page is redrawn by a
+/// change and not by a tick.
+private struct StandingWatch<Value: Equatable>: View {
+    let client: PhoneClient
+    /// The reading, given whether the Mac is silent now.
+    let read: (Bool) -> Value
+    @Binding var standing: Value?
+
+    var body: some View {
+        ClockReader(clock: client.clock) {
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                Color.clear.onChange(
+                    of: read(MacSilent.now(client, at: context.date)),
+                    initial: true
+                ) { _, found in
+                    if standing != found { standing = found }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
