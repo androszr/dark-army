@@ -363,6 +363,13 @@ def test_needs_you_says_a_silent_mac_as_the_dashboard_does():
     assert "AskRules.emptyPage(" in needs
     assert "All clear" not in needs
     assert "MacSilentCard(client: client)" in _text("DashboardView.swift")
+    # The 5 s watch behind the list covers all that time alone changes: the
+    # silence, a taken answer giving its buttons back, an old refusal leaving.
+    watch = needs.split("private struct StandingWatch", 1)[1].split("\n}\n", 1)[0]
+    assert "TimelineView(.periodic(from: .now, by: 5))" in watch
+    assert "MacSilent.now(client, at: context.date)" in watch
+    read = needs.split("private func standingNow(", 1)[1].split("\n    }\n", 1)[0]
+    assert "press.state(" in read and "rowNote(" in read
 
 
 def test_the_held_notification_card_only_where_it_answers_and_keeps_undo():

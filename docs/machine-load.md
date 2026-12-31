@@ -120,6 +120,20 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   30 times a second, 23% of the window's work.
 - **A closed Settings window is empty**, and the list published for Lead Agents
   is looked at 2 s after a setting moved but 15 s after any other live update.
+- **On the phone, a clock never stands around a list.** A `TimelineView`
+  that encloses a `List` whose rows hold clocks of their own locks SwiftUI's
+  layout on every update. How often it ticks does not matter: Needs you had
+  one 5 s clock, and with 11 made-up entries the tap took 10,199 ms and every
+  answer from the Mac 4,515 ms; with the clock beside the list the tap from
+  a drawn Dashboard took 168 ms and an answer 9 ms (30 Dec 2026, simulator,
+  optimised build). The clock stands
+  behind the list and writes state only when what it reads has changed
+  (`StandingWatch` in `NeedsYouView.swift`). A fixed start in place of `.now`
+  does not help. The Agents page's clock stays around its list: its rows hold
+  no clock but the line shown during a pull, measured without a lock. A view
+  body count does not see this fault, so
+  `PhoneInboxTests.testMixedListRendersAtAccessibilityXXXL` counts the
+  instructions of an unchanged answer.
 - **A quiet phone check-in is one short line.** Moving figures travel together
   twice a minute and a board that did not change is not prepared again: under
   300 bytes quiet, under 70,000 for one changed agent

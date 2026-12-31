@@ -26,9 +26,53 @@ FAST_CLOCKS = {
 CLOCK = re.compile(r"TimelineView\((?:\.animation|AnimationTimelineSchedule\()"
                    r"(?:\(?minimumInterval:\s*([^,)]+))?")
 
+#: The phone files whose `TimelineView` may enclose a `List`, and why.
+CLOCKS_AROUND_A_LIST = {
+    # The Agents page: its rows hold no clock but the line shown during a
+    # pull to refresh, measured without a lock on 30 Dec 2026.
+    "FleetView.swift",
+}
+
 
 def _code(path: Path) -> str:
     return re.sub(r"^\s*//.*$", "", path.read_text(encoding="utf-8"), flags=re.M)
+
+
+def _closing(code: str, at: int) -> int:
+    """The index after the bracket that closes the one at `at`."""
+    pair = {"(": ")", "{": "}"}[code[at]]
+    depth = 0
+    for index in range(at, len(code)):
+        depth += (code[index] == code[at]) - (code[index] == pair)
+        if not depth:
+            return index + 1
+    return len(code)
+
+
+def _clock_holds_a_list(code: str) -> bool:
+    """Whether a `TimelineView`'s closure, or a function or property of the
+    same file that it names, draws a `List`."""
+    named: dict[str, list[str]] = {}
+    for found in re.finditer(r"\bfunc\s+(\w+)[^({]*\(|\bvar\s+(\w+)\s*:[^={\n]+(?=\{)", code):
+        start = _closing(code, found.end() - 1) if found.group(1) else found.end()
+        start = code.find("{", start)
+        if start >= 0:
+            named.setdefault(found.group(1) or found.group(2), []).append(
+                code[start:_closing(code, start)])
+    todo = []
+    for found in re.finditer(r"\bTimelineView\(", code):
+        start = code.find("{", _closing(code, found.end() - 1))
+        todo.append(code[start:_closing(code, start)])
+    seen: set[str] = set()
+    while todo:
+        body = todo.pop()
+        if re.search(r"\bList\s*[({]", body):
+            return True
+        for name in re.findall(r"(?<![\w.])(?:self\.)?([a-z]\w*)", body):
+            if name in named and name not in seen:
+                seen.add(name)
+                todo.extend(named[name])
+    return False
 
 
 def _code_py(path: Path) -> str:
@@ -55,6 +99,10 @@ def test_no_new_fast_clock():
         f"draws changes, or use LayerLoop ({RULES})")
     support = _code(PANEL / "CommComposerSupport.swift")
     assert "static let tick: TimeInterval = 0.5" in support
+    around = {p.name for p in PHONE.glob("*.swift") if _clock_holds_a_list(_code(p))}
+    assert around == CLOCKS_AROUND_A_LIST, (
+        f"{sorted(around ^ CLOCKS_AROUND_A_LIST)}: a clock around a list locks the phone's "
+        f"layout for seconds on every update; stand the clock beside the list ({RULES})")
 
 
 def test_the_decorations_stay_with_core_animation():
