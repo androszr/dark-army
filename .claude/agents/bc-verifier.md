@@ -149,10 +149,11 @@ is the folder `gate.sh venv` prints.
 |---|---|---|
 | Tests (closing pass; *Two passes*) | `cd host && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` (eight workers (`-n 8`), never one per core) | exit 0, or a `REUSE` your own `gate.sh reuse pytest-full` returned — or every red id classed `PRE-EXISTING` or `IN-FLIGHT` by `gate.sh classify` (note below). A `YOURS` id is a FAIL |
 | Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
-| Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before`, `not-first` or `inherited` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
+| Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before`, `never-ran`, `not-first` or `inherited` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
 | Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'` (closing pass; `gate.sh reuse swift` first) | exit 0, or a `REUSE` your own `gate.sh reuse swift` returned; first-pass `RERUN`: `AT THE FULL RUN` |
 | Phone simulator tests (only if `gate.sh phone` says `run`) | First pass: `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone --final && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse phone`, never a build. Closing: the same; `RERUN`: at most once, from root, on the name `bash .claude/skills/buildidea/gate.sh simulator-pick` prints, with no boot of your own (suite lock, longest tool timeout; `name=`, never `id=`): `python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- .claude/skills/buildidea/low-priority.sh sh -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath "<scratch>/build/phone"'`; a `LOCK TIMEOUT` (exit 75) is not a FAIL: start it again, it keeps its place. Nor is `SIMULATOR LOOPING` (exit 75, the phone kept crashing): once more on the one `simulator-pick` names; a phone of your own, never `simctl create`: `gate.sh simulator-own -- sh -c '<command>'`, the command naming it `-destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"` (the one `id=`; `reuse phone` refuses it). This form judges no crash (only `gate.sh run` does): on a red run with a new `SpringBoard-*.ips` for that iPhone in `~/Library/Logs/DiagnosticReports`, run it once more | `REUSE` or exit 0; first-pass `RERUN`: `AT THE FULL RUN`; `skip`: `skipped — CI's phone job` |
+| Test proof (when the card has new or changed tests) | *Test proof*, below | no `WEAK` test, save on the second pass |
 | No AppKit work off the main thread | `grep -rn 'run_coroutine_threadsafe' host/dark_army_menubar/ \| wc -l` then read each site | every daemon call from AppKit hops, and no `.result(` blocking wait on the AppKit thread |
 
 Tests, Panel and Phone run through `low-priority.sh`; CI runs at normal priority and is not to be changed. Priority is no part of a command's identity.
@@ -189,6 +190,35 @@ Notes on the standing checks, learned the hard way:
   colour in an offscreen image. If a criterion depends on any of those, it is a
   `MANUAL`, not a PASS you inferred from the code reading correctly.
 
+## Test proof
+
+The author of a test never proves it. Judge this card's tests by
+`.claude/skills/buildidea/references/good-tests.md`. Run every command from the
+project root; `--cwd` names the folder the tests run from.
+
+1. `python3 .claude/skills/buildidea/proof.py list --scratch "$SCRATCH"`, then
+   `python3 .claude/skills/buildidea/proof.py before --scratch "$SCRATCH" --cwd
+   <test folder> -- <test command>`.
+2. For each test not proven there, and each marked `reads_text`, riskiest
+   behaviour first: `python3 .claude/skills/buildidea/proof.py plant --scratch
+   "$SCRATCH" --cwd <test folder> --file <changed product file> --old '<text>'
+   --new '<mistake>' --aim <test> -- <command>`.
+   Say what a person would see go wrong; if you cannot, it is no mistake. A
+   `reads_text` test also needs `--harmless` (reword or rename what it reads).
+   Where the runner prints no passing names (Blood), the command names the test.
+3. `python3 .claude/skills/buildidea/proof.py report --scratch "$SCRATCH"`, with
+   `--weak <id>=fixed_wait|own_copy` for what you read yourself, `--unproven
+   <id>=no_safe_mistake` where no mistake is honest and `--promise <id>` where
+   the text is itself the promise. Quote its lines under your table.
+
+A `WEAK` test is a FAIL row naming it and the reason; `NOT PROVEN` is not.
+Where `$SCRATCH/proof.json` was there before you began, this is the second
+pass: prove only the repaired tests, and one still weak is `WEAK, left for the
+review`, no FAIL. Taking that new test out always settles it (check a criterion
+that rested on it yourself). Only this card's new and changed tests are judged:
+never ask for an older or protected test to go, a higher limit or a skipped
+check.
+
 ## Output
 
 ```
@@ -219,7 +249,7 @@ where the criterion needs a real screen or a real user.
 When the plan has tests, add one more line under the table:
 
 ```
-Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE / INHERITED — <one sentence naming the tests and whether they pass now>
+Tests first: RED BEFORE / NEVER RAN / NOT FIRST / NOT RECORDED / NONE / INHERITED — <one sentence naming the tests and whether they pass now>
 ```
 
 `RED BEFORE` is the helper's `red-before`; `NONE` carries its reason; `INHERITED`: an earlier run left the product files. It is a

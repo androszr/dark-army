@@ -522,7 +522,13 @@ after a confirmed press per project.
   row (`Bash(python3 .claude/skills/buildidea/manual_check.py:*)`). `tests_first.py`
   ships the same way (`host/dark_army_daemon/tests_first.py`, three byte copies
   pinned by `test_tests_first.py`, allow row
-  `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). The starter
+  `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). Two more files
+  ship: `skills/buildidea/proof.py` (byte copy of Dark Army's, allow row
+  `Bash(python3 .claude/skills/buildidea/proof.py:*)`) and the page
+  `skills/buildidea/references/good-tests.md`, at most 2,000 bytes; the
+  template's `AGENTS.md` sends writers to it. A project without the page gets
+  the rule in Dark Army's words at Start (`dispatch.GOOD_TESTS_ORDERS`), and
+  every review reads the new tests first (`dispatch.NEW_TESTS_ORDERS`). The starter
   block gains `/manual-check/` after `/scout/`, anchored; offer-once, so a
   project already offered `/scout/` receives it on its next launch resync.
 - **The improvement loop ships with the pack.**

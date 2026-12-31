@@ -145,6 +145,10 @@ rules hold in every profile:
   still tolerated on load; a migration is additive.
 - **The plan is not a file to change.** Never list the plan's own path or its Status line in `## Files to change`, and never write an acceptance criterion about it. The implement run sets `Status: implemented` at the handoff, at the main checkout's `plan_path` (`references/implement.md`, Phase 7). The file is git-ignored, so no delta a reviewer diffs contains it.
 
+- **Tests.** `## Test plan` names behaviours
+  `.claude/skills/buildidea/references/good-tests.md` allows,
+  or says `no good test possible: <reason>`.
+
 {{PLANNER_RULES}}
 
 ## A screen change and the taste canvas

@@ -50,6 +50,11 @@ The gates are the rows of the **Identity table** in `docs/context.md`. All of
 them pass before any handoff, in the order the table lists them. No agent
 brief names a gate command; they all read the table.
 
+## Tests
+
+Before you write or judge one, read
+`.claude/skills/buildidea/references/good-tests.md`.
+
 ## How a request becomes work
 
 An explicit request to work directly or avoid skills overrides the default
