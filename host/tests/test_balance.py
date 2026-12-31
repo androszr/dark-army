@@ -130,11 +130,11 @@ def _sample_project(root: Path) -> Path:
     return root
 
 
-def _pytest_sample(root: Path, *args: str, timeout: float = 120):
+def _pytest_sample(root: Path, *args: str, workers: int = 2, timeout: float = 120):
     """The sample's run, and each (test, worker) it wrote down."""
     log = root / "ran.log"
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
-    env.update(SAMPLE_LOG=str(log), DARK_ARMY_TEST_WORKERS="2")
+    env.update(SAMPLE_LOG=str(log), DARK_ARMY_TEST_WORKERS=str(workers))
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *args],
                           cwd=root, env=env, capture_output=True, text=True, timeout=timeout)
     return done, [line.split() for line in log.read_text().splitlines()]
@@ -158,14 +158,63 @@ def test_the_project_runs_without_xdist(tmp_path):
     assert _run_sample(root, "-p", "no:xdist") == {"-"}
 
 
-def test_a_dead_worker_ends_the_run_with_its_test_named_and_the_rest_run(tmp_path):
+#: Three files whose second test kills its worker, all at about the same moment.
+#: The first replacement hands in its list of tests while the other two are
+#: known but still reading their own. Every wait is for a file, with an end.
+DYING = """
+import os
+import time
+from pathlib import Path
+
+from tests.test_long import note
+
+ME = os.environ["PYTEST_XDIST_WORKER"]
+SIGNS = Path(os.environ["SAMPLE_LOG"]).parent
+
+
+def say(what):
+    (SIGNS / ("said-" + what)).touch()
+
+
+def wait_for(*signs):
+    end = time.monotonic() + 15
+    while not all((SIGNS / ("said-" + sign)).exists() for sign in signs):
+        assert time.monotonic() < end, signs
+        time.sleep(0.02)
+
+
+if ME == "gw3":
+    wait_for("gw4-reads", "gw5-reads")
+elif ME in ("gw4", "gw5"):
+    say(ME + "-reads")
+    wait_for("carried-on")
+
+
+def test_first():
+    note("first_%(name)s")
+    say("%(name)s")
+    wait_for("a", "b", "c")
+
+
+def test_dies():
+    note("dies_%(name)s")
+    os._exit(1)
+
+
+def test_after():
+    note("after_%(name)s")
+    say("carried-on")
+"""
+
+
+def test_workers_dying_together_are_named_once_and_the_rest_still_runs(tmp_path):
     root = _sample_project(tmp_path)
-    (root / "tests" / "test_dies.py").write_text(
-        "import os\nimport time\n\nfrom tests.test_long import note\n\n"
-        "def test_first():\n    note('first')\n\n"
-        "def test_last():\n    note('last')\n    time.sleep(0.5)\n    os._exit(1)\n")
-    done, rows = _pytest_sample(root, "-n", "2", "--dist", "loadfile", timeout=60)
+    for name in "abc":
+        (root / "tests" / ("test_dies_%s.py" % name)).write_text(DYING % {"name": name})
+    done, rows = _pytest_sample(root, "-n", "3", "--dist", "loadfile", workers=3, timeout=60)
     assert done.returncode == 1, done.stdout + done.stderr
-    failed = [line for line in done.stdout.splitlines() if line.startswith("FAILED ")]
-    assert len(failed) == 1 and "tests/test_dies.py::test_last" in failed[0], done.stdout
-    assert sorted(name for name, _ in rows) == sorted(NAMES + ["first", "last"])
+    failed = sorted(line.split()[1] for line in done.stdout.splitlines()
+                    if line.startswith("FAILED "))
+    assert failed == ["tests/test_dies_%s.py::test_dies" % name for name in "abc"], done.stdout
+    assert sorted(name for name, _ in rows) == sorted(
+        NAMES + ["%s_%s" % (what, name) for what in ("first", "dies", "after") for name in "abc"])

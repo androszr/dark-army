@@ -792,7 +792,9 @@ with the reason written beside it. A file nobody lists runs as before.
 is replaced, and `SharedLongFiles` hands on what it had left: the test that was
 running is reported failed by name and not run again, and no helper is left
 holding a single test, which it would wait on for ever (xdist 3.8.0 starts a
-test only once it knows the next one). `--max-worker-restart 0` was not used: a
+test only once it knows the next one). Helpers that die together are each
+replaced; one still reading its tests is given work once it has read them, where
+xdist would end the run with an internal error. `--max-worker-restart 0` was not used: a
 helper dying before its first test then gives `no tests ran` with exit 0, and
 after a later death the rest never runs while the summary names one failure,
 which the merge check could run again alone and pass. A test going longer than

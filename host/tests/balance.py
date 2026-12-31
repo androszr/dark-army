@@ -120,7 +120,17 @@ def scheduling(base):
                 self._reschedule(other)
             return crashed[1]
 
+        def add_node_collection(self, node, collection):
+            super().add_node_collection(node, collection)
+            if node not in self.registered_collections:  # it could be given nothing
+                raise RuntimeError("a replacement worker found other tests than the first ones")
+
         def _reschedule(self, node):
+            # Workers that die together: one replacement is ready while another
+            # still reads its tests. That one gets work when it has read them;
+            # xdist would end the whole run on a KeyError here.
+            if node not in self.registered_collections:
+                return
             super()._reschedule(node)
             # Each turn hands out a unit or tells the worker to stop.
             while (not node.shutting_down
