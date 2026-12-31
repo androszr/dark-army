@@ -187,8 +187,9 @@ class ChiefConfirmMixin:
             return False, PRESS_REFUSAL
         ending = self.__dict__.get("_confirm_settled", {}).get(ask_id)
         if ending is not None:
-            return (await ending if isinstance(ending, asyncio.Future)
-                    else ending)
+            # Shielded: a repeat that goes away must not cancel the press.
+            return (await asyncio.shield(ending)
+                    if isinstance(ending, asyncio.Future) else ending)
         if option not in (1, 2):
             return False, "pick one of the options"
         taken = self._confirm_take(ask_id)

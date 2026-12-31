@@ -2094,7 +2094,8 @@ opens a clause (line start, after `, ; . :`, or `and`, `both`, `to`, `for`,
 is in its label or detail or is filler; a lone yes or no fits only an option
 that begins that way; `recommend`, `reco` and `suggest` mean option 1, or the
 one whose label says recommended. Letters and words must agree: `6A no`, `6A
-but only tomorrow`, `5A 5B` and any `?` ask back. When no option fits, an
+but only tomorrow`, `5A 5B`, any `?` and a line that opens with `is` or `would` ask
+back. When no option fits, an
 ordinary question named by number takes the words; a risky one asks back unless
 `N:` was typed; a closed one always asks back. A question without options takes
 the words after its number verbatim. `all`, `both` and `every` cover each

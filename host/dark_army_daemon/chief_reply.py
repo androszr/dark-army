@@ -62,6 +62,8 @@ _VERBS = frozenset("skip raise hold keep drop close approve ship merge".split())
 _HOLLOW = frozenset("of them the it that this and to for on a an".split())
 #: Beside two or more questions, these may mean only one of them.
 _EITHER = frozenset(("one", "pick", "choose", "just"))
+#: A line that opens like this asks, with or without its question mark.
+_QUESTIONING = frozenset(("is", "would"))
 #: Lines that only keep company: after an answer they change nothing.
 _COURTESY = frozenset(("cheers", "go ahead", "that's it", "thats it",
                        "no rush", "no problem", "no worries", "don't worry",
@@ -609,7 +611,7 @@ def _one_line(text: str, listed: dict) -> Reading:
         return Reading()
     named, unknown = _codes(line, listed)
     asks = [_ask("unknown", [n]) for n in unknown]
-    if "?" in line.low:
+    if "?" in line.low or line.low.split()[0] in _QUESTIONING:
         numbers = sorted({item[2] for item in named})
         asks += [_ask("choice", [n]) for n in numbers]
         if not asks and _content(_tokens(line.low)):

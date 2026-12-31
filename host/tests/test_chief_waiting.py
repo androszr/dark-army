@@ -22,8 +22,7 @@ import pytest
 
 from dark_army_daemon import (channel_server, chief, chief_confirm, chief_reply,
                               chief_waiting, devices, lead_permission, paths,
-                              steering,
-                              waiting_numbers)
+                              steering, waiting_numbers)
 from dark_army_daemon.api_server import BOT_CHIEF_REFUSAL, ApiServer
 from tests.test_chief_agent import _pool, chief_checkout  # noqa: F401
 from tests.test_mission_control import (  # noqa: F401 — fixtures
@@ -2247,6 +2246,8 @@ def test_plain_words_are_read_by_fixed_rules():
     refused("5A 5B")
     refused("6A?")
     refused("what does 5A mean?")
+    refused("is 5A ok")
+    refused("would 5A be right")
     refused("all except 5")
     refused("1A 2B")
     refused("2: B")
