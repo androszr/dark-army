@@ -12,7 +12,7 @@ enum WindowBannerRules {
     enum Action: Equatable {
         case restart, openLog, turnOnStarting, stopSpeedUp(root: String)
         case rebuild, relayAddress, enrol(root: String), notificationSettings
-        case resume(root: String), showPaused
+        case resume(root: String), showPaused, quiet(op: String)
     }
 
     struct Button: Equatable {
@@ -41,6 +41,8 @@ enum WindowBannerRules {
         var speedUpLine = ""
         var speedUpRoot = ""
         var speedUpStopWritable = false
+        var quiet = QuietTime()
+        var quietWritable = false
         var canRebuild = false
         var buildStale = false
         var rebuilding = false
@@ -62,6 +64,7 @@ enum WindowBannerRules {
             a.silentSince == b.silentSince && a.startingOff == b.startingOff
                 && a.speedUpLine == b.speedUpLine && a.speedUpRoot == b.speedUpRoot
                 && a.speedUpStopWritable == b.speedUpStopWritable
+                && a.quiet == b.quiet && a.quietWritable == b.quietWritable
                 && a.canRebuild == b.canRebuild && a.buildStale == b.buildStale
                 && a.rebuilding == b.rebuilding && a.rebuildOutcome == b.rebuildOutcome
                 && a.rebuildError == b.rebuildError
@@ -103,6 +106,15 @@ enum WindowBannerRules {
                 id: "cannot_start", kind: "cannot_start", tone: .warning,
                 title: "Dark Army is not allowed to start sessions",
                 buttons: [Button(title: "Turn on", action: .turnOnStarting, verb: "fix")]))
+        }
+        if facts.quiet.state != "off", !facts.quiet.line.isEmpty {
+            out.append(Banner(
+                id: "quiet", kind: "", tone: .plain, title: facts.quiet.line,
+                detail: facts.quiet.detail,
+                buttons: facts.quietWritable
+                    ? QuietTimeRules.running(facts.quiet.state).map {
+                        Button(title: $0.title, action: .quiet(op: $0.op), verb: "")
+                    } : []))
         }
         if !facts.speedUpLine.isEmpty {
             out.append(Banner(
@@ -223,6 +235,8 @@ struct WindowBanners: View {
             facts.speedUpRoot = sped.root
             facts.speedUpStopWritable = snap.board.speedUpStopWritable
         }
+        facts.quiet = snap.board.quietTime
+        facts.quietWritable = snap.board.quietTimeWritable
         facts.canRebuild = context.canRebuild
         facts.buildStale = context.buildStale
         facts.rebuilding = context.settings.rebuilding
@@ -301,6 +315,8 @@ struct WindowBanners: View {
             run(banner.id) { await client.enrollProject(root) }
         case .resume(let root):
             run(banner.id) { await client.boardMergeTripResume(root: root) }
+        case .quiet(let op):
+            run(banner.id) { await client.quietTime(op: op) }
         case .showPaused:
             pausedOpen = true
             expanded = true

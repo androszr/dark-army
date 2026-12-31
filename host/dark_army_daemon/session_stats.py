@@ -2398,6 +2398,7 @@ WAITING_HYSTERESIS_SECONDS = 3.0
 def categorize(
     state_name: Optional[str], subagents_count: int, has_notification: bool,
     *, seconds_since_event: Optional[float] = None, with_who: bool = False,
+    paused: bool = False,
 ) -> str:
     """Bucket a session for the menu: waiting (needs the human) > running
     (actively working) > sleeping (idle).
@@ -2417,7 +2418,12 @@ def categorize(
 
     `with_who`: the session's question is with a Lead or the Chief Agent
     (`lead_route.py`), so it asks nobody else for anything — quiet unless it
-    is working. A permission prompt is the caller's to except."""
+    is working. A permission prompt is the caller's to except.
+
+    `paused`: quiet time stopped it at its next step (`docs/quiet-time.md`);
+    it rests until Dark Army carries it on."""
+    if paused:
+        return "sleeping"
     if with_who and state_name not in ("working", "thinking"):
         return "sleeping"
     if has_notification or state_name in ("waiting", "error"):

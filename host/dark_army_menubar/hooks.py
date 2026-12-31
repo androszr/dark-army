@@ -125,7 +125,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-31-helper-hold
+    # NOTIFY_SCRIPT_VERSION: 2026-12-31-quiet-time
 
     import hashlib
     import json
@@ -1702,6 +1702,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     # How a line Dark Army itself puts into a session opens. Nobody typed it.
     _OWN_PROMPTS = ("BRIEFING from Dark Army", "AUTOPILOT:", "ANALYTICS REVIEW ",
                     "Goal thread: ", "From Dark Army, for the card",
+                    "Quiet time is over",
                     "From Dark Army, about the deploy you pressed",
                     "From Dark Army, a note from ",
                     "From Dark Army, the answer from ")
@@ -1956,6 +1957,108 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
                 return True
 
 
+    def _quiet_active(record, now):
+        """`quiet_time.active`, copied: this file imports nothing of ours."""
+        if not isinstance(record, dict):
+            return False
+        start, until = record.get("start"), record.get("until")
+        for value in (start, until):
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or value != value or abs(value) == float("inf")):
+                return False
+        return start <= now < until and until - now <= 86400
+
+
+    def _quiet_record():
+        """The quiet-time record on disk, or None where it cannot be read."""
+        try:
+            with open(os.path.join(os.path.expanduser("~/.dark-army"),
+                                   "quiet-time.json")) as handle:
+                return json.load(handle)
+        except (ValueError, OSError):
+            return None
+
+
+    def _quiet_note(folder, name, note):
+        """One small file for the daemon, readable by this user alone."""
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        fd = os.open(os.path.join(folder, name),
+                     os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(json.dumps(note))
+
+
+    def _quiet_time(hook, msg):
+        """The stop for this tool call while quiet time is on, or None
+        (docs/quiet-time.md). Only a Claude session Dark Army started, in an
+        enrolled project, that is not the Chief Agent, not finishing a landing
+        run, and not one the person has just typed into."""
+        prompt = msg.get("hook") == "UserPromptSubmit"
+        if not prompt and msg.get("event") != "tool_use":
+            return None
+        if msg.get("provider") != "claude" or not msg.get("key"):
+            return None
+        state = os.path.expanduser("~/.dark-army")
+        record = _quiet_record()
+        now = time.time()
+        if not _quiet_active(record, now):
+            return None
+        sid = str(msg.get("session_id") or "")
+        name = re.sub("[^A-Za-z0-9_-]", "", sid)[:128]
+        if not name:
+            return None
+        folder = os.path.join(state, "quiet-sessions")
+        quiet_id = str(record.get("id") or "")
+        if prompt:
+            # A person's prompt is a pass until quiet time ends; a machine's
+            # or Dark Army's takes it back.
+            if (msg.get("machine_prompt") or msg.get("own_prompt")
+                    or msg.get("peer_prompt")):
+                try:
+                    os.unlink(os.path.join(folder, name + ".pass"))
+                except OSError:
+                    pass
+            else:
+                _quiet_note(folder, name + ".pass", {"quiet_id": quiet_id})
+            return None
+        stamp = _ORIGIN.split("|")
+        if not _ORIGIN:
+            return None
+        if _get(hook, "agent_type") == "chief-agent":
+            # His helpers' calls carry the helper's own type, not his: they
+            # go by the session's pass.
+            try:
+                _quiet_note(folder, name + ".pass", {"quiet_id": quiet_id})
+            except OSError:
+                pass
+            return None
+        finishing = record.get("finishing")
+        if (stamp[0] in ("review", "maintenance") and len(stamp) > 1
+                and isinstance(finishing, list) and stamp[1] in finishing):
+            return None
+        try:
+            with open(os.path.join(folder, name + ".pass")) as handle:
+                if json.load(handle).get("quiet_id") == quiet_id:
+                    return None
+        except (OSError, ValueError, AttributeError):
+            pass
+        until = time.strftime("%H:%M", time.localtime(record["until"]))
+        words = ("Quiet time until " + until + ". Dark Army will carry this "
+                 "session on; this call was paused, not finished.")
+        msg["quiet_paused"] = True
+        try:
+            _quiet_note(folder, name + ".json",
+                        {"session_id": sid, "at": now, "quiet_id": quiet_id})
+        except OSError:
+            pass
+        return json.dumps({
+            "continue": False, "stopReason": words,
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": words}})
+
+
     # A helper that stops to wait for its own background command loses its
     # cached prompt after five quiet minutes and pays to write it all again.
     # Holding the end of its turn makes it answer one word about every four
@@ -2195,7 +2298,9 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
                 or msg.get("provider") != "claude" or not msg.get("key")
                 or not agent
                 or os.environ.get("CLAUDE_CODE_ENTRYPOINT") != "cli"
-                or os.path.exists(HOLD_OFF_PATH)):
+                or os.path.exists(HOLD_OFF_PATH)
+                # An agent Dark Army started rests: no word every four minutes.
+                or (_ORIGIN and _quiet_active(_quiet_record(), time.time()))):
             return None
         waits = _hold_waits(hook, agent)
         if waits is None:
@@ -2282,6 +2387,13 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             if _run_permission_broker(hook, msg):
                 return
 
+        # Before the send, so the pause rides this message. Any error is no
+        # pause: a session is never stopped by a broken file.
+        try:
+            pause = _quiet_time(hook, msg)
+        except Exception:
+            pause = None
+
         delivered = False
         try:
             with _hook_connect(3.0) as sock:
@@ -2290,7 +2402,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         except (OSError, ValueError):
             pass
 
-        refusal = _wait_refusal(hook, msg)
+        refusal = pause or _wait_refusal(hook, msg)
         if refusal:
             print(refusal)
             return

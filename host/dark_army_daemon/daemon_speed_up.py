@@ -400,6 +400,8 @@ class SpeedUpMixin:
         `_flush_goal_starts`. Re-reads nothing it trusts: `refine_card` and
         `dispatch_card` each re-run their own guards under `_dispatch_lock`,
         and nothing here skips the plan gate or replays a queue."""
+        if self._quiet_hold():
+            return
         decision, self._speed_up_decision = self._speed_up_decision, None
         if not decision:
             return

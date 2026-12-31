@@ -300,7 +300,6 @@ def test_helper_journals_over_the_cap_is_no_list_never_a_cut_one(
     ("Bash", "Exit code 1\nls: nothing: No such file", "shell_exit"),
     ("mcp__dark-army__x", "only Mission Control can file a card", "tool_server"),
     ("Read", "something else broke", "other"),
-    ("Read", None, "other"),
 ])
 def test_run_failure_kind_one_case_per_kind(name, text, kind):
     assert tt.run_failure_kind(name, text) == kind

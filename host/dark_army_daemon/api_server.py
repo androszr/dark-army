@@ -60,6 +60,7 @@ from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import unquote, parse_qs
 
+from . import quiet_time
 from . import cpu_watch
 from . import github_remote
 from . import cost_breakdown
@@ -5302,7 +5303,11 @@ class ApiServer:
                      # lines*). **Loopback only**: on neither LAN_ACTIONS,
                      # REMOTE_ACTIONS nor _LAN_BOARD, because the notes are
                      # the person's words about code and ride no phone door.
-                     "board_line_notes")
+                     "board_line_notes",
+                     # The moon beside the board: start, end or lengthen
+                     # quiet time (`docs/quiet-time.md`). Loopback only, on
+                     # neither phone tuple (stage 3).
+                     "board_quiet_time")
 
     #: The phone writes, and the whole set of them. Named here rather than
     #: matched with a prefix: a prefix test would enrol whatever a future
@@ -6456,7 +6461,12 @@ class ApiServer:
             return (200 if ok else 409), "application/json", json.dumps(
                 {"ok": ok, "detail": detail or ""}).encode()
         if action in self.REVIEW_ACTIONS or action in self.DEPLOY_ACTIONS:
-            return await self._review_run(action, payload)
+            # A deploy kept over quiet time remembers which phone asked.
+            pressed = quiet_time.PRESSED_BY.set(device_id)
+            try:
+                return await self._review_run(action, payload)
+            finally:
+                quiet_time.PRESSED_BY.reset(pressed)
         if action == "stop_session" and payload.get("session_id") \
                 and not isinstance(payload["session_id"], str):
             return 400, "application/json", b'{"error":"bad session id"}'
@@ -8820,6 +8830,12 @@ class ApiServer:
                 by, lambda: self._daemon.start_project(root), root=root)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
+        if action == "board_quiet_time":
+            # No card: above the `no card_id` line.
+            ok, detail = await self._daemon.quiet_time_set(
+                str(payload.get("op") or ""), payload)
+            return (200 if ok else 409), "application/json", json.dumps(
+                {"ok": ok, "detail": detail}).encode()
         if action == "board_merge_trip_resume":
             # Project-scoped, so above the `no card_id` line for
             # `board_start_project`'s reason. Always `{ok, detail}`: 409 with

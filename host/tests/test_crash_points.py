@@ -213,6 +213,16 @@ async def _limit_resume(w: World, variant: str):
         await future
 
 
+async def _quiet_resume(w: World, variant: str):
+    """Quiet time's carry-on line to a paused session."""
+    w.d._session_states["sess-1"] = {
+        "state": "idle", "pid": 4242, "quiet_paused_at": time.time(),
+        "origin": "card|c|main"}
+    w.d._prompts_by_session = lambda: {}
+    await w.d._steer("quiet_resume", "sess-1", {},
+                     work=lambda: w.d._quiet_resume_now("sess-1"))
+
+
 async def _account_handoff(w: World, variant: str):
     """The hand-off's three journalled steps on one action: the ask typed
     into the old session, the successor's spawn, the old terminal's close."""
@@ -265,6 +275,7 @@ SCENARIOS = {
     "steer": _steer,
     "limit_resume": _limit_resume,
     "account_handoff": _account_handoff,
+    "quiet_resume": _quiet_resume,
 }
 
 #: (kind, variant) -> how many commits the scenario makes. A step added to an
@@ -283,6 +294,7 @@ POINTS = {
     ("steer", "reply"): 4,
     ("limit_resume", "once"): 2,
     ("account_handoff", "once"): 6,
+    ("quiet_resume", "once"): 2,
 }
 
 CASES = [(kind, variant, point)
@@ -451,6 +463,10 @@ def _kind_invariants(fresh, w, kind, variant, point, phase, step, cid):
         assert len(_diary(fresh, "action_interrupted")) == (
             1 if phase == "intent" else 0)
         assert fresh.d._limit_resume_queue == []
+    elif kind == "quiet_resume":
+        # Never typed again by recovery; an open intent is logged.
+        assert len(_diary(fresh, "action_interrupted")) == (
+            1 if phase == "intent" else 0)
     elif kind == "account_handoff":
         # Never asked, spawned or closed again by recovery; an open intent is
         # logged as interrupted, a settled one is not.

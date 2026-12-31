@@ -1932,6 +1932,11 @@ HELD_FOR_RESTART_NOTE = ("Dark Army is about to rebuild and restart; this "
 HELD_FOR_RESTART_LINE = "Waiting for Dark Army's restart"
 BATCH_HELD_REFUSAL = ("Dark Army is rebuilding and will restart; press Merge "
                       "again once it is back.")
+# The same hold while quiet time is on (`docs/quiet-time.md`).
+HELD_FOR_QUIET_NOTE = "Quiet time: this merge runs right after it ends."
+HELD_FOR_QUIET_LINE = "Waiting for quiet time to end"
+QUIET_BATCH_REFUSAL = ("Quiet time is on; press Merge again once it has "
+                       "ended.")
 
 
 # --- several cards as one review and one landing -----------------------------

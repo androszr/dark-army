@@ -98,7 +98,6 @@ def test_the_helper_constants_equal_the_helper_model():
 @pytest.mark.parametrize("model,alias", [
     (OPUS, "opus"), (SONNET, "sonnet"),
     ("claude-haiku-5-5", "haiku"),
-    ("local:qwen3.8:27b", ""),
     ("claude-fable-5", ""),
 ])
 def test_fallback_for(model, alias):

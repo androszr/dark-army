@@ -95,6 +95,9 @@ anonymous `distinct_id`.
 | `merge_trip_raised` | a project's merges keep stopping and its automatic starts pause (diary `merge_trip`) | `count`, `state` | How often does a project pause because its merges keep conflicting, and is it conflicts or failed checks? | mapped |
 | `merge_trip_resumed` | a person presses Resume on a paused project (diary `merge_trip_resumed`) | `duration_seconds`, `count` | How long does a paused project wait for Resume? | mapped |
 | `merge_trip_healed` | a paused project's automatic starts resume by themselves (diary `merge_trip_healed`) | `duration_seconds`, `count` | How often does a pause end by itself, after how long, and does the project pause again soon after? | mapped |
+| `quiet_time_started` | a person turns quiet time on (daemon) | `length` (`1h` / `2h` / `4h` / `8h` / `morning` / `between`), `by` (`mac`), `later` (bool) | How long do people ask for quiet, and do they set it ahead? | live |
+| `quiet_time_ended` | quiet time ends (daemon) | `why` (`time` / `ended_early` / `damaged`), `minutes`, `paused` | Is it ended early, and how many agents was it resting? | live |
+| `quiet_time_resumed` | the last agent paused by quiet time has been dealt with (daemon) | `resumed`, `unreachable`, `minutes` | Does every paused agent carry on by itself, and how long does that take? | live |
 | `branch_merge_all_started` | a person presses Review & merge all on a project's unmerged branches (diary `branch_merge_all`) | `count` | Do people clear a pile of loose branches in one press, and how big is the pile? | mapped |
 | `autopilot_merge_started` | a running goal presses Review & merge itself | — | How much merging does autopilot do? | mapped |
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |

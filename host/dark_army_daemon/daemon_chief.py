@@ -1203,6 +1203,10 @@ class ChiefMixin:
         was given, `[]`: no cards), `card` a milestone's own. A milestone
         with `[]` is a take-back notice. It also ends the tab's follow-up
         window (`_chief_follow_up`)."""
+        if self._quiet_hold():
+            # Typed, it would read as the person's prompt and pass the pause.
+            # Answered as an unsent draft is: every caller keeps the line.
+            return False, session_io.PTY_DRAFT_REFUSAL
         row = self._chief_row(sid)[0] or {}
         # Read before the message is typed: the reply turn is then the one
         # prompt after it (+1), a Lead's own background check-in a later one.
@@ -1437,6 +1441,11 @@ class ChiefMixin:
         try:
             while loop.time() < deadline:
                 await asyncio.sleep(2.0)
+                if self._quiet_hold():
+                    # Nothing is typed, and no clock of this delivery runs.
+                    deadline = loop.time() + chief.DELIVERY_WAIT_SECONDS
+                    clear_by = loop.time() + chief.CLEAR_CONFIRM_SECONDS
+                    continue
                 held = state.setdefault("pending_meta", {}).get(tab)
                 if held and held.get("fresh") and not fresh:
                     # The cleared chat was replaced (`daemon_rules`): wait for
@@ -2429,6 +2438,9 @@ class ChiefMixin:
         try:
             while line:             # each item's own age is its limit
                 await asyncio.sleep(2.0)
+                if self._quiet_hold():
+                    gone_since = None
+                    continue
                 if tab in state["pending"]:
                     self._chief_note_hold(tab, "clearing")
                     continue
@@ -2438,6 +2450,8 @@ class ChiefMixin:
                 taking = state.setdefault("taking", set())
                 if tab in taking:
                     continue
+                # What quiet time covered is taken off each wait first.
+                await self._quiet_uncount(time.time())
                 late = [e for e in line if time.time() - float(
                     e.get("at") or time.time()) > chief.QUEUED_WAIT_SECONDS]
                 if late:
@@ -3073,6 +3087,20 @@ class ChiefMixin:
         waiting hand-offs back first (`_delegate_replace`); `new_job` sends it
         through the tab's line to a fresh conversation; `reopen` is the face
         of a named Lead that closed."""
+        if self._quiet_hold() and pool and not reopen and not replaces:
+            # Held in the tab's line until the end: no `/clear`, no typing.
+            waiting = self._chief_state().setdefault("queued", {})
+            entry = (self._delegate_entry(pool, tab) if tab else
+                     min(pool, key=lambda p: len(waiting.get(p["tab"]) or [])))
+            ok, detail = self._delegate_queue(
+                session_id, target, entry["tab"], text, entry["label"],
+                tied=bool(tab), cards=cards,
+                new_job=target == "mission" and (new_job or not tab))
+            if not ok:
+                return False, detail
+            return self._with_states(target, (
+                True, f"{chief.who_of(target, entry['label'])} reads it once "
+                      "quiet time is over"))
         who = chief.who_of(target)
         if reopen:
             ok, new_tab = await self._lead_reopen(pool, reopen)
@@ -6480,6 +6508,8 @@ class ChiefMixin:
 
     async def _chief_pass(self, now: float) -> None:
         """One look. Pure bookkeeping until a push is due."""
+        if self._quiet_hold():
+            return
         try:
             # First, and whether or not he is here.
             self._queue_holds_check(now)

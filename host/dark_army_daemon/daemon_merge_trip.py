@@ -59,6 +59,9 @@ class MergeTripMixin:
         `unmerged` are unused. Any thread: it reads each dict reference once,
         and does no git and no file read.
         """
+        quiet = self._quiet_words()
+        if quiet:
+            return quiet
         trips = self.__dict__.get("_merge_trips")
         key = dispatch.normalise_root(str(root or ""))
         if trips and key and merge_trip.held(trips, key):

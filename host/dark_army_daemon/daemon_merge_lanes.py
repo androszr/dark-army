@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import time
 
+from . import quiet_time
 from . import (card_source, dispatch, enrollment, git_fingerprint,
                goals, merge_order, merge_overlap, merges, papercut, project_scripts,
                subprocess_env, work_record)
@@ -854,7 +855,13 @@ class MergeLanesMixin:
 
     def _merge_why(self, cid: str) -> str:
         """Why a pressed card still waits, in a few words, or `""`."""
-        if self._restart_hold():
+        held_by = self._restart_hold()
+        if held_by == "quiet":
+            record = self._quiet_record
+            return ("waits until " + quiet_time.clock(record["until"])
+                    if self._quiet_hold() == "quiet"
+                    else "waits for quiet time to end")
+        if held_by:
             return "waits for the restart"
         held = (getattr(self, "_card_press_waiting", None) or {}).get(cid) or {}
         if held.get("room"):

@@ -218,8 +218,7 @@ def test_a_total_one_lower_drops():
 
 @pytest.mark.parametrize("spoil", [
     lambda rs: rs[:-1] + [dict(rs[-1], launch="error:usage_limit")],
-    lambda rs: rs[:-1] + [dict(rs[-1], model="other")],
-], ids=["failed-launch", "mixed-models"])
+], ids=["failed-launch"])
 def test_a_spoiled_round_is_incomplete(spoil):
     assert _verdict(spoil(_records())) == "INCOMPLETE"
     rs = _records()

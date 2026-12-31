@@ -341,6 +341,15 @@ def test_a_waiting_helper_is_answered_with_the_one_word_line(tmp_path):
     out = json.loads(done.stdout)
     assert out == {"decision": "block",
                    "reason": _script_namespace()["HOLD_LINE"]}
+    # Quiet time: a helper of a session Dark Army started is left to rest.
+    now = time.time()
+    (home / ".dark-army").mkdir(exist_ok=True)
+    (home / ".dark-army" / "quiet-time.json").write_text(json.dumps(
+        {"id": "q", "start": now - 60, "until": now + 600}))
+    done = _run_notify_script(payload, _free_port(), home=home, script=script,
+                              env_extra={"CLAUDE_CODE_ENTRYPOINT": "cli",
+                                         "BOB_COMPANION_ORIGIN": "card|c|main"})
+    assert (done.returncode, done.stdout) == (0, b"")
 
 
 def test_a_hold_is_counted_and_changes_no_session(tmp_path):

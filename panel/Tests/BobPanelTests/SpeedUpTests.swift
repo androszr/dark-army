@@ -13,6 +13,8 @@ final class SpeedUpTests: XCTestCase {
         let board = try board(#"{"available":true}"#)
         XCTAssertEqual(board.speedUp, [])
         XCTAssertFalse(board.speedUpStopWritable)
+        XCTAssertEqual(board.quietTime, QuietTime(), "no quiet time from an older daemon")
+        XCTAssertFalse(board.quietTimeWritable, "and no moon")
     }
 
     func testAPartialEntryDecodesWithDefaults() throws {
@@ -35,8 +37,16 @@ final class SpeedUpTests: XCTestCase {
     func testAFullEntryKeepsEveryField() throws {
         let board = try board(#"""
         {"speed_up":[{"project":"alpha","root":"/p","running":4,"limit":6,
-         "planning":1,"ends_at":1234.5,"budget":"half","line":"x"}]}
+         "planning":1,"ends_at":1234.5,"budget":"half","line":"x"}],
+         "quiet_time_writable":true,"quiet_time":{"state":"on","line":"Quiet until 18:00",
+         "detail":"3 agents are resting","start":1,"until":2,"paused":3,"finishing":1}}
         """#)
+        XCTAssertTrue(board.quietTimeWritable)
+        XCTAssertEqual(board.quietTime.state, "on")
+        XCTAssertEqual(board.quietTime.line, "Quiet until 18:00")
+        XCTAssertEqual(board.quietTime.detail, "3 agents are resting")
+        XCTAssertEqual([board.quietTime.start, board.quietTime.until], [1, 2])
+        XCTAssertEqual([board.quietTime.paused, board.quietTime.finishing], [3, 1])
         let sped = try XCTUnwrap(board.speedUp.first)
         XCTAssertEqual(sped.project, "alpha")
         XCTAssertEqual(sped.running, 4)
@@ -55,6 +65,14 @@ final class SpeedUpTests: XCTestCase {
         facts.speedUpLine = sped.line
         facts.speedUpRoot = sped.root
         XCTAssertEqual(WindowBannerRules.all(facts).map(\.buttons), [[]], "no Stop to press")
+        var quiet = WindowBannerRules.Facts()
+        quiet.quiet.state = "on"
+        quiet.quiet.line = "Quiet until 18:00"
+        quiet.quietWritable = true
+        quiet.startingOff = true
+        XCTAssertEqual(WindowBannerRules.all(quiet).map(\.id), ["cannot_start", "quiet"])
+        XCTAssertEqual(WindowBannerRules.all(quiet).last?.buttons.map(\.title),
+                       ["End now", "One hour more"])
         facts.speedUpStopWritable = true
         XCTAssertEqual(WindowBannerRules.all(facts).first?.buttons.map(\.action),
                        [.stopSpeedUp(root: "/p")])
