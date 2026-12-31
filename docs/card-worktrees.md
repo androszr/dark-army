@@ -965,8 +965,8 @@ the outcome is only in the file; a file the place rule no longer admits counts
 as settled, and the person can Reopen); the root is enrolled and a git
 checkout; and, for the busy rungs (left out of the Changes page's
 `merge_offered`), the link is not live or dispatching, no spawn receipt, not
-preparing, no review consult, no helper hold and no session inside the folder,
-no release queued; then not merging (`MERGE_RUNNING`, and one merge per project
+preparing, no review consult, no helper hold and nobody holding the folder
+(*Who holds a merge*, below), no release under way or queued; then not merging (`MERGE_RUNNING`, and one merge per project
 at a time, `PROJECT_MERGING`); then the phone's `expected_tip` echo, when
 sent, must equal the branch's tip (`TIP_CHANGED`). Each refusal is one
 sentence in `merges.py`.
@@ -1316,9 +1316,22 @@ keeps its stop line plus `SESSION_OPEN_SUFFIX` ("A session is still open in
 this card's folder — close it, then press Fix or MERGE."), MERGE and Fix stay
 offered, and a press is refused by the unchanged busy rung
 (`SESSION_INSIDE_REFUSAL`; MERGE first closes a finished own assistant).
-`card_merge_held` counts that final refusal. The occupancy readers (the busy
-rung, the release defer, `_removal_busy`, the settle look) still treat any
-session as occupying the folder. A stop's line ends with one of four
+`card_merge_held` counts that final refusal.
+
+**Who holds a merge** (`_folder_holder_sync`). Any live session in the folder
+or below it does, except a standing chat at rest: the tab of the Chief Agent,
+the Delivery Agent or the Scout Agent, or a Lead Agents tab (not a Support
+Agents one), whose turn is over (hook state `idle`, nothing parked or running
+of its own, no prompt). The card's builder, the reviewer, a fixer, a goal's
+pilot, any other session, a standing chat at work and anything unread all hold
+it. A press never closes a standing chat as the card's finished assistant, and
+a helper's receipt is never bound to one. A queued release does not hold the
+merge while such a chat rests there, since it cannot run; one under way does,
+and `_merge_start` and `_helper_gate` look once more for it before they act.
+The settle look (`_consider_settled_fixes`, read-only) passes a resting chat as
+the gate does. The folder itself is still never removed while **anybody** stands
+in it: the release defer and `_removal_busy` treat every session as occupying
+it. A stop's line ends with one of four
 suffixes: `HELPER_AT_WORK_SUFFIX`, `SESSION_OPEN_SUFFIX`,
 `PRESS_FIX_UNSAVED_SUFFIX` / `PRESS_FIX_FOLDER_SUFFIX`, or `PRESS_AGAIN_SUFFIX`.
 Once the helper has
@@ -1332,7 +1345,7 @@ helper, one holding a question and one ending `## Merge needs you` stay open.
 **The spawn receipt lets go once the helper is seen** (`_bind_merge_helpers`,
 each reconcile, marks the entry `bound` and records its `session_id` — a row
 stamped for the receipt's kind first, else the first live session in the
-folder, as a helper only starts with nobody there, and so does the card's
+folder that is no standing chat, as a helper only starts with nobody there, and so does the card's
 own Start; `_helper_receipt_holds` is
 the one reading). From then on the recorded session, still live in the folder,
 is what holds, and a helper that finishes inside the 120 s window settles the
@@ -1377,11 +1390,15 @@ ran out is not a run and never a STOP (`docs/machine-load.md`, *A slow line is
 never a failure*). The orders name no project's
 command, so they hold for every project. A SHIP records the verdict
 at the tip read then, arms `_review_merge_pending[cid] = {tip, session_id,
-since}` (replaced, memory only) and closes the helper's terminal with
+since}` (replaced, and saved for a restart) and closes the helper's terminal with
 `close_session_terminal` (not `by_person`). `_flush_review_merge_pending`, on the
 agents push, calls `merge_card(expected_tip=tip)` once the busy gate passes; it
 drops with a `blocked` note when the tip moved, a merge refused or 15 minutes
-passed. The snapshot adds `review_merge_offered` and `review_merge_running`;
+passed. **The wait is named**: each timed pass notes who is in the way
+(`_merge_holder_sync`, memory only, `_merge_holders`), and the card's line and
+the stop say that one reading (`merges.MERGE_HOLDER_WORDS`); "the reviewer's
+terminal" is said only of the reviewer's. Joined cards wait and stop the same
+way; `merge_wait_timed_out` counts each stop. The snapshot adds `review_merge_offered` and `review_merge_running`;
 `review_running` stays true, so MERGE, Fix and Run review wait.
 **The press is drawn as its own rail** (6 Dec 2026): `review_merge_phase`
 (`_review_merge_phase`, absent where none) names the in-memory step —

@@ -1177,7 +1177,12 @@ class MergeLanesMixin:
                     str(pending.get("root") or "")))
             except ValueError:
                 return ""  # it left the line while the card was drawn
-            return merges.LANDING_WAITING_LINE.format(merges.ordinal(place))
+            line = merges.LANDING_WAITING_LINE.format(merges.ordinal(place))
+            holder = (getattr(self, "_merge_holders", None) or {}).get(cid)
+            if holder and holder[0] != "reviewer":
+                line += merges.LANDING_HELD_SUFFIX.format(
+                    merges.merge_holder_words(holder)[0])
+            return line
         held = (self._card_press_waiting or {}).get(cid)
         if held:
             why = held.get("held_by") or {}

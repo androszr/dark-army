@@ -374,6 +374,47 @@ REVIEW_MERGE_TIP_MOVED_NOTE = ("Review & merge stopped: the card's branch "
                                "merged. Press MERGE or Review & merge again.")
 REVIEW_MERGE_TIMEOUT_NOTE = ("Review & merge stopped: the reviewer's terminal "
                              "is still open — close it and press MERGE.")
+#: Who still holds a reviewed card's merge: `kind` to `(once …, is still …)`,
+#: `{0}` the holder's name. One reading feeds the waiting line and the stop.
+MERGE_HOLDER_WORDS = {
+    "reviewer": ("the reviewer's terminal closes",
+                 "the reviewer's terminal is still open"),
+    "builder": ("{0}, which built this card, has closed",
+                "{0}, which built this card, is still open"),
+    "fixer": ("{0}, which is repairing this card, has closed",
+              "{0}, which is repairing this card, is still open"),
+    "chat": ("{0} has left the card's folder",
+             "{0} is still in the card's folder"),
+    "agent": ("{0} has left the card's folder",
+              "{0} is still in the card's folder"),
+    "folder": ("Dark Army has finished with the card's folder",
+               "Dark Army is still busy with the card's folder"),
+    "project": ("the project's other merge is over",
+                "another card of this project is still merging"),
+}
+
+
+def merge_holder_words(holder) -> tuple:
+    """`(once, still)` for a `(kind, name)` holder; none noted reads as the
+    reviewer, an unknown kind as the folder."""
+    kind, name = holder or ("reviewer", "")
+    once, still = MERGE_HOLDER_WORDS.get(kind, MERGE_HOLDER_WORDS["folder"])
+    who = str(name or "") or "another agent"
+    return once.format(who), still.format(who)
+
+
+def review_merge_timeout_note(holder) -> str:
+    """The stop's words after the wait ran out, naming who was in the way."""
+    if not holder or holder[0] == "reviewer":
+        return REVIEW_MERGE_TIMEOUT_NOTE
+    return ("Review & merge stopped: {0}. When that is over, press MERGE."
+            .format(merge_holder_words(holder)[1]))
+
+
+#: `.format(<once …>)`: with the reviewer's words, `REVIEW_MERGE_WAITING_LINE`.
+REVIEW_MERGE_HELD_LINE = "Reviewed SHIP — merging once {0}."
+#: `.format(<once …>)`, after `LANDING_WAITING_LINE`.
+LANDING_HELD_SUFFIX = " It lands once {0}."
 REVIEW_MERGE_TIP_UNREAD_NOTE = ("Review & merge stopped: Dark Army could not "
                                 "read the card's branch, so nothing was "
                                 "merged. Press MERGE when it can.")

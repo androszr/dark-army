@@ -387,10 +387,25 @@ async def test_a_member_moved_while_landing_is_waited_for(side):
     cards = await _three(side)
     await _press(side, cards)
     await _answer_batch(side, cards[0], _answer(cards))
+    sent: list = []
+    side.monkeypatch.setattr(side.d.analytics(), "track",
+                             lambda e, p=None, **kw: sent.append((e, p)))
     side.d._agents_snapshot_cache = {"running": [
-        {"session_id": "other", "cwd": cards[1]["worktree_path"]}]}
+        {"session_id": "other", "cwd": cards[1]["worktree_path"],
+         "nickname": "Rook"}]}
     await side.flush()
     assert side.d._review_merge_pending and side.d._review_batches
+    head = _head(side, cards[0])["id"]
+    assert "Rook has left the card's folder" in side.line(_head(side, cards[0]))
+    side.d._review_merge_pending[head]["held_since"] = (
+        time.time() - merges.REVIEW_MERGE_WAIT_SECONDS - 5)
+    await side.flush()
+    for card in cards:
+        assert side.row(card)["merge_note"] == (
+            "Review & merge stopped: Rook is still in the card's folder. "
+            "When that is over, press MERGE.")
+    assert [p for e, p in sent if e == "merge_wait_timed_out"] == [
+        {"holder": "agent", "joined": True}]
 
 
 @pytest.mark.asyncio

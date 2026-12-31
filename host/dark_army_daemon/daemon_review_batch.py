@@ -1274,18 +1274,34 @@ class ReviewBatchMixin:
                 return True
         cards = await self._batch_cards(batch)
         one, words = await self._batch_broken(batch, cards, "land")
-        if not words and await loop.run_in_executor(
-                None, self._session_inside, batch["path"]):
+        # Whose folder to ask who is in the way: the broken member's own,
+        # else the group's.
+        stuck = next((c for c in cards
+                      if str(c.get("id")) == (one or cid)), {"id": cid})
+        where = str((one and stuck.get("worktree_path")) or batch["path"])
+        if not words and (await loop.run_in_executor(
+                None, self._folder_holder_sync, batch["path"]))[0] is not None:
             words = merges.SESSION_INSIDE_REFUSAL
+        forgot = False
         if words in ("", merges.PROJECT_MERGING_REFUSAL):
+            forgot = self._forget_merge_holder(cid)
             entry = self._lane_unhold_pending(cid, entry)
         if words == merges.PROJECT_MERGING_REFUSAL:
-            return False
+            return forgot
         if words in _LAND_WAITING:
-            if not timed_out():
-                return False
-            await self._batch_stop_all(batch, "blocked",
-                                       merges.REVIEW_MERGE_TIMEOUT_NOTE)
+            late = timed_out()
+            holder = await loop.run_in_executor(
+                None, self._merge_holder_sync,
+                stuck, words, where,
+                str(entry.get("session_id") or ""))
+            changed = self._note_merge_holder(cid, holder)
+            if not late:
+                return changed
+            await self._batch_stop_all(
+                batch, "blocked", merges.review_merge_timeout_note(holder))
+            self._forget_merge_holder(cid)
+            self.analytics().track("merge_wait_timed_out", {
+                "holder": holder[0], "joined": True})
             return True
         if words:
             if one:
