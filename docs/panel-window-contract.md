@@ -74,6 +74,12 @@ head and turns the label into *As of 14:02*; nothing is disabled. Before the fir
 (`WindowToolbar.detail`) says what is shown: *All projects · live*, one name, two names joined by *and*, else the number, with *· as of 14:02* while silent. A
 `DaemonClient` nobody started (a test's frame drawn off screen) asks port 0, never the running Dark Army.
 
+**Costs** (`WindowPlace.costs`, `RailLayout.LeftPane.costs`, `CostsPage`) is
+reached only from the Dashboard's Spend today: it has no number, sidebar or
+More row, covers the board, and Back or Escape returns. It reads
+`GET /api/costs` on opening, on a change of range and every minute while the
+window is visible.
+
 ## The panel is an ordinary window
 
 `.regular` activation policy, a titled/closable/miniaturizable/resizable `NSWindow` (`.fullSizeContentView`, hidden title: the toolbar row sits under it) at

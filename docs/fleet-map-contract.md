@@ -125,8 +125,8 @@ whose column changed; empty previous is a baseline). A move glides a tile over
 newest first). Moves seen in the first second or while hidden are stamped 0.
 
 **On the phone's doors too.** `fleet_activity` is in `_OMITTABLE_SECTIONS` and
-**not** in `_LOOPBACK_ONLY_SECTIONS` (those four are `spend`, `setting_asks`,
-`model_router`, `local_split`), so both sealed `state` reads carry it and name
+**not** in `_LOOPBACK_ONLY_SECTIONS` (those four are `setting_asks`,
+`model_router`, `local_split`, `test_machines`), so both sealed `state` reads carry it and name
 it in `section_digests` / `sections_unchanged`. It holds station ids and labels,
 tool names, call `seq` and `end`, counts and hand-off words: no clock, path,
 command or key. Size: at most `MAX_CALLS_PER_SESSION` (8) calls a live session,

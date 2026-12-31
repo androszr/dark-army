@@ -30,6 +30,7 @@ enum PanelScreen: String {
     case scouting = "scouting"
     case agents = "agents"
     case testMachines = "test_machines"
+    case costs = "costs"
     /// The Chief Agent's page on its Queue side.
     case chiefQueue = "chief_queue"
     case other = "other"
@@ -248,6 +249,7 @@ enum PanelUsageRules {
         case .autopilot: return lessons ? .autopilotLessons : .autopilot
         case .agents: return .agents
         case .testMachines: return .testMachines
+        case .costs: return .costs
         case .terminals:
             if terminalsMission { return chiefQueue ? .chiefQueue : scout ? .scouting : .comm }
             if terminalsGit { return .terminalsGit }

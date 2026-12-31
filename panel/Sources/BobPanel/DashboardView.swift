@@ -62,6 +62,8 @@ struct DashboardView: View {
     var onAllWaiting: () -> Void = {}
     /// The testing machines tile: their page.
     var onTestMachines: () -> Void = {}
+    /// Spend today, pressed: the costs page.
+    var onCosts: () -> Void = {}
 
     /// The last hour of machine readings, polled from
     /// `/api/vitals-history` while the dashboard is on screen.
@@ -454,7 +456,7 @@ struct DashboardView: View {
             sessions: max(0, f.tileWorking - f.tileHelpers),
             helpers: f.tileHelpers,
             review: queue.count,
-            spend: DashboardRules.spend(f.snapshot.fleetFigures, section: f.snapshot.spend),
+            spend: DashboardRules.spend(f.snapshot.spend),
             gauges: DashboardRules.gauges(vitals: f.snapshot.vitals, power: f.snapshot.power),
             narrowed: f.narrowed)
         func row(_ shown: [DashboardDense.Cell]) -> some View {
@@ -497,7 +499,7 @@ struct DashboardView: View {
         case .spend:
             DashStripCell(cell: cell) {
                 countPress("spend_cell", "open")
-                onPage(.history)
+                onCosts()
             }
         case .machine:
             DashStripCell(cell: cell) {
@@ -764,7 +766,7 @@ struct DashboardView: View {
             f.snapshot.board.card(forSession: $0.agent.sessionId) == nil
                 && !helping.contains($0.agent.sessionId)
         }.count
-        let spend = DashboardRules.spend(f.snapshot.fleetFigures, section: f.snapshot.spend)
+        let spend = DashboardRules.spend(f.snapshot.spend)
         let machine = DashboardRules.gauges(vitals: f.snapshot.vitals, power: f.snapshot.power)
         let cpu = machine.first { $0.label == "cpu" }
         let all: [DashboardGauge] = [
@@ -781,7 +783,7 @@ struct DashboardView: View {
             DashboardGauge(name: f.narrowed ? "Spend today, all projects" : "Spend today",
                            value: spend.empty ? "Not measured" : spend.value) {
                 countPress("spend_cell", "open")
-                onPage(.history)
+                onCosts()
             },
         ]
         return HStack(spacing: DashboardDense.rowGap) {
