@@ -12608,6 +12608,7 @@ class BoardVerbsMixin:
         # — the decision and the drift check re-computing it could disagree
         # inside one reconcile, and the walk is not free.
         active = self._claiming_session_ids()
+        changed |= self._merge_tests_drifted()
         self._decide_queue_dispatches(cards, active=active, snapshot=snapshot)
         # Autopilot, after the queue: it names a goal's next card for
         # `_flush_goal_starts`, which presses Start on it through
