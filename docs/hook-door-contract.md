@@ -175,7 +175,8 @@ handler's `ps` listing is read with the bad bytes replaced.
 > pass while the folder's `.gitignore` is exactly `*` and `--no-ignore-files`
 > is absent. A search passes when `--exclude-dir`
 > (or an exclusion glob or pathspec) names the folder, or its `--include` /
-> `-g` globs cannot match `key`, or `grep --exclude` names `key`; `grep`'s two
+> `-g` globs cannot match `key` (one holding `\`, `[^` or `[[` is taken to
+> match), or `grep --exclude` names `key`; `grep`'s two
 > exclusions count only as the Mac's `grep` obeys them (no `/`, no `[^`,
 > the same letter case). **Dark
 > Army's own folder** has its own check, run before those early passes: a

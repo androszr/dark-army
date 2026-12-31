@@ -250,6 +250,12 @@ def test_plain_grep_is_refused_where_the_key_folder_does_not_ignore_itself(box):
     assert box.refusal(box.payload("grep -rn MADE . --exclude=KEY"))
     assert box.refusal(box.payload("grep -rn MADE . --exclude='{key,x}'"))
     assert box.refusal(box.payload("grep -rn MADE . --exclude='[^k]ey'"))
+    # An inclusion the Mac's `grep` reads its own way still takes the key in.
+    for glob in ("[^x]ey", "\\key", "k[[:alpha:]]y"):
+        assert FAKE.encode() in mac_grep("-rn", f"--include={glob}")
+        assert box.refusal(box.payload(f"grep -rn MADE . --include='{glob}'"))
+    assert box.refusal(box.payload(
+        "grep -rn MADE . --include='*.[ch]'")) is None
     # File names and counts show no key.
     assert FAKE.encode() not in mac_grep("-rl")
     assert FAKE.encode() not in mac_grep("-rc")

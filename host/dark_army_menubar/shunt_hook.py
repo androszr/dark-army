@@ -19,7 +19,7 @@ print one of those files by sweeping up Dark Army's own folder, whole or
 from above. Anything it cannot parse is an allow. It never opens a protected
 file. No external dependencies.
 """
-# SHUNT_SCRIPT_VERSION: 2026-12-31-plain-grep-key-2
+# SHUNT_SCRIPT_VERSION: 2026-12-31-plain-grep-key-3
 # boxed-browser: this guard only reads the words of a typed command.
 
 import fnmatch
@@ -1168,9 +1168,11 @@ def _exclusions(texts):
 
 
 def _may_include_key(globs):
-    """Whether a search limited to these file globs can still read `key`."""
+    """Whether a search limited to these file globs can still read `key`.
+    A form the search tools read differently from `fnmatch` counts as yes."""
     return not globs or any(
-        fnmatch.fnmatchcase("key", os.path.basename(part).lower())
+        "\\" in part or "[^" in part or "[[" in part
+        or fnmatch.fnmatchcase("key", os.path.basename(part).lower())
         for glob_text in globs for part in _braces(glob_text))
 
 
