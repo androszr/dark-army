@@ -611,8 +611,8 @@ def test_run_text_holds_only_run_commands():
 
 
 @pytest.mark.parametrize("span", [
-    "/Applications", "/buildidea", "tests/", "/", "~/.claude/jobs/",
-    "docs/context-panel.md", "$SCRATCH/build/out",
+    "/Applications", "/buildidea", "tests/", "ios/", "x/", "/", "~/.claude/jobs/",
+    "docs/context-panel.md", "analytics/events.md", "$SCRATCH/build/out",
     ".claude/skills/releasing/SKILL.md",
 ])
 def test_pointers_and_bare_directories_are_not_subjects(span):
