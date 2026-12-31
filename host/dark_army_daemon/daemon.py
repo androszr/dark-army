@@ -9355,8 +9355,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         elif event == "permission":
             verdict = "holds" if (not tool or asks) else "ask_transcript"
         elif event == "dismiss" and hook == "UserPromptSubmit":
+            # Nobody typed a hand-back or another session's message, and
+            # `session_stats._ask_ending` ends no ask on either.
             verdict = ("ask_transcript" if msg.get("machine_prompt") is True
-                       else "ends")
+                       or msg.get("peer_prompt") is True else "ends")
         elif event == "dismiss" and hook == "SessionEnd":
             verdict = "ends"
         elif event == "add" and hook in ("Stop", "StopFailure"):

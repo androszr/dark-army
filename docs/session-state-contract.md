@@ -159,7 +159,7 @@ Pinned by `test_helper_still_out.py`.
 |---|---|
 | anything with `agent_id`; `subagent_start` / `_stop` | holds |
 | compact, idle Notification, a nameless or `AskUserQuestion` permission | holds |
-| the session's other tool call, its failure, finish or permission; a machine prompt | `ask_transcript`: held until the transcript decides; without a transcript, and for Codex and Grok, ends |
+| the session's other tool call, its failure, finish or permission; a machine prompt; another session's message | `ask_transcript`: held until the transcript decides; without a transcript, and for Codex and Grok, ends |
 | the ask tool's `tool_done` / `tool_failed`; a typed or Dark Army prompt; an own Stop or StopFailure; `session_start`; SessionEnd | ends (`ask_closed` set) |
 | the session's own new ask | replaces |
 

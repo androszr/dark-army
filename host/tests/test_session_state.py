@@ -1857,7 +1857,8 @@ async def test_no_event_hides_an_open_question(tmp_path):
             (_stop("StopFailure"), "ends"),
             (_stop("Notification"), "holds"),
             (_tool("permission", "", "one"), "holds"),
-            ({**_prompt(), "machine_prompt": True}, "holds")):
+            ({**_prompt(), "machine_prompt": True}, "holds"),
+            ({**_prompt(), "peer_prompt": True}, "holds")):
         d = await _walked(tmp_path, True, message)
         await _verdict_holds(d, verdict)
     d = await _walked(tmp_path, False, {**_end(), "agent_id": "h1"})
