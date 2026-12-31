@@ -14,13 +14,18 @@ untrimmed path.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import random
+import sys
+import threading
 
 import pytest
 
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import board as board_mod
+from dark_army_daemon import devices, dispatch, enrollment, relay
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.held_board import HeldBoard
 
@@ -221,6 +226,108 @@ def test_the_daemons_own_board_is_taken_apart_card_by_card(tmp_path):
         store.close()
     parts = HeldBoard(api_mod._news).parts(built)
     assert parts is not None and len(parts) == 2
+
+
+# --- The picture asks the disk for nothing (`docs/machine-load.md`) ----------
+
+
+def _enrolled_machine(tmp_path, roots):
+    """Those folders enrolled, a phone and the bot paired, a daemon that has
+    a readiness row for each folder."""
+    enrollment.save({"version": 1, "projects": [
+        {"root": r, "label": os.path.basename(r), "digest": "x"}
+        for r in roots]})
+    devices.save({"version": 1, "devices": [
+        {"id": "phone1", "name": "iPhone", "digest": "y",
+         "home_key_b64": "A" * 43 + "="},
+        {"id": "bot1", "name": "bot", "digest": "z", "headless": True}]})
+    relay.create_channel("phone1")
+    relay.create_channel("bot1")
+    daemon = BobDaemon(sessions_path=tmp_path / "s.json")
+    return daemon, api_mod.ApiServer(daemon)
+
+
+def _readiness_at(daemon, root):
+    daemon._readiness_by_root = {
+        **daemon._readiness_by_root,
+        root: {"summary": {"root": root}, "stale": False}}
+
+
+def _file_calls(fn):
+    """What `fn` asked the file system on this thread, and what it returned."""
+    calls: list = []
+
+    def profile(_frame, event, arg):
+        if (event == "c_call"
+                and getattr(arg, "__module__", "") in ("posix", "_io")
+                and arg.__name__ not in ("fspath", "_path_normpath")):
+            calls.append(arg.__name__)
+
+    sys.setprofile(profile)
+    try:
+        out = fn()
+    finally:
+        sys.setprofile(None)
+    return calls, out
+
+
+def test_one_picture_asks_the_disk_for_nothing(tmp_path, enforce_enrolment):
+    roots = [os.path.realpath(tmp_path / f"p{i}") for i in range(3)]
+    for root in roots:
+        os.makedirs(root)
+    daemon, api = _enrolled_machine(tmp_path, roots)
+    for root in roots:
+        _readiness_at(daemon, dispatch.normalise_root(root))
+    daemon._observe_checklist({})
+    api.state()
+
+    calls, state = _file_calls(api.state)
+
+    assert calls == []
+    assert len(state["enrollment"]["readiness"]["roots"]) == 3
+    assert {row["id"] for row in state["devices"]["devices"]} == {
+        "phone1", "bot1"}
+
+
+def test_a_moved_folder_is_drawn_after_the_next_pass(tmp_path):
+    here, there = tmp_path / "a", tmp_path / "b"
+    (here / "p").mkdir(parents=True)
+    root = os.path.realpath(here / "p")
+    daemon, api = _enrolled_machine(tmp_path, [root])
+    daemon._observe_checklist({})
+    here.rename(there)
+    here.symlink_to(there)
+    _readiness_at(daemon, os.path.realpath(there / "p"))
+    assert api.state()["enrollment"]["readiness"]["roots"] == []
+
+    daemon._observe_checklist({})
+
+    assert len(api.state()["enrollment"]["readiness"]["roots"]) == 1
+
+
+def test_the_loop_runs_while_the_readable_copy_is_written(tmp_path,
+                                                          monkeypatch):
+    daemon = BobDaemon(sessions_path=tmp_path / "s.json")
+    api = api_mod.ApiServer(daemon)
+    daemon._board_state = _board("readable")
+    ran = threading.Event()
+    seen: list = []
+    write = api_mod._indented
+
+    def held(*args):
+        seen.append(ran.wait(5))
+        return write(*args)
+
+    monkeypatch.setattr(api_mod, "_indented", held)
+
+    async def ask():
+        asyncio.get_running_loop().call_soon(ran.set)
+        return await api._state_pretty()
+
+    status, ctype, body = asyncio.run(ask())
+    assert seen == [True]
+    assert (status, ctype) == (200, "application/json")
+    assert json.loads(body)["board"] == _board("readable")
 
 
 # --- The strip's title (branch M1, `docs/machine-load.md`, *The second trim*) -

@@ -278,6 +278,8 @@ alone. It is ignored on usage credits, and its maker marks it experimental.
 The Codex, Grok and pack copies have no such line. To undo it, remove the two
 header lines, `test_the_real_briefs_keep_the_one_hour_memory` and this paragraph.
 
+A helper on the five-minute memory that ends its turn on its own background command is kept awake by the hook handler for up to 34 minutes; one that has handed in its report, or stores for an hour, is not (`docs/session-state-contract.md`, *A waiting helper is held awake*). Creating the empty file `~/.dark-army/waiting-helpers-off` turns that off for every helper within seconds, and deleting it turns it on.
+
 ### Own-terminal builders: the trial
 
 **Cause.** A terminal that sends a `general-purpose` helper to write code gives

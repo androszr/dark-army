@@ -156,6 +156,7 @@ from . import (board_queue, goals, local_models, merges, router_models,
                plain_prompts, split_proxy, taste_canvas)
 from . import (agents_poll, channel_server, grok_leader, origin, ptyhost,
                terminal_app)
+from . import paths, quiet_time
 
 logger = logging.getLogger("dark-army.dispatch")
 
@@ -2763,7 +2764,8 @@ def review_batch_prompt(items: list, *, branch: str, trunk: str,
 
 
 async def spawn_local(root: str, argv: list, name: str, *,
-                      stamp: str = "", cwd: str = "") -> tuple:
+                      stamp: str = "", cwd: str = "",
+                      quiet_ok: bool = False) -> tuple:
     """Run `argv` on a terminal Dark Army itself owns (`ptyhost`), with
     `cwd=root`. Returns `(ok, detail, pid)`; the third element is the child's
     **own** pid, which is what lets the bind be an identity rather than a
@@ -2788,7 +2790,8 @@ async def spawn_local(root: str, argv: list, name: str, *,
     """
     if not argv:
         return False, "nothing to start", None
-    refusal = takeover_refusal(argv)
+    refusal = ((not quiet_ok and quiet_time.refusal(paths.QUIET_TIME_PATH))
+               or takeover_refusal(argv))
     if refusal:
         return False, refusal, None
     argv = offer_off_argv(argv)
@@ -2822,7 +2825,8 @@ def spawner(launcher: str):
 
 
 async def spawn_terminal_app(root: str, argv: list, name: str, *,
-                             stamp: str = "", cwd: str = "") -> tuple:
+                             stamp: str = "", cwd: str = "",
+                             quiet_ok: bool = False) -> tuple:
     """Run `argv` in a new Terminal.app window, or
     in a new tab of the window where `root` is already open.
     The same `(ok, detail, pid)` triple; the third element is the receipt the
@@ -2836,7 +2840,8 @@ async def spawn_terminal_app(root: str, argv: list, name: str, *,
     """
     if not argv:
         return False, "nothing to start", None
-    refusal = takeover_refusal(argv)
+    refusal = ((not quiet_ok and quiet_time.refusal(paths.QUIET_TIME_PATH))
+               or takeover_refusal(argv))
     if refusal:
         return False, refusal, None
     argv = offer_off_argv(argv)

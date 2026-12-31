@@ -1041,6 +1041,7 @@ class BoardVerbsMixin:
                     "sort_by": self.board_sort,
                     "sort_turned": bool(self.board_sort_turned),
                     "queue_lines": [],
+                    "quiet_time": self.quiet_time_view(),
                     **self._pipeline_writable()}
         try:
             done_count, done_clear_token, done_view_token = \
@@ -1281,6 +1282,7 @@ class BoardVerbsMixin:
                                                "sort_by": self.board_sort,
                                                "sort_turned": bool(self.board_sort_turned),
                                                "queue_lines": [],
+                                               "quiet_time": self.quiet_time_view(),
                                                **self._pipeline_writable()}
         return {
             "generated_at": time.time(),
@@ -1293,6 +1295,8 @@ class BoardVerbsMixin:
             "sort_turned": bool(self.board_sort_turned),
             # The Queue column's heading figures, one entry per project.
             "queue_lines": queue_lines,
+            # Quiet time's state and words (`docs/quiet-time.md`).
+            "quiet_time": self.quiet_time_view(),
             "counts": counts,
             "open_counts": open_counts,
             "done_clear_token": done_clear_token,
@@ -1665,6 +1669,8 @@ class BoardVerbsMixin:
             # no Answer (absent, never inert).
             "decision_answer_writable": True,
             "review_writable": True,
+            # The moon's presses (`board_quiet_time`), this Mac's door only.
+            "quiet_time_writable": True,
             # The Review section (docs/review-runs.md): this daemon serves
             # `state.review` and GET /api/review and carries three review
             # actions on both phone tuples. Two markers on `queue_writable`'s
@@ -4200,6 +4206,8 @@ class BoardVerbsMixin:
             claimed = False
             try:
                 self._answer_wait(shown)
+                if self._quiet_resting(shown.get("session_id")):
+                    continue
                 if not self._decision_alive(shown):
                     reply = (False, decision_delivery.UNSEEN_WAITING)
                     continue
@@ -4552,6 +4560,13 @@ class BoardVerbsMixin:
                 await self._decision_mark(
                     card, (decision_delivery.SENDING,), decision_delivery.HELD)
             return False, decision_delivery.ENDED_REFUSAL
+        if self._quiet_resting(sid):
+            # A paused agent is not typed to; the answer goes at the end.
+            await self._decision_mark(
+                card, (decision_delivery.SENDING,) if again or claimed
+                else ("",), decision_delivery.HELD)
+            return True, (self._quiet_words()
+                          + " — the answer goes when it ends")
         # The wait in line is no silence, however long.
         self._restart_staleness(sid)
         if not again and not claimed:
@@ -8586,6 +8601,8 @@ class BoardVerbsMixin:
         """
         project = str(card.get("project") or "")
         cid = str(card.get("id") or "")
+        if self._quiet_hold():
+            return True
         if board_queue.is_scout(card):
             # The scouting lane: no place to wait for, no load ceiling and no
             # line — only the usage limit holds it (`docs/scouting.md`).
@@ -8711,6 +8728,9 @@ class BoardVerbsMixin:
             # person made this gesture minutes ago and does not need it
             # reported again, and a board read per drain pass buys nothing.
             return False, ""
+        quiet = self._quiet_words()
+        if quiet and str(card.get("queue_state") or "") == "queued":
+            return False, board_queue.InLine(quiet)
         if str(card.get("queue_state") or "") == "queued":
             # A person's repeat press or drop. Read-only by construction —
             # re-stamping `queued_at`/`queue_rank` here would move the card to
@@ -8734,6 +8754,9 @@ class BoardVerbsMixin:
             # enqueue is a card nobody will ever start.
             return False, detail
         await self._publish_board()
+        if quiet:
+            logger.info("queued card %s: quiet time", card["id"][:8])
+            return False, board_queue.InLine(quiet)
         if unmet:
             titles, merging = _split_unmet_titles(unmet)
             logger.info("queued card %s: waiting on %d unfinished card(s)",
@@ -9107,6 +9130,8 @@ class BoardVerbsMixin:
         # What the person wants changed; only a Start clears it.
         prompt += card_change_request.block(card)
         name = ("refine: " + (card.get("title") or "card"))[:40]
+        if self._quiet_hold():
+            return False, self._quiet_keep("refine", card=str(card["id"]))
         return await self._spawn_planning_locked(card, prompt, name,
                                                  executable, launcher)
 
@@ -9306,6 +9331,9 @@ class BoardVerbsMixin:
             if refusal:
                 return False, f"{title_of(card)}: {refusal}"
 
+        if self._quiet_hold():
+            return False, self._quiet_keep(
+                "refine_cards", cards=[str(c["id"]) for c in cards])
         # One prompt: the batch head and a block per card, then each card's
         # attachments under a line naming its place. The batch prompt bakes
         # in no path lines, so nothing is stripped; a vanished copy is
@@ -9943,6 +9971,8 @@ class BoardVerbsMixin:
         self._log_busy(detail, in_flight, str((card or {}).get("project") or ""))
         if not ok:
             return False, detail
+        if self._quiet_hold():
+            return False, self._quiet_keep("consult", card=cid, text=text)
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, "claude")
         if not executable:
@@ -10160,6 +10190,10 @@ class BoardVerbsMixin:
         lane. `judge` (why the act is refused now, `""` to go) and the dialogs
         are asked before the first key and again before the Enter. Returns
         `(ok, refusal, why_dropped, left_on_line, where)`."""
+        if self._quiet_hold() == "quiet":
+            # It would read as the person's prompt and pass the pause.
+            return (False, self._quiet_words() + " — send it again afterwards",
+                    "", False, "")
         pid = self._typing_pid(sid)
         if not pid:
             return False, _D.CARD_MESSAGE_NO_PID_REFUSAL, "", False, ""
@@ -10646,7 +10680,8 @@ class BoardVerbsMixin:
             spawn = (dispatch.spawn_terminal_app if in_terminal_app
                      else dispatch.spawn_local)
             spawned, spawn_detail, pid = await spawn(
-                canonical, argv, name, stamp=origin.stamp("adhoc"))
+                canonical, argv, name, stamp=origin.stamp("adhoc"),
+            **self._quiet_pass())
             if not spawned:
                 return False, spawn_detail
             if in_terminal_app:
@@ -11163,7 +11198,8 @@ class BoardVerbsMixin:
         self._fast_wrote(session_id)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
             canonical, argv, mission.PTY_NAME,
-            stamp=origin.stamp("mission"))
+            stamp=origin.stamp("mission"),
+            **(self._quiet_pass() if chief else {}))
         if not spawned:
             return False, spawn_detail, None
 
@@ -11892,6 +11928,8 @@ class BoardVerbsMixin:
         """
         # The card's own assistant writes its card, on that assistant's
         # cheap model; a name Dark Army cannot run headless falls back to claude.
+        if self._quiet_hold():
+            return None, self._quiet_words()
         helper = card_prepare.helper_tool(fields.get("tool"))
         attached = tuple(fields.get("attachment_paths") or ())
         if attached and helper != "claude":
@@ -13114,6 +13152,8 @@ class BoardVerbsMixin:
                       if str(c.get("queue_state") or "") == "queued"]
             if not queued:
                 self._waiting_places = set()
+                return candidates
+            if self._quiet_hold():
                 return candidates
             if active is None:
                 active = self._claiming_session_ids()
@@ -15561,6 +15601,8 @@ class BoardVerbsMixin:
         must drain at one score per snapshot cycle rather than fork thirty
         Claude processes at once.
         """
+        if self._quiet_hold():
+            return
         if not self._priority_queue:
             return
         if self._priority_task is not None and not self._priority_task.done():
@@ -15735,6 +15777,8 @@ class BoardVerbsMixin:
     async def _flush_epic_regroups(self, now: Optional[float] = None) -> None:
         """Loop. Fold arrivals into per-root deadlines, add the schedule, and
         start at most one detached regroup."""
+        if self._quiet_hold():
+            return
         now = time.time() if now is None else float(now)
         enabled = bool(self.board_epics_enabled)
         if not self._epic_started_at:
@@ -16913,6 +16957,8 @@ class BoardVerbsMixin:
         later is written on the card as its `dispatch_error`, which also
         takes it out of the goal's next picks and wakes the pilot.
         """
+        if self._quiet_hold():
+            return
         starts, self._goal_candidates = (
             list(getattr(self, "_goal_candidates", []) or []), [])
         wakes, self._goal_wakes = (
@@ -21381,11 +21427,17 @@ class BoardVerbsMixin:
         if cid in (getattr(self, "_merging", None) or {}):
             return False, merges.MERGE_RUNNING_REFUSAL
         waiting = dict(getattr(self, "_card_press_waiting", None) or {})
+        quiet = self._restart_hold() == "quiet"
         waiting[cid] = {"verb": "merge", "tip": str(expected_tip or ""),
-                        "since": time.time(), "why": "restart"}
+                        "since": time.time(),
+                        "why": "quiet" if quiet else "restart"}
         self._card_press_waiting = waiting
+        if quiet:
+            # Hours, not minutes: the press has to survive a restart.
+            await self._save_review_merge_state()
         await self._publish_board()
-        return True, merges.HELD_FOR_RESTART_NOTE
+        return True, (merges.HELD_FOR_QUIET_NOTE if quiet
+                      else merges.HELD_FOR_RESTART_NOTE)
 
     async def merge_cards(self, pairs) -> tuple:
         """The batch MERGE press: `(ok, detail)` for `[(card_id, tip), …]`.
@@ -21396,11 +21448,35 @@ class BoardVerbsMixin:
         with self._standing_starting():
             return await self._merge_cards_gated(pairs)
 
+    async def _merge_cards_kept(self, pairs: list) -> tuple:
+        """Merge all pressed during quiet time: each card keeps its place as
+        a single waiting MERGE, and they land one by one at the end."""
+        if not pairs:
+            return False, merges.BATCH_EMPTY_REFUSAL
+        if len(pairs) > board.MAX_BATCH_CARDS:
+            return False, merges.BATCH_TOO_MANY_REFUSAL
+        kept, refused = 0, ""
+        for cid, tip in pairs:
+            ok, detail = await self._merge_held_for_restart(
+                str(cid or ""), tip, True)
+            if ok:
+                kept += 1
+            else:
+                refused = refused or str(detail)
+        if not kept:
+            return False, refused
+        words = merges.HELD_FOR_QUIET_NOTE
+        if kept < len(pairs):
+            words += f" ({len(pairs) - kept} not kept: {refused})"
+        return True, words
+
     async def _merge_cards_gated(self, pairs) -> tuple:
         if self._board is None:
             return False, merges.BOARD_CLOSED_REFUSAL
+        if self._restart_hold() == "quiet":
+            return await self._merge_cards_kept(list(pairs or []))
         if self._restart_hold() in HELD:
-            return False, merges.BATCH_HELD_REFUSAL
+            return False, self._batch_held_refusal()
         pairs = list(pairs or [])
         if not pairs:
             return False, merges.BATCH_EMPTY_REFUSAL
@@ -21465,7 +21541,7 @@ class BoardVerbsMixin:
             return False, merges.batch_report([], skipped)
         # The gates awaited above: look again, then set with no await.
         if self._restart_hold() in HELD:
-            return False, merges.BATCH_HELD_REFUSAL
+            return False, self._batch_held_refusal()
         if getattr(self, "_merge_batch", None):
             return False, merges.BATCH_RUNNING_REFUSAL
         token = secrets.token_hex(8)
@@ -23360,7 +23436,7 @@ class BoardVerbsMixin:
                 changed |= await self._batch_flush_waiting(cid, entry)
                 continue
             # A MERGE held for a restart waits its project's turn too.
-            held = verb == "merge" and entry.get("why") == "restart"
+            held = verb == "merge" and entry.get("why") in ("restart", "quiet")
             card = await self._board_call("get", cid)
             if card is None or str(card.get("column_name") or "") != "done":
                 self._drop_card_press_waiting(cid)
@@ -24706,8 +24782,10 @@ class BoardVerbsMixin:
             return merges.REVIEW_MERGE_WAITING_LINE
         held = (getattr(self, "_card_press_waiting", None) or {}).get(cid)
         if held:
-            if held.get("why") == "restart":
-                return merges.HELD_FOR_RESTART_LINE
+            if held.get("why") in ("restart", "quiet"):
+                return (merges.HELD_FOR_QUIET_LINE
+                        if self._restart_hold() == "quiet"
+                        else merges.HELD_FOR_RESTART_LINE)
             if held.get("why") != "queued":
                 return merges.CLOSING_FINISHED_LINE
             place = self._review_merge_place(card)
@@ -26341,6 +26419,8 @@ class BoardVerbsMixin:
         """Why a batch whose head `_slot_refusal` held may not start: the
         place's own hold, worded for a batch, while a place is free, else
         that the project is full. Blocking; hand it to the executor."""
+        if self._quiet_hold():
+            return self._quiet_words()
         project = str(card.get("project") or "")
         if active is None:
             active = self._claiming_session_ids()
@@ -27015,7 +27095,8 @@ class BoardVerbsMixin:
             argv = dispatch.account_argv([executable], folder)
             name = f"sign in · {account.get('label')}"[:40]
             ok, detail, pid = await dispatch.spawn_terminal_app(
-                where, argv, name, stamp=origin.stamp("adhoc"))
+                where, argv, name, stamp=origin.stamp("adhoc"),
+            **self._quiet_pass())
             if not ok:
                 stamps.pop(account["id"], None)
                 return False, detail

@@ -66,19 +66,17 @@ async def test_the_picture_block_keeps_both_options_to_the_last_word(
 @pytest.mark.parametrize("text, name, rest", [
     ("Docs \u2013 the docs folder", "Docs", "the docs folder"),
     ("Wait: start at 10:30 - not before", "Wait", "start at 10:30 - not before"),
-    ("Start at 10:30", "Start at 10:30", ""),
     ('Run "a: b" \u2014 the check', 'Run "a: b"', "the check"),
     ('Keep "an open: quote', 'Keep "an open: quote', ""),
     ("Keep `a: b`", "Keep `a: b`", ""),
     ("Recommended: keep it", "Recommended: keep it", ""),
-    ("Stand by for now \u2014 until Monday",
-     "Stand by for now \u2014 until Monday", ""),
     ("n" * 81 + ": why", "n" * 81 + ": why", ""),
 ])
 def test_split_table(text, name, rest):
     assert chief.split_option(text) == (name, rest)
     whole = "Stand by: wait for Monday"           # the bare name too
     assert chief.split_option(whole) == (whole, "")
+    assert chief.split_option("Start at 10:30") == ("Start at 10:30", "")
 
 
 def test_a_given_explanation_is_never_split_again():

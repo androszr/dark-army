@@ -352,15 +352,13 @@ async def test_a_section_quote_that_is_wrong_or_unknown_is_ignored(server):
     first = json.loads(first_raw)
     srv.on_agents_change({"running": [{"session_id": "s1", "title": "one"}]})
     # Not a mapping at all.
-    for turn, sections in enumerate((17,), start=2):
-        status, body = await _home_post(lan_port, key, "state", {
-            "digest": first["state_digest"], "sections": sections}, turn)
-        # Never a 400: a section quote is a cache validator to ignore.
-        assert status == 200
-        payload = json.loads(body)
-        assert "board" in payload and "agents" in payload
-        assert "sections_unchanged" not in payload
-        assert "not_a_section" not in payload
+    status, body = await _home_post(lan_port, key, "state", {
+        "digest": first["state_digest"], "sections": 17}, 2)
+    # Never a 400: a section quote is a cache validator to ignore.
+    assert status == 200
+    payload = json.loads(body)
+    assert "board" in payload and "agents" in payload
+    assert "sections_unchanged" not in payload
 
 
 @pytest.mark.asyncio

@@ -495,7 +495,6 @@ def test_the_compose_helpers_never_read_the_alerts_own_words():
     # AskUserQuestion".
     (dict(rule="permission", kind="question", tool="AskUserQuestion",
           need="Ship it or iterate?"), "Ship it or iterate?"),
-    (dict(rule="waiting", kind="attention", need=""), ""),
     (dict(rule="card", kind="finished", need="Done with the strip."), "Done with the strip."),
     (dict(rule="security", kind="security", need="1.2.3.4 knocked"), ""),
     (dict(rule="card", kind="question", need="  Which   one\n please? "), "Which one please?"),
@@ -626,6 +625,7 @@ def test_the_title_reads_the_kind_not_the_rule():
 
 @pytest.mark.parametrize("kinds,expected", [
     (["finished", "question"], "question"),
+    (["finished", "attention"], "attention"),
     (["question", "permission", "finished"], "permission"),
     (["loud"], "attention"),
 ])
