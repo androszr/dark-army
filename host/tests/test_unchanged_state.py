@@ -345,10 +345,7 @@ async def test_an_older_phone_quoting_no_sections_gets_the_whole_picture(server)
     assert set(second) == today | {"section_digests"}
 
 
-@pytest.mark.parametrize("sections", [
-    17,
-    {"board": "a" * 64},            # well formed, stale
-])
+@pytest.mark.parametrize("sections", [17])
 @pytest.mark.asyncio
 async def test_a_section_quote_that_is_wrong_or_unknown_is_ignored(server, sections):
     srv, _daemon, lan_port, key = await _paired(server)

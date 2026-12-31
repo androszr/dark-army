@@ -16153,9 +16153,73 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.debug("could not look for a dialog", exc_info=True)
             return True
 
+    def _screen_reads(self, handle: str) -> bool:
+        """Whether the screen's two readings can be made at all, so a hit of
+        `_answer_hint_on`'s that is only its "unsure is yes" is not counted as
+        something seen."""
+        try:
+            read = getattr(self._pty, "screen", None)
+            screen = read(handle) if read else None
+            if screen is not None and hasattr(screen, "lines"):
+                input_draft.window_over_box(screen)
+                input_draft.answer_hint(screen)
+            return True
+        except Exception:
+            logger.debug("could not read a screen", exc_info=True)
+            return False
+
+    def _dialog_in_the_way(self, handle: str, session_id: str = "") -> str:
+        """Why no byte of a line of Dark Army's may go to this terminal now:
+        `"screen"` (the screen says so), `"record"` (a permission prompt or a
+        question is reported on one of the terminal's sessions), `"unsure"`
+        (the check failed, which counts as open) or `""`. The sessions are
+        the one given, the terminal's bound one and every one with its pid:
+        the bound name can trail a `/clear`."""
+        hit = self._answer_hint_on(handle)
+        if hit and self._screen_reads(handle):
+            return "screen"
+        # A screen that could not be read still stops the line.
+        unseen = "unsure" if hit else ""
+        try:
+            get = getattr(self._pty, "get", None)
+            term = get(handle) if get else None
+            sids = {session_id, str(getattr(term, "session_id", "") or "")}
+            pid = getattr(term, "pid", 0)
+            if pid:
+                sids.update(sid for sid, st in list(self._session_states.items())
+                            if st.get("pid") == pid)
+            sids.discard("")
+            if not sids:
+                return unseen            # no session: the screen decides
+            prompts = self._prompts_by_session()
+            if any(sid in prompts or self._question_open(sid) for sid in sids):
+                return "record"
+            return unseen
+        except Exception:
+            logger.debug("could not look for a reported dialog", exc_info=True)
+            return "unsure"
+
+    def _last_look(self, handle: str, session_id: str = ""):
+        """`typed_line.Port.hint` for one line: True while a dialog is in the
+        way, counted once per line it stops."""
+        counted: list = []
+
+        def look() -> bool:
+            seen_by = self._dialog_in_the_way(handle, session_id)
+            if seen_by and not counted:
+                counted.append(True)
+                try:
+                    self.track_event("typed_line_prompt_met",
+                                     {"seen_by": seen_by})
+                except Exception:
+                    logger.debug("could not count a dialog", exc_info=True)
+            return bool(seen_by)
+
+        return look
+
     # --- a typed line, watched (`typed_line.py`) ----------------------------
 
-    def _line_watch(self, handle: str):
+    def _line_watch(self, handle: str, session_id: str = ""):
         """What `typed_line` needs of this terminal, over the write."""
         return SimpleNamespace(
             read=lambda: self._line_box(handle),
@@ -16164,7 +16228,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self.__dict__.get("_prompt_submits", {}).get(sid, 0)),
             done=self._line_done,
             stamp=self._line_stamp,
-            hint=lambda: self._answer_hint_on(handle),
+            hint=self._last_look(handle, session_id),
             way=lambda: self._clear_the_way(handle))
 
     def _line_box(self, handle: str) -> Optional[input_draft.Reading]:
@@ -16223,9 +16287,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 return False
             if self._session_provider(sid) not in (None, "claude"):
                 return False
-            if sid in self._prompts_by_session() or self._question_open(sid):
-                return False
-            if self._answer_hint_on(line.handle):
+            if self._dialog_in_the_way(line.handle, sid):
                 return False
             pressed = self.__dict__.get("_box_key_at", {}).get(line.handle)
             if pressed is not None and pressed > line.at:
@@ -16691,7 +16753,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         self.__dict__.setdefault("_typed_sent", {})[
                             session_id] = record
 
-            watch = self._line_watch(handle)
+            watch = self._line_watch(handle, session_id)
 
             port = typed_line.Port(
                 # Each piece marks the lane touched, then goes.

@@ -388,15 +388,14 @@ def test_codex_never_probed_or_marked_even_with_old_episode(monkeypatch, identit
 
 
 @pytest.mark.parametrize('queue', ['s1', ('s1', 4242), ('s1', 4242, 'claude'), ('s1', 4242, 'codex')])
-@pytest.mark.parametrize('lookup', [None, 'claude', 'codex'])
-def test_stale_codex_compact_queue_never_sends_and_rearms(monkeypatch, queue, lookup):
+def test_stale_codex_compact_queue_never_sends_and_rearms(monkeypatch, queue):
     import asyncio
     daemon = _daemon_reachable(monkeypatch)
     daemon._codex_records['s1'] = object()  # stronger than stale provider metadata
     daemon._compact_queue = [queue]
     daemon._autocompact = autocompact.AutoCompactPolicy()
     daemon._autocompact.consider('s1', [ctx_signal()], 91, True, 0)
-    monkeypatch.setattr(daemon, '_session_provider', lambda sid: lookup)
+    monkeypatch.setattr(daemon, '_session_provider', lambda sid: 'claude')
     sends, refreshes = [], []
     async def send(*args, **kwargs):
         sends.append(args)

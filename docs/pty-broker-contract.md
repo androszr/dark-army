@@ -418,11 +418,24 @@ or unreadable, for 0.3 s goes on with the 30 ms gaps, unsure; it never
 refuses for that. With no box to read (no grid, Codex, Grok) the writes and
 pauses are as before and nothing is looked at afterwards.
 
-*The Enter.* After `session_io.PTY_ENTER_GAP_SECONDS` the permission-prompt,
-question and key checks run again, so a dialog that came up in the pause is
-never confirmed by it (`TERMINAL_TYPED_NOT_SENT_REFUSAL`). After that or the
-busy refusal the words sit in the input box unsent; both refusals say so,
-since a blind retry would submit them twice.
+*The Enter.* After `session_io.PTY_ENTER_GAP_SECONDS` the shared last look
+below and the caller's `still_clear` run again, so a dialog that came up in the
+pause and is reported or recognised is never confirmed by it
+(`TERMINAL_TYPED_NOT_SENT_REFUSAL`). After that or the busy refusal the words
+sit in the input box unsent; both refusals say so, since a blind retry would
+submit them twice.
+
+**The shared last look.** Every line with an Enter, on both routes, is asked
+for a permission prompt or question, on record or on the screen, before its
+first byte, before and after each piece and right before the Enter
+(`daemon._dialog_in_the_way`, `port.hint`). On record means reported on the
+session given, the terminal's bound one or any with its pid, since the name can
+trail a `/clear`. Unsure is yes. A stopped line goes the way of any line that
+did not arrive, and `typed_line_prompt_met` counts it once. A caller's
+`still_clear` is for what it asks beyond that. Keys sent with `newline=False`,
+raw desk keys and a bare Enter do not pass it. Not closed: a dialog neither on
+record nor recognised on the screen still types as before, as do the few
+milliseconds between the last look and the program reading the byte.
 
 **While the screen shows "Send or clear your message to answer" above the
 box**, nothing more of a typed line is written, on either route. It is asked
@@ -464,9 +477,10 @@ written only when the box proves every Enter written was read and
 swallowed**: a line break under the words for each, or the same in the
 placeholder's count, seen twice 0.2 s apart. A row filled to the edge proves
 nothing (a wrapped cursor looks the same). Three Enters in all. It is never
-written where a prompt or a question is recorded for the session (an unknown
-session or a check that fails counts as one), where the person pressed a key
-since the typing, under the hint or where the hint could not be seen.
+written where the shared last look above says no (a prompt or question on
+record for any of the terminal's sessions, the hint or a window on the screen,
+or a check that fails), for a session Dark Army holds no state for, where the
+person pressed a key since the typing, or where the hint could not be seen.
 
 *The answer.* `taken`, else after at most `INLINE_SECONDS` (3) `pending`, or
 `unseen` for a box that cannot be read. `_terminal_line_input` answers
