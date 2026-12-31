@@ -360,9 +360,18 @@ def test_a_project_is_walked_only_for_a_test_file_a_rule_names(
     monkeypatch.setattr(os, "walk", walking)
     d._measure_hard_rules(str(project))
     assert str(project) not in walked
-    (project / "AGENTS.md").write_text("Always run `test_login.py`.\n")
-    d._measure_hard_rules(str(project))
+    (project / "AGENTS.md").write_text(
+        "Always run `test_login.py`.\n\nAlways run `test_gone.py`.\n")
+    (project / "tests").mkdir()
+    (project / "tests" / "test_login.py").write_text("")
+    (project / ".github" / "workflows" / "ci.yml").write_text(
+        "jobs:\n  a:\n    steps:\n      - run: pytest -q\n")
+    _summary, rows = d._measure_hard_rules(str(project))
     assert walked.count(str(project)) == 1
+    # The walk's own answer: the file that is there counts, the other not.
+    kinds = {r["subject"]: r["kind"] for r in rows}
+    assert kinds["test_login.py"] == hr.CI
+    assert kinds["test_gone.py"] != hr.CI
 
 
 def test_a_measure_leaves_readiness_unchanged_apart_from_rules(d, project):

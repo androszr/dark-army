@@ -1565,19 +1565,20 @@ def test_the_checks_before_a_delete_do_not_scale_with_projects_times_ids(
     assert len(probes) == 20
 
 
-@pytest.mark.parametrize("case", ["no listing", "no search", "link to nowhere",
-                                  "letter case", "lands while listed"])
+@pytest.mark.parametrize("case", ["no listing", "no search", "listed names",
+                                  "lands while listed", "changed just now"])
 def test_a_listing_is_as_careful_as_asking_by_name(tmp_path, monkeypatch, case):
     from dark_army_daemon import session_stats
     monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", -10**9)
     projects, (folder,) = _projects(tmp_path, 1)
     sid = _sid()
     path = folder / (sid + ".jsonl")
-    there, complete = True, True
-    if case == "link to nowhere":
-        path.symlink_to(tmp_path / "nowhere")
-        there = False
-    elif case == "letter case":
+    asked, there, complete = [sid], True, True
+    if case == "listed names":
+        # A link to nowhere is listed and is no transcript; a name in other
+        # letters is one where the volume says so.
+        asked.append(_sid())
+        (folder / (asked[1] + ".jsonl")).symlink_to(tmp_path / "nowhere")
         (folder / (sid.upper() + ".jsonl")).write_text("")
         there = path.exists()                      # as the volume answers
     elif case == "lands while listed":
@@ -1591,6 +1592,14 @@ def test_a_listing_is_as_careful_as_asking_by_name(tmp_path, monkeypatch, case):
             return names
 
         monkeypatch.setattr(os, "listdir", listing)
+    elif case == "changed just now":
+        # A file inside the folder's last timestamp step: the listing misses
+        # it and the folder's times do not say so.
+        monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", 3600 * 10**9)
+        path.write_text("")
+        listdir = os.listdir
+        monkeypatch.setattr(os, "listdir", lambda where: [
+            n for n in listdir(where) if n != path.name])
     elif case == "no listing":
         path.write_text("")
         folder.chmod(0o100)
@@ -1598,7 +1607,7 @@ def test_a_listing_is_as_careful_as_asking_by_name(tmp_path, monkeypatch, case):
         folder.chmod(0o600)
         there, complete = False, False
     try:
-        answer = session_stats.TranscriptIndex().search([sid], [projects])
+        answer = session_stats.TranscriptIndex().search(asked, [projects])
     finally:
         folder.chmod(0o700)
     assert answer == ({sid: (str(path),)} if there else {}, complete)
