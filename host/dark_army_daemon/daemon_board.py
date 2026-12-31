@@ -2692,20 +2692,25 @@ class BoardVerbsMixin:
                        if any(r.get("worktree_path") for r in rows) else None)
         cards = []
         merge_frame: dict = {}
-        for row in rows:
-            card = self._decorate_card_for_snapshot(
-                self._trim_card_for_snapshot(row), by_id, active,
-                None, None, run_heads, mid_turn,
-                run_figures=figure_parts, ctx_by_session={},
-                run_counts=run_counts, run_ledger=run_ledger,
-                dep_by_id=dep_by_id, dependents=dependents,
-                dep_running_ids=dep_running, worktree_cards=share_cards,
-                issue_heads=issue_heads, merge_frame=merge_frame)
-            card["thread_count"] = int(
-                thread_counts.get(card.get("id") or "", 0))
-            card["run_step_count"] = int(
-                run_step_counts.get(card.get("id") or "", 0))
-            cards.append(card)
+        # The live picture's own memory (`_build_board_state`): each project
+        # folder resolved once and the shared sessions read once for the
+        # whole list, not once per card. Nothing here starts, merges or
+        # deletes anything.
+        with dispatch.normalise_memo():
+            for row in rows:
+                card = self._decorate_card_for_snapshot(
+                    self._trim_card_for_snapshot(row), by_id, active,
+                    None, None, run_heads, mid_turn,
+                    run_figures=figure_parts, ctx_by_session={},
+                    run_counts=run_counts, run_ledger=run_ledger,
+                    dep_by_id=dep_by_id, dependents=dependents,
+                    dep_running_ids=dep_running, worktree_cards=share_cards,
+                    issue_heads=issue_heads, merge_frame=merge_frame)
+                card["thread_count"] = int(
+                    thread_counts.get(card.get("id") or "", 0))
+                card["run_step_count"] = int(
+                    run_step_counts.get(card.get("id") or "", 0))
+                cards.append(card)
         return {"available": True, "generated_at": time.time(),
                 "cards": cards, "count": count, "more": more,
                 "done_clear_token": clear_token,
@@ -17491,11 +17496,15 @@ class BoardVerbsMixin:
     async def _measure_readiness_task(self, root: str) -> None:
         try:
             loop = asyncio.get_running_loop()
-            began = time.monotonic_ns()
-            summary = await loop.run_in_executor(
-                None, functools.partial(
-                    cpu_watch.run_as, cpu_watch.caller_here(),
-                    functools.partial(self._measure_readiness, root)))
+            # The turn the scratch sweep also takes. `began` is read inside
+            # it: a mark that lands while this waits is older than the
+            # measurement and must not keep the result stale.
+            async with self._chore_turn:
+                began = time.monotonic_ns()
+                summary = await loop.run_in_executor(
+                    None, functools.partial(
+                        cpu_watch.run_as, cpu_watch.caller_here(),
+                        functools.partial(self._measure_readiness, root)))
             enrolled = {dispatch.normalise_root(r)
                         for r in await loop.run_in_executor(
                             None, enrollment.enrolled_roots)}
@@ -17683,10 +17692,16 @@ class BoardVerbsMixin:
                            self._HARD_RULES_FLOW_BYTES)
                 if got is not None:
                     workflows.append((rel, got))
+            found, truncated = hard_rules.extract(texts)
+            found = found + hard_rules.launch_rows()
+            # The files are only compared with test files a rule names, so a
+            # project whose rules name none is not walked at all.
+            named = {s for r in found for s in r.get("subjects") or []
+                     if hard_rules.is_test_file(s)}
             tests_present: set = set()
             seen = 0
             top = os.path.realpath(root)
-            for here, dirs, files in os.walk(top):
+            for here, dirs, files in os.walk(top) if named else ():
                 depth = here[len(top):].count(os.sep)
                 dirs[:] = sorted(d for d in dirs
                                  if d not in self._HARD_RULES_WALK_SKIP)
@@ -17694,13 +17709,12 @@ class BoardVerbsMixin:
                     dirs[:] = []
                 for name in files:
                     seen += 1
-                    if hard_rules.is_test_file(name):
+                    if name in named:
                         tests_present.add(name)
                 seen += len(dirs)
-                if seen > self._HARD_RULES_WALK_ENTRIES:
+                if (seen > self._HARD_RULES_WALK_ENTRIES
+                        or tests_present == named):
                     break
-            found, truncated = hard_rules.extract(texts)
-            found = found + hard_rules.launch_rows()
             rows = [hard_rules.classify(
                 r, deny=deny, ask=ask, bypass=bypass, hooks=hooks,
                 workflows=workflows, tests_present=tests_present)
@@ -17881,8 +17895,13 @@ class BoardVerbsMixin:
             # Only a merge check MERGE would run counts as a test command.
             present = items.get("merge_check", ("", ""))[0] \
                 == readiness.PASS
-            mine = [c for c in self._board.cards()
-                    if dispatch.normalise_root(str(c.get("root") or "")) == root]
+            cards = self._board.cards()
+            # One resolve per folder, not one per card. The memory covers
+            # this filter alone: the script checks above decide whether a
+            # project's script may run, and must resolve afresh.
+            with dispatch.normalise_memo():
+                mine = [c for c in cards if dispatch.normalise_root(
+                    str(c.get("root") or "")) == root]
             return readiness.tests_item(
                 command, present, readiness.last_check_outcome(mine),
                 readable)

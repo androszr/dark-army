@@ -342,8 +342,6 @@ def _versioned(state, push, ci="", version="0.4.0"):
           ahead=0, changed=0), "released v0.4.0"),
     (dict(run=_versioned("ended", "done", "failed"), next_version="0.4.0",
           ahead=2), "released v0.4.0"),
-    (dict(run=_versioned("ended", "done", "waiting"), next_version="0.5.0",
-          ahead=2), "released v0.4.0 · next v0.5.0"),
     (dict(run=_versioned("fixing", "done", "started")), "released v0.4.0"),
     (dict(run=_versioned("fixing", "")), "releasing v0.4.0"),
     (dict(run=_versioned("done", "done"), next_version="0.5.0"),

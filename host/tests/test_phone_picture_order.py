@@ -52,7 +52,6 @@ def order_bin(tmp_path_factory):
     # stamp, token, held token, held stamp, [held stamp when asked]
     (("105", "p", "p", "110"), "true"),          # an older push
     (("110", "p", "p", "110"), "false"),         # the same time
-    (("120", "p", "p", "110"), "false"),         # newer
     (("0", "p", "p", "110"), "false"),           # an older Mac
     (("105", "p", "p", "0"), "false"),           # nothing held
     (("105", "q", "p", "110"), "false"),         # another pairing

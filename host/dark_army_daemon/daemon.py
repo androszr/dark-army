@@ -3005,6 +3005,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._hard_rules_pending: dict = {}
         self._readiness_want: str = ""
         self._readiness_task = None
+        # The heavy chores on a timer take turns: the scratch sweep and a
+        # readiness measurement, each around its one executor hop. A person's
+        # press never takes it (`docs/machine-load.md`).
+        self._chore_turn = asyncio.Lock()
         self._readiness_stamps = None
         # root -> time.monotonic_ns() of the newest `_mark_readiness_stale`,
         # so a mark that lands while a measurement is out is not overwritten.
@@ -21032,8 +21036,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if not self._scratch.active:
                 continue
             try:
-                await loop.run_in_executor(
-                    self._scratch_pool(), self._scratch.run_pass, live_ids)
+                async with self._chore_turn:
+                    await loop.run_in_executor(
+                        self._scratch_pool(), self._scratch.run_pass, live_ids)
             except Exception:
                 logger.warning("The scratch sweep failed; trying again next pass",
                                exc_info=True)

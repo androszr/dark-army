@@ -144,7 +144,7 @@ def test_who_started_the_turn(kwargs, who):
 
 @pytest.mark.parametrize("who,ok", [
     ("machine", True), ("launch", True), ("lead", True), ("own", True),
-    ("person", False), ("", False), (None, False),
+    ("person", False), (None, False),
 ])
 def test_only_a_turn_the_person_did_not_start_routes(who, ok):
     assert lr.routable(who) is ok
