@@ -67,8 +67,16 @@ enum BoardQueueLine {
         ready && place == 1 ? "Next" : "\(place)"
     }
 
-    static func headline(queued: Int, limit: Int, taken: Int, places: Int) -> String {
-        "\(queued) of \(limit) queued · \(taken) of \(places) "
+    /// " · 5 waiting", the queued cards that only wait on other cards and use
+    /// no queue place; nothing while there are none.
+    static func waitingWords(_ n: Int) -> String {
+        n == 0 ? "" : " · \(n) waiting"
+    }
+
+    static func headline(queued: Int, limit: Int, taken: Int, places: Int,
+                         waiting: Int = 0) -> String {
+        "\(queued) of \(limit) queued" + waitingWords(waiting)
+            + " · \(taken) of \(places) "
             + (places == 1 ? "place taken" : "places taken")
     }
 
