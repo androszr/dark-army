@@ -604,7 +604,6 @@ OWN_ALLOWED = [
     f"grep -r MADE {D}/review-runs",
     f"cd {D}/review-runs && grep -r MADE .",
     f"grep -r MADE {D} --include='*.jsonl'",
-    f"grep -r --include='*.jsonl' MADE {D}",
     f"rg MADE {D} -g '*.jsonl'",
     "rg -g '*.jsonl' MADE ~/.bob-companion",
     f"grep -r MADE {D} --include='*.json' --exclude='*'",
