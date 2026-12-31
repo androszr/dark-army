@@ -7688,8 +7688,7 @@ class BoardVerbsMixin:
                 # One agent per folder, read before anything below touches
                 # it: a refused start leaves the folder as the other session
                 # sees it.
-                occupant = await loop.run_in_executor(
-                    None, self._folder_occupant_sync,
+                occupant = await self._folder_occupant(
                     str(head.get("id") or ""), reuse)
                 if occupant:
                     logger.info(
@@ -20181,26 +20180,45 @@ class BoardVerbsMixin:
                     found.append(row)
         return found
 
+    def _session_ids_inside(self, path: str) -> list:
+        """Every live session working in `path` or below it, each once, in
+        snapshot order. Blocking; executor."""
+        ids: list = []
+        for row in self._rows_inside(path):
+            sid = str(row.get("session_id") or "") or "?"
+            if sid not in ids:
+                ids.append(sid)
+        return ids
+
     def _session_id_inside(self, path: str) -> str:
         """The first live session working in `path` or below it, or `""`.
         Names the session so a caller can point at its terminal.
         Blocking; executor."""
-        rows = self._rows_inside(path)
-        if not rows:
-            return ""
-        return str(rows[0].get("session_id") or "") or "?"
+        ids = self._session_ids_inside(path)
+        return ids[0] if ids else ""
 
-    def _folder_occupant_sync(self, card_id: str, path: str) -> str:
-        """The start's reading of "somebody already works here": the session
-        working in the card's folder or below it, else `"helper"` while Dark
-        Army's own helper receipt for the card is in its bind window, else
-        `""`. The merge gate's busy rung for one folder. Blocking (realpaths);
-        executor."""
-        sid = self._session_id_inside(path)
-        if sid:
-            return sid
+    async def _folder_occupant(self, card_id: str, path: str) -> str:
+        """The start's reading of "somebody already works here": the first
+        session in the card's folder or below it that is not a running goal's
+        pilot at rest (a pilot plans and never builds), else `"helper"` while
+        Dark Army's own helper receipt for the card is in its bind window,
+        else `""`. Every session is asked, so a pilot hides nobody behind it.
+        The loop; the walk over the rows runs on the executor."""
+        inside = await asyncio.get_running_loop().run_in_executor(
+            None, self._session_ids_inside, path)
+        resting: list = []
+        for sid in inside:
+            if not await self._goal_pilot_at_rest(sid):
+                return sid
+            resting.append(sid)
         entry = (getattr(self, "_merge_helpers", None) or {}).get(card_id)
-        return "helper" if self._helper_receipt_holds(entry) else ""
+        if self._helper_receipt_holds(entry):
+            return "helper"
+        for sid in resting:
+            logger.info("card %s: the goal's resting pilot %s is in its "
+                        "folder; starting all the same", card_id[:8], sid[:8])
+            self.track_event("resting_pilot_passed", {})
+        return ""
 
     def _merge_fixer(self, card_id: str, path: str) -> tuple:
         """`(at_work, session_id)`: whether Dark Army's own Fix helper for
@@ -20795,8 +20813,9 @@ class BoardVerbsMixin:
         """Mark each helper receipt whose card's folder now has a live
         session in it as `bound`. A helper is only ever started with nobody
         in the folder, so the first session seen there after the receipt is
-        the helper. Start keeps the same promise now
-        (`_folder_occupant_sync`). **Executor** (realpaths); replaced, never mutated."""
+        the helper. Start refuses every session there but a running goal's
+        resting pilot (`_folder_occupant`). **Executor** (realpaths);
+        replaced, never mutated."""
         held = getattr(self, "_merge_helpers", None) or {}
         if not held:
             return

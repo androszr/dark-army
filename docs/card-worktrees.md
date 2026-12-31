@@ -47,13 +47,18 @@ executable is resolved:
    `.worktrees/`, a directory, and named by `git worktree list --porcelain` —
    a reset or a second Start keeps the folder and the branch. A reused
    folder with a live session in it or below it (the agents snapshot,
-   `_session_id_inside`, or Dark Army's own helper receipt in its bind
-   window: `_folder_occupant_sync`) is refused with
+   `_session_ids_inside`, or Dark Army's own helper receipt in its bind
+   window: `_folder_occupant`) is refused with
    `dispatch.FOLDER_OCCUPIED_REFUSAL`, read before anything touches the
    folder, so one agent works there at a time. The refusal is **hard**, never
    transient: a queued or goal start is dequeued and carries the words as
    `dispatch_error`, because a stray terminal can sit idle there for good and
-   a held queue would park the card silently behind it. When the
+   a held queue would park the card silently behind it. **One session does
+   not count: a running goal's pilot at rest** (`_goal_pilot_at_rest`: idle,
+   not parked, no permission prompt or question, no helper or background
+   command of its own out), which plans and never builds; every session
+   beside it is still asked. The merge gate and the folder's release count
+   everybody, a resting pilot included. When the
    reused folder holds earlier work — commits the trunk lacks, or anything
    `git status` lists — the Start prompt ends with `dispatch.resume_block`,
    telling the session to read that work and continue it, never redo or

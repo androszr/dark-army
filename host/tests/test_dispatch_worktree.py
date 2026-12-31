@@ -2805,6 +2805,51 @@ async def test_an_occupied_folder_starts_once_the_session_has_gone(
     assert opened[0]["kw"]["cwd"] == card["worktree_path"]
 
 
+@pytest.mark.asyncio
+async def test_a_resting_goal_pilot_leaves_the_folder_free(
+        daemon, repo, monkeypatch):
+    """A running goal's pilot that ended its turn in the card's folder does
+    not hold up Start; anything else in there still does."""
+    d, store = daemon
+    card, opened = await _ready_to_restart(d, store, repo, monkeypatch)
+    path = card["worktree_path"]
+    events: list = []
+    monkeypatch.setattr(d, "track_event",
+                        lambda name, props=None, **kw: events.append(name))
+    goal = {"id": "g1", "kind": "goal", "session_id": "s-pilot",
+            "link_state": "live", "goal_on": True}
+
+    async def press(state, *behind, **goal_fields):
+        d._board_state = {"cards": [dict(goal, **goal_fields)]}
+        d._session_states["s-pilot"] = dict({"state": "idle"}, **state)
+        rows = _inside_row(path, "s-pilot")["running"]
+        for sid in behind:
+            rows += _inside_row(path, sid)["running"]
+        d._agents_snapshot_cache = {"running": rows}
+        d._dispatch_attempts.clear()
+        return await d.dispatch_card(card["id"], allow_unplanned=True)
+
+    refused = (False, dispatch.FOLDER_OCCUPIED_REFUSAL)
+    assert await press({"state": "working"}) == refused
+    assert await press({"turn_parked_at": time.time()}) == refused
+    assert await press({"state": "error"}) == refused
+    assert await press({"subagents": {"a1"}}) == refused
+    d._pending_questions["s-pilot"] = {"id": "q1", "questions": []}
+    assert await press({}) == refused
+    d._pending_questions.clear()
+    assert await press({}, goal_on=False) == refused
+    assert await press({}, "s-stray") == refused
+    d._merge_helpers = {card["id"]: {"since": time.time(), "kind": "fix"}}
+    assert await press({}) == refused
+    d._merge_helpers = {}
+    assert opened == [] and "resting_pilot_passed" not in events
+
+    ok, detail = await press({})
+    assert ok, detail
+    assert opened[0]["kw"]["cwd"] == path
+    assert events.count("resting_pilot_passed") == 1
+
+
 def test_the_occupied_refusal_is_not_one_the_queue_waits_out():
     assert dispatch.is_transient(dispatch.FOLDER_OCCUPIED_REFUSAL) is False
 
