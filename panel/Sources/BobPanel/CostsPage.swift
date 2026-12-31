@@ -272,6 +272,7 @@ struct CostsPage: View {
                             onOpenCard(item.cardId)
                         }
                         .buttonStyle(LookButtonStyle(role: .quiet, size: .small))
+                        .clickable()
                         .accessibilityLabel("\(CostRules.openCard): \(item.title)")
                     }
                 }
