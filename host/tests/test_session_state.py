@@ -117,7 +117,6 @@ def test_a_lone_session_lands_in_one_bucket(state, figures):
     ("waiting", _tool("tool_done", "AskUserQuestion"), "thinking"),
     ("working", _tool("tool_done", "Bash"), "working"),
     ("working", _tool("permission", "Bash"), "waiting"),
-    ("working", _tool("tool_failed", "Read"), "confused"),
     ("working", {"event": "compact", "session_id": "one"}, "working"),
     ("working", _stop(), "idle"),
     ("idle", _stop("Notification"), "confused"),

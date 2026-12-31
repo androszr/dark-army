@@ -106,10 +106,11 @@ until the person has pressed yes to it:
    “<card>”?", and under it the person's sentence and the agent's reason. A
    raise already allowed or already asked before this rule keeps working, and
    one whose question was lost is filed again.
-3. Only the person's press on **Yes, raise it** counts, or their own short
+3. Only the person's press on **Yes, raise it** counts, or their own
    answer in the Chief Agent's chat that Dark Army carried in itself
-   (`docs/chief-agent.md`, *A test limit in the chat*); never an answer to
-   several at once (`daemon_test_limits.py`). The merge check of that card is
+   (`docs/chief-agent.md`, *Risky ones*); never a group press or
+   bulk words; one confirming press may cover several, each spelled out
+   (`daemon_test_limits.py`). The merge check of that card is
    told of it by Dark Army, from its memory, in `DARK_ARMY_TEST_RAISES`. The
    check counts again: another branch, other tests, more of them, more time or a
    higher limit than was named is red. Editing a test's body keeps the yes; the

@@ -85,11 +85,12 @@ def test_300_seconds_raises_with_the_moment_it_started():
     assert verdict["reason"] == "no_answer"
     assert verdict["since"] == 700.0
     assert "cannot reach this Mac away from home" in verdict["line"]
+    assert verdict["line"].endswith(".")
 
 
 @pytest.mark.parametrize("state,status,reason", [
-    ("failing", 0, "no_answer"), ("failing", 401, "refused"),
-    ("no-pass", 0, "no_pass"),
+    ("failing", 401, "refused"),
+    ("failing", 503, "error"), ("no-pass", 0, "no_pass"),
     ("unconfigured", 0, "unconfigured"), ("bad-address", 0, "bad_address"),
 ])
 def test_each_reason_has_its_own_sentence(state, status, reason):

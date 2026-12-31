@@ -84,6 +84,8 @@ paragraph as `3171734ffe6d`).
 An argument of another process that is not UTF-8 never costs an event: the
 handler's `ps` listing is read with the bad bytes replaced.
 
+Besides the `PermissionRequest` broker, the script may wait in one other place: at `SubagentStop`, up to 255 s, to keep a helper that is waiting on its own command awake, after the event has been sent (`docs/session-state-contract.md`, *A waiting helper is held awake*).
+
 > **It carries two standing hints into every Claude session.** On
 > `session_start`, for Claude only (never Grok), the handler prints
 > `TLDR_HINT` and `WORK_REPORT_HINT` on stdout, unconditionally; a third,
@@ -244,7 +246,8 @@ handler's `ps` listing is read with the bad bytes replaced.
 > `"timeout": 1860` on the hook entry — **the two move together or not at
 > all**, a raised deadline under the old timeout capping the hold silently
 > (`test_permission_broker.py` pins it); **every** failure — no daemon,
-> no reply, `{"hold": 0}`, `"gone"`, the deadline — exits 0 having printed
+> no reply to the ask, `{"hold": 0}`, `"gone"`, 60s without a reply to a poll,
+> the deadline — exits 0 having printed
 > nothing. Never `updatedPermissions` and never `updatedInput`: an allow
 > from Dark Army is an allow *once*. **Silence falls back to the legacy
 > message** — nothing at all from the first exchange means a daemon too
@@ -304,8 +307,30 @@ limits (the script stopped polling, the hold ran out, or that helper's
 poll lapsed or `hold_until` passed) the row stays, publishes
 `answerable: false` with "Answer this in its terminal. Dark Army can no longer
 answer it from here.", a press is refused in those words and a verdict staged
-but never collected is thrown away. It still holds back Rebuild & restart, and
-a restart of Dark Army still loses the row.
+but never collected is thrown away. It is listed again after a restart. It
+holds back Rebuild & restart unless its request id and call id are in the last
+`open_asks` written without an error.
+
+**After a restart** (`docs/session-state-contract.md`, *Session persistence*).
+The script outlives Dark Army. Once a hold is granted, a poll without a reply
+no longer ends the wait: it goes on every 2s until `BROKER_AWAY_SECONDS` (60)
+have passed since the last reply, never past the first ask's deadline. A new
+Dark Army answers `{"verdict": "again"}` to the poll of a saved question whose
+claim matches the saved digest (`hmac.compare_digest`, an empty claim or
+digest refused first), and `gone` to any other. The script then sends the same
+`permission_ask` with `again: true`, accepted only where request id, digest,
+session and helper id all match: the row takes the claim and words, keeps its
+old `asked_at` and `hold_until`, and is offered without a diary line, a count
+or a buzz. Anything else gets `{"hold": 0}` and changes nothing, and a normal
+ask cannot take a saved id. A main-thread prompt comes back the same way and is
+listed only once its script has offered it. **Terminal-only instead**, for a
+helper's question already matched to its call: a script from before this (it
+leaves at the restart), one past its half hour, and a Dark Army away for more
+than 60s. In those cases a question not yet matched, and a main-thread prompt,
+is not listed at all: it expires unlisted after `ASK_TICKET_SECONDS` (120). A
+question open when this build is first installed has no `open_asks` saved and
+is not restored. A press not yet collected when Dark Army stopped is lost and
+never applied later.
 
 ## Who may write an ask
 

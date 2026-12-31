@@ -260,8 +260,8 @@ async def test_a_damaged_record_ends_it(tmp_path, monkeypatch):
             {"verb": "refine", "card": "c"},
             {"verb": "refine_cards", "cards": ["a", "b"]}]}))
 
-    async def deploy(root):
-        ran.append(root)
+    async def deploy(root, pressed=None):
+        ran.append((root, pressed))
         return True, ""
 
     async def refine(card):
@@ -279,9 +279,13 @@ async def test_a_damaged_record_ends_it(tmp_path, monkeypatch):
     d._quiet_load()
     assert [p["verb"] for p in d._quiet_record["held"]] == [
         "refine", "refine_cards"]
-    d._quiet_deploys = ({"root": "/p", "at": now, "device": "gone"},)
+    lead = {"tab": "t1", "terminal": "h1", "label": "Alpha"}
+    d._quiet_keep_deploy("/q", lead)
+    d._quiet_deploys = (*d._quiet_deploys,
+                        {"root": "/p", "at": now, "device": "gone"})
     await _over(d, now)
-    assert len(d._quiet_record["held"]) == 2 and ran == []
+    # The Lead that pressed it may still answer that deploy's question.
+    assert len(d._quiet_record["held"]) == 2 and ran == [("/q", lead)]
     assert d._quiet_deploys == ()
     # One agent that still cannot be woken holds the presses up no longer than
     # the easing, and is itself not forgotten.

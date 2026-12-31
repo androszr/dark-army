@@ -385,6 +385,7 @@ enum SettingsMenuModel {
         "set_chief_rebuilds",
         "set_fast_track",
         "set_factory_fixes",
+        "set_deploy_repairs",
         "set_board_autostart",
         "set_model_router",
         "set_launch_accounts_enabled",
@@ -574,6 +575,14 @@ enum SettingsMenuModel {
                 + "it first. Nothing is pushed, and each one can be taken "
                 + "back. Off, it only watches and proposes, though it may "
                 + "still run tests on this Mac. Only you can change this."))
+
+        out.append(toggle(
+            "Deploy: repairs a failed GitHub test by itself",
+            action: "set_deploy_repairs", isOn: s.deployRepairs,
+            tooltip: "When a test fails on GitHub after a deploy, the run "
+                + "repairs it once and pushes again without asking. Off, it "
+                + "says what failed and what it would change, and waits for "
+                + "whoever pressed Deploy. Only you can change this."))
 
         out.append(submenu(
             "Pipeline", id: "submenu:pipeline",

@@ -53,6 +53,13 @@ The Chief Agent has one card action of his own: `message`, with
 needs no hand-off and makes nobody a coordinator; the board's dispatch switch
 stops it as it stops a Lead's.
 
+`deploy_stop`, `deploy_note` and `deploy_answer` act on one running Deploy,
+named by `root` and `run_id` (`RUN_ACTIONS`): the person's own Stop, a line
+marked as no answer, and the answer to a red test's question from the tab that
+pressed that Deploy. None needs a quoted word. A stop and a note publish
+nothing; `deploy_answer` can allow one repair and push, on the word already
+quoted for that Deploy.
+
 Still the person's, and on no action here: answering a permission prompt,
 merging by hand and killing the pty broker.
 
@@ -77,7 +84,7 @@ import time
 
 from . import (board, board_queue, card_change_request, dispatch, enrollment,
                goals, lead_permission, lead_route, loops, merges, rebuild_state,
-               scout_report, setting_asks, steering)
+               review_run, scout_report, setting_asks, steering)
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +98,10 @@ PROJECT_ACTIONS = ("enroll", "unenroll")
 SETTING_ACTIONS = ("setting",)
 CLEAR_ACTIONS = ("delete_done", "hide_live")
 MERGE_ACTIONS = ("order_merges",)
+#: A running Deploy: no card and no quoted word, a live hand-off only.
+RUN_ACTIONS = ("deploy_stop", "deploy_note", "deploy_answer")
 ACTIONS = (CARD_ACTIONS + DEPLOY_ACTIONS + PROJECT_ACTIONS + SETTING_ACTIONS
-           + CLEAR_ACTIONS + MERGE_ACTIONS)
+           + CLEAR_ACTIONS + MERGE_ACTIONS + RUN_ACTIONS)
 
 #: The card fields `edit` may write: what the card sheet's Save writes.
 EDIT_FIELDS = ("title", "summary", "prompt")
@@ -104,13 +113,16 @@ GUARDED_SETTING_SECTIONS = frozenset({"security", "devices", "advanced"})
 PERSON_ONLY_ROWS = frozenset({"custom:copyDeskToken",
                               "toggle:set_chief_rebuilds",
                               "toggle:set_fast_track",
-                              "toggle:set_factory_fixes"})
+                              "toggle:set_factory_fixes",
+                              "toggle:set_deploy_repairs"})
 PERSON_ONLY_REFUSAL = "only the person may copy the desk key"
 CHIEF_REBUILDS_REFUSAL = (
     "only the person may change whether the Chief Agent rebuilds Dark Army")
 FACTORY_FIXES_REFUSAL = (
     "only the person may turn the Delivery Agent's own fixes on or off")
 FAST_TRACK_REFUSAL = "only the person may turn fast track on or off"
+DEPLOY_REPAIRS_REFUSAL = (
+    "only the person may change whether a deploy repairs a red test by itself")
 #: The footer's rows (restart, quit, the kill switch) need the person's word
 #: too: the panel lists them under `footer`, not on a guarded page.
 WORD_ROWS = frozenset({"send:restart", "send:quit_app",
@@ -184,6 +196,7 @@ LIMIT_LOOP_REFUSAL = (
     "a standing loop has its own open-card limit, not a card limit")
 NO_ROOT_REFUSAL = "name the project's folder in root"
 NOT_PROJECT_REFUSAL = "that folder is not an enrolled project"
+NO_DEPLOY_REFUSAL = "no deploy is running in that project"
 DONE_UNREAD_REFUSAL = "Dark Army could not read Done; nothing was cleared"
 SETTING_KIND_REFUSAL = (
     "that row has no press: it is a heading of other rows")
@@ -289,9 +302,13 @@ class HandoffVerbsMixin:
             if not word:
                 return False, (REBUILD_WORD_REFUSAL if action == "rebuild"
                                else WORD_REFUSAL), ""
-            ok, detail, title = await self._handoff_deploy(action, args)
+            ok, detail, title = await self._handoff_deploy(
+                action, args, session_id)
             if ok:
                 self._lead_pressed(session_id)
+        elif action in RUN_ACTIONS:
+            ok, detail, title = await self._handoff_deploy_run(session_id, action,
+                                                        args)
         elif action in MERGE_ACTIONS:
             ok, detail = await self.set_merge_order(args.get("card_ids"),
                                                     args.get("reasons"))
@@ -781,7 +798,8 @@ class HandoffVerbsMixin:
 
     # --- deploys -----------------------------------------------------------
 
-    async def _handoff_deploy(self, action: str, args: dict) -> tuple:
+    async def _handoff_deploy(self, action: str, args: dict,
+                              session_id: str) -> tuple:
         if action == "rebuild":
             # The diary's *on your word*, noted before the app reports the
             # build it starts.
@@ -794,8 +812,47 @@ class HandoffVerbsMixin:
         root = str(args.get("root") or "").strip()
         if not root:
             return False, NO_ROOT_REFUSAL, ""
-        ok, detail = await self.start_deploy(root)
+        lead = self._lead_of(session_id)
+        pressed = {"tab": lead[0], "terminal": lead[1], "label": lead[2]} \
+            if lead else None
+        ok, detail = await self.start_deploy(
+            root, **({"pressed": pressed} if pressed else {}))
         return bool(ok), str(detail or ""), os.path.basename(root)
+
+    async def _handoff_deploy_run(self, session_id: str, action: str,
+                           args: dict) -> tuple:
+        """`deploy_stop`, `deploy_note` or `deploy_answer` on `root`'s running
+        Deploy. The run is named by `run_id`, so a press never hits a newer
+        one."""
+        root = str(args.get("root") or "").strip()
+        if not root:
+            return False, NO_ROOT_REFUSAL, ""
+        canonical = dispatch.normalise_root(root)
+        title = os.path.basename(canonical.rstrip("/"))
+        with self._review_lock:
+            live = next((dict(r) for r in reversed(self._review_runs)
+                         if r.get("mode") == "deploy"
+                         and r.get("root") == canonical
+                         and r.get("state") in review_run.LIVE_STATES), None)
+        if live is None:
+            return False, NO_DEPLOY_REFUSAL, title
+        run_id = str(args.get("run_id") or "").strip()
+        if run_id != live["id"]:
+            version = str(live.get("release_version") or "")
+            return False, (
+                f"name the running deploy in run_id: {live['id']}"
+                + (f" (version {version})" if version else "")), title
+        lead = self._lead_of(session_id)
+        by = str(lead[2] if lead else "") or "a Lead Agent"
+        if action == "deploy_stop":
+            ok, detail = await self.stop_deploy_run(run_id, by)
+        elif action == "deploy_note":
+            ok, detail = await self.note_deploy_run(run_id, by,
+                                                    args.get("text"))
+        else:
+            ok, detail = await self.answer_deploy_run(
+                run_id, session_id, str(args.get("text") or "").strip())
+        return bool(ok), str(detail or ""), title
 
     # --- finished cards, one project ---------------------------------------
 
@@ -893,6 +950,7 @@ class HandoffVerbsMixin:
                 "toggle:set_chief_rebuilds": CHIEF_REBUILDS_REFUSAL,
                 "toggle:set_fast_track": FAST_TRACK_REFUSAL,
                 "toggle:set_factory_fixes": FACTORY_FIXES_REFUSAL,
+                "toggle:set_deploy_repairs": DEPLOY_REPAIRS_REFUSAL,
             }.get(row.get("id"), PERSON_ONLY_REFUSAL)
             return False, refusal, str(row.get("title") or "")
         section = str(row.get("section") or "")

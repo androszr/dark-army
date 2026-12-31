@@ -13,6 +13,8 @@ were not — the directory was world-readable and ``history.db`` inside it was
 within reach of any other account on it.
 """
 
+import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -23,6 +25,32 @@ import time
 from pathlib import Path
 
 logger = logging.getLogger("dark-army")
+
+
+#: On while a picture is being drawn: the three ledgers (`enrollment`,
+#: `devices`, `relay`) then answer from the parse they hold, without a `stat`.
+_LEDGERS_HELD = contextvars.ContextVar("ledgers_held", default=False)
+
+
+def ledgers_are_held() -> bool:
+    return _LEDGERS_HELD.get()
+
+
+@contextlib.contextmanager
+def ledgers_held(on: bool = True):
+    """Answer the ledgers from what is held in memory, for this block.
+
+    For what is **drawn**, never for a gate: a held answer can be behind the
+    file. One synchronous block, with no ``await``, no task and no timer
+    inside — a task or a ``call_later`` copies the context and would keep the
+    switch on after the block has ended. ``on=False`` reads afresh inside a
+    held block.
+    """
+    token = _LEDGERS_HELD.set(bool(on))
+    try:
+        yield
+    finally:
+        _LEDGERS_HELD.reset(token)
 
 
 def running_under_pytest() -> bool:

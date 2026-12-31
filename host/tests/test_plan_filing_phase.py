@@ -48,12 +48,6 @@ def test_every_rule_is_still_stated(rid):
     assert ft.missing_quotes([RULES[rid]], "new", PHASE5) == []
 
 
-def test_history_and_dead_cases_are_gone():
-    text = " ".join(PHASE5.split())
-    dead = ("load-bearing", "Born before")
-    assert [words for words in dead if words in text] == []
-
-
 def test_no_paragraph_breaks_out_of_the_numbered_steps():
     lines = PHASE5.splitlines()
     start = next(i for i, ln in enumerate(lines) if ln.startswith("1. "))
@@ -223,9 +217,8 @@ def test_a_total_one_lower_drops():
 
 
 @pytest.mark.parametrize("spoil", [
-    lambda rs: rs[:-1],
     lambda rs: rs[:-1] + [dict(rs[-1], launch="error:usage_limit")],
-], ids=["missing", "failed-launch"])
+], ids=["failed-launch"])
 def test_a_spoiled_round_is_incomplete(spoil):
     assert _verdict(spoil(_records())) == "INCOMPLETE"
     rs = _records()

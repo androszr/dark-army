@@ -553,7 +553,9 @@ instead (`docs/phone-contract.md`, *Live when away*). Pinned by
 tuples: answer-only (one `id` with an `option` or a `text`, or a `group`, each
 a string the door bounds at 64, 4 digits and 1000 characters), judged by the
 verified sender and on `BOT_NEVER_ACTIONS` because an answer is a person's
-decision, and `chief_ask_dismiss` stays loopback only. One press may carry
+decision, and `chief_ask_dismiss` stays loopback only. An `id` beginning
+`confirm-` names the confirming entry, so one press may settle up to 8 listed
+questions, risky ones included; it is not the bot's. One press may carry
 several typed entries (a `group`), each with its own mark
 (`docs/steering-queue.md`, *The phone's mark*). The queue on the wire,
 `mission.chief_asks`, carries no session id; question words already cross the

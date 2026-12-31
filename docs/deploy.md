@@ -206,8 +206,10 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    failed in its own steps is named. No workflow is edited, started or cancelled. No
    workflows, no working `gh` or no push is `STEP ci: skipped`. (Added 8 Dec
    2026 after a TestFlight build sat unrun because GitHub gave it no
-   runner.) A deploy's run that failed in its own steps gets **one repair
-   round** (`deploys.CI_REPAIR`): read `gh run view --log-failed`, write
+   runner.) A deploy's run that failed in its own steps **asks first**
+   (*A red test after the push asks first*). Only with the switch on does it
+   get **one repair round** by itself (`deploys.CI_REPAIR`): read
+   `gh run view --log-failed`, write
    `STEP ci: started — <root cause>`, make the smallest fix (a test that
    holds only on this Mac — OCR of the screen, Reduce Motion, a key window, a
    real display, a wall-clock budget — adapts or skips on the runner with its
@@ -216,6 +218,51 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    14 Dec 2026: 0.3.0 and 0.4.0 both went red on CI with tests that held on
    the Mac, each left for a person.) Dark Army's own TestFlight step is not
    repaired this way.
+
+### A red test after the push asks first
+
+`ci_how(reruns, repairs=False)` picks `CI_ASK` unless the person's switch
+`deploy_repairs` is on (read when the deploy starts; the panel's row *Deploy:
+repairs a failed GitHub test by itself*, off at first, pressed by no
+hand-off and no door). The run follows every check to its end, changes,
+commits and pushes nothing, writes `STEP ci: started — waiting for an answer:
+<test and why>` (`review_run.ASK_WORDS`; `started` keeps the run live, while
+`waiting` would settle it), and ends its turn on a question with the buttons
+*Repair and push* and *Leave it red*. Only a clear yes allows the repair;
+silence, a note or a closed pop-up never does. On a yes it repairs by the
+same rules, runs the security step again over everything outgoing and pushes
+once. The row is a waiting row under Needs you like any finished turn.
+
+Both texts hold `NO_CANCEL` (before a repair is pushed, wait up to 60 minutes
+for other runs on the branch and never cancel one) and `TEST_RULE` (a repair
+that changes how a test judges is its own `NOTE` finding beginning *Changes
+how a test judges:*). The rule is words in the prompt: nothing blocks a push.
+
+**Who pressed** is on the record (`pressed_by`, `pressed_tab`,
+`pressed_terminal`, `pressed_label`; only `_handoff_deploy` names a Lead, and
+absent reads as the person). A Lead's Deploy sends its question to that tab
+too (`daemon_chief._deploy_ask_pass`, `chief.deploy_ask_text`), once per
+question, only while the tab is on the same terminal. The person may always
+answer first.
+
+**A Lead on a live hand-off** (`docs/chief-agent.md`) may `deploy_stop` (the
+person's own Stop, `stop_session_recorded`, with the run's terminal and
+binding re-checked; pushed commits and unfinished edits stay, and the answer
+counts the unsaved files), `deploy_note` (one line under a head that says it
+is no answer) and, only the Lead that pressed, `deploy_answer`. A stopped run
+ends `exited` with the error *stopped by <name>*, and its line stays for
+`SHOW_FAILED_CHECK_SECONDS`, until a newer deploy.
+
+While a question waits the project's next Deploy, a review, a branch merge
+and the Chief Agent's own rebuild answer busy; ending the run frees them.
+`deploy_question_ended` counts each question's end.
+
+**The row says when a run waits or was stopped** (`DeployRules.runLine`, both
+copies): *Pushed — a GitHub test failed; waiting for an answer: …* in red;
+after a stop, *Pushed, then stopped by <name> before the GitHub checks ended*
+(*its terminal closed* for any other exit), or *Not pushed — stopped by
+<name>*. A stop while the push was under way reads *Stopped by <name>
+during the push; whether it reached GitHub is not known*.
 
 **A failed check after a landed push stays on the row.** The line reads
 *Pushed, but the GitHub check failed*, in red, with **Open the failed

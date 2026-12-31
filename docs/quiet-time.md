@@ -80,7 +80,8 @@ waiting line and saved, so a restart or a sleep does not hand it back), and a Le
 session is refused in words. The person's own chat with the Chief Agent stays
 open.
 
-A kept **Deploy** lives in memory only, and a `deploy` entry read from the
+A kept **Deploy** lives in memory only, with the Lead Agents tab that pressed
+it (`docs/deploy.md`, *Who pressed*), and a `deploy` entry read from the
 file is ignored. A restart drops it and says so on the project's Deploy line;
 so does a new quiet time set before it ran, even one set while it was being
 run. At the end it is refused in words

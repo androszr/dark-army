@@ -58,12 +58,6 @@ final class DeliveryLeadTests: XCTestCase {
         XCTAssertEqual(ProjectRailRules.stripIds(selected: "t1", mission: mission), ["", "t1"])
     }
 
-    func testItIsNeverListedAsALead() {
-        XCTAssertEqual(LeadTabs.leads(mission: mission).map(\.tabId), ["main", "t1"])
-        XCTAssertEqual(FleetMap.role(sessionId: "del", originBy: "mission", mission: mission),
-                       .delivery)
-    }
-
     @MainActor
     func testItsPlaceShowsItsTabAndLeadsNeverDo() {
         XCTAssertEqual(PanelView.missionTab(at: .delivery, chosen: "t1", lastLead: "",
@@ -72,9 +66,14 @@ final class DeliveryLeadTests: XCTestCase {
                                           mission: mission))
         XCTAssertEqual(PanelView.missionTab(at: .leads, chosen: "t3", lastLead: "t1",
                                             mission: mission), "t1")
+        // It is never listed as a Lead.
+        XCTAssertEqual(LeadTabs.leads(mission: mission).map(\.tabId), ["main", "t1"])
+        XCTAssertEqual(FleetMap.role(sessionId: "del", originBy: "mission", mission: mission),
+                       .delivery)
     }
 
     func testItsSwitchIsOffUntilTheDaemonSaysOtherwise() {
         XCTAssertFalse(DaemonClient.Settings().factoryFixes)
+        XCTAssertFalse(DaemonClient.Settings().deployRepairs)
     }
 }

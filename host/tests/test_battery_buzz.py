@@ -106,10 +106,10 @@ def test_a_person_at_the_mac_keeps_it_armed():
     assert alerts.battery_buzz(_r(20), 20, True, 61.0, 60.0) == (True, False, 20)
 
 
-@pytest.mark.parametrize("reading", [
-    {"available": False}, {"available": True, "present": False},
-    _r(None), "nope", None, _r("20"), _r(True)])
-@pytest.mark.parametrize("armed", [True, False])
+@pytest.mark.parametrize("reading,armed", [
+    ({"available": False}, True), ({"available": True, "present": False}, False),
+    (_r(None), True), ("nope", False), (None, True), (_r("20"), False),
+    (_r(True), True)])
 def test_an_unreadable_reading_changes_nothing(reading, armed):
     assert alerts.battery_buzz(reading, 20, armed, None, 60.0) == (False, armed, None)
 

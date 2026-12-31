@@ -462,7 +462,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     never `hook.sock`); on CLI 2.1.278 `:*` misses a URL and a quoted URL,
     a `?` or a pipe into `python3` is denied, so the brief forbids pipes.
     Never bare `Read` or `Bash(curl:*)`. The brief curls
-    `/api/state/pretty` (`_route`, loopback only; SSE stays one line):
+    `/api/state/pretty` (`_state_pretty`, loopback only; SSE stays one line):
     `/api/state` is one line `Read` refuses whole. `/api/board?card=`
     carries no plan; `plan_path` is read in place. **The identity is the
     terminal**: `mission.json` (`paths.MISSION_PATH`, private,
@@ -575,6 +575,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     the enrolled root, failing closed on an empty key and on an empty ledger.
     There is **no "missing key means allowed" grace**;
     `install_notify_script()` rewrites the handler on every launch.
+
+    A picture takes the held parse, a gate never (`paths.ledgers_held`).
 
     **The most damaging bug available here is the walk-up.** Dark Army's own state
     folder `~/.dark-army` and its old-name link `~/.bob-companion` carry

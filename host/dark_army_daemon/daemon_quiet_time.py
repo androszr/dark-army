@@ -150,9 +150,10 @@ class QuietTimeMixin:
             return KEEP_FAILED
         return f"{self._quiet_words()} — Dark Army will do it then"
 
-    def _quiet_keep_deploy(self, root: str) -> str:
+    def _quiet_keep_deploy(self, root: str, pressed=None) -> str:
         """A Deploy waits in memory alone: a file must not be able to publish.
-        The record names the folder only so a restart can say it was lost."""
+        The record names the folder only so a restart can say it was lost.
+        `pressed` is `start_deploy`'s: the Lead that may answer its question."""
         if quiet_time.REPLAYING.get():
             # A new quiet time began under the replay: an earlier one's
             # Deploy is not revived, nor kept without its phone and age.
@@ -161,7 +162,7 @@ class QuietTimeMixin:
         self._quiet_deploys = (
             *(d for d in self._quiet_deploys if d["root"] != root),
             {"root": root, "at": time.time(),
-             "device": quiet_time.PRESSED_BY.get()})
+             "device": quiet_time.PRESSED_BY.get(), "pressed": pressed})
         self._quiet_record["deploy_waiting"] = [
             d["root"] for d in self._quiet_deploys]
         self._quiet_save()
@@ -458,7 +459,8 @@ class QuietTimeMixin:
                 replaying = quiet_time.REPLAYING.set(True)
                 try:
                     ok, detail = await self._quiet_press(
-                        {"verb": "deploy", "root": press["root"]})
+                        {"verb": "deploy", "root": press["root"],
+                         "pressed": press.get("pressed")})
                 finally:
                     quiet_time.REPLAYING.reset(replaying)
                 if not ok and not late and self._quiet_passing(detail):
@@ -490,7 +492,8 @@ class QuietTimeMixin:
             if verb == "consult":
                 return await self.ask_card(press["card"], press["text"])
             if verb == "deploy":
-                return await self.start_deploy(press["root"])
+                return await self.start_deploy(
+                    press["root"], pressed=press.get("pressed"))
             return False, "Dark Army does not know that press"
         except Exception:
             logger.warning("a press kept over quiet time failed",
