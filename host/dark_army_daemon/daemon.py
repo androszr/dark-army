@@ -9064,7 +9064,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             except Exception:
                 # A damaged question costs the question, never its session.
                 session_store.set_aside(self._sessions_path,
-                                        [f"{sid[:12]} (its question)"])
+                                        [f"{sid[:25]} (its question)"],
+                                        what="question")
                 continue
             if question:
                 self._pending_questions[sid] = question

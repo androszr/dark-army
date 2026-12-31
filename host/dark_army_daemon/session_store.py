@@ -36,7 +36,17 @@ _UNREADABLE = (OSError, ValueError, RecursionError)
 #: type starts and then fails for every session. Name a mark here only after
 #: checking who writes it, or a healthy row is left out.
 _SHAPES = {"state": str, "cwd": str, "provider": str, "project": str,
-           "origin": str, "transcript_path": str, "_codex_metrics": dict}
+           "origin": str, "transcript_path": str, "_codex_metrics": dict,
+           "tool_name": str, "asked_on": dict}
+
+#: The same for the marks that are numbers, which must also be finite.
+_NUMBERS = ("subagent_event_at", "permission_asks", "permission_denied",
+            "stop_failures", "stuck_repeats")
+
+#: Far past anything Dark Army writes. A session id names files, and a mark
+#: nested far deeper loads and then stops every later save.
+_MAX_ID_BYTES = 200
+_MAX_DEPTH = 100
 
 #: The list as it was read, when something in it had to be left out.
 _DAMAGED_NAME = "sessions-damaged.json"
@@ -83,16 +93,39 @@ def save_sessions(sessions: dict[str, dict], path: Path = SESSIONS_PATH,
         logger.warning("Could not write session state to %s", path)
 
 
+def _finite(value: object) -> bool:
+    # isfinite raises on a number too large for a float; the caller catches it.
+    return isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def _sound(text: str) -> bool:
+    # A path or a name with these fails wherever it is used. encode raises on
+    # a lone surrogate; the caller catches it.
+    return "\x00" not in text and text.encode("utf-8") is not None
+
+
+def _too_deep(value: object) -> bool:
+    level = [value]
+    for _ in range(_MAX_DEPTH):
+        level = [child for node in level if isinstance(node, (dict, list))
+                 for child in (node.values() if isinstance(node, dict) else node)]
+        if not level:
+            return False
+    return True
+
+
 def _restored(state: object) -> Optional[dict]:
     """One entry made safe to resume, or None when it is not a session."""
-    if not isinstance(state, dict) or "state" not in state:
+    if not isinstance(state, dict) or "state" not in state or _too_deep(state):
         return None
-    last = state.get("last_event")
-    # isfinite raises on a number too large for a float; the caller catches it.
-    if not isinstance(last, (int, float)) or not math.isfinite(last):
+    if not _finite(state.get("last_event")):
+        return None
+    if any(state.get(k) is not None and not _finite(state[k]) for k in _NUMBERS):
         return None
     for key, kind in _SHAPES.items():
-        if state.get(key) is not None and not isinstance(state[key], kind):
+        value = state.get(key)
+        if value is not None and not (isinstance(value, kind)
+                                      and (kind is not str or _sound(value))):
             return None
     for key in _DROPPED_ON_READ:
         state.pop(key, None)
@@ -116,20 +149,36 @@ def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-def set_aside(path: Path, damaged: list[str]) -> None:
+def _also_named(kept: Path, text: str, names: list[str]) -> list[str]:
+    """`names` after whatever the copy of this same list already names, so one
+    start that sets aside twice names everything."""
+    try:
+        earlier = json.loads(_read_text(kept))
+        if earlier["file"] == text:
+            return list(dict.fromkeys(earlier["damaged"] + names))
+    except Exception:
+        pass  # no copy yet, or not one of ours
+    return names
+
+
+def set_aside(path: Path, damaged: list[str], what: str = "sessions") -> None:
     """Keep the list as read beside `path` and log what was left out.
 
     One file, overwritten by the latest damage. It holds question text and
     paths, so it is 0600 and in `paths._PRIVATE_FILES`. Never raises: it runs
     while the daemon is starting.
     """
-    names = [name[:40] for name in damaged]
+    # A damaged id must not cost the log line that names it.
+    names = [name.encode("utf-8", "backslashreplace").decode()
+             .replace("\x00", "\\x00")[:40] for name in damaged]
     kept = path.with_name(_DAMAGED_NAME)
-    logger.warning("Damaged saved sessions left out: %s (list to be kept in %s)",
-                   ", ".join(names), kept)
+    logger.warning("Damaged saved %s left out: %s (list to be kept in %s)",
+                   what, ", ".join(names), kept)
     try:
-        atomic_write_json(kept, {"at": time.time(), "damaged": names,
-                                 "file": _read_text(path)}, mode=0o600)
+        text = _read_text(path)
+        atomic_write_json(kept, {"at": time.time(),
+                                 "damaged": _also_named(kept, text, names),
+                                 "file": text}, mode=0o600)
     except Exception:
         logger.warning("Could not keep a copy of %s", path, exc_info=True)
 
@@ -160,7 +209,8 @@ def load_sessions(path: Path = SESSIONS_PATH) -> dict[str, dict]:
     resumed, damaged = {}, []
     for sid, state in entries.items():
         try:
-            state = _restored(state)
+            usable = _sound(sid) and len(sid.encode("utf-8")) <= _MAX_ID_BYTES
+            state = _restored(state) if usable else None
         except Exception:
             logger.debug("Saved entry %s cannot be read", sid[:40], exc_info=True)
             state = None

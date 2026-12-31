@@ -410,18 +410,34 @@ def test_a_saved_row_that_cannot_be_judged_is_kept_and_logged(
 
 def test_what_is_damaged_is_left_out_and_the_rest_comes_back(tmp_path, caplog):
     asked = {"text": "Postgres or SQLite?", "id": "toolu_1"}
+    deep = "x"
+    for _ in range(1500):
+        deep = [deep]
+    long_id = "a" * 300
     text = json.dumps({
         "sessions": {
             "kids": _now("working", subagents=[{}]),
             "folder": _now("idle", cwd={}),
             "clock": {"state": "idle", "last_event": 10 ** 400},
+            # Marks only the pictures read: they would blank every session.
+            "count": _now("idle", stop_failures="x"),
+            "nan": _now("idle", stuck_repeats=float("nan")),
+            "tool": _now("working", tool_name=[1]),
+            "lead": _now("idle", asked_on=[None]),
+            "parked": _now("working", subagent_event_at=10 ** 400),
+            "nul": _now("idle", transcript_path="/tmp/a\x00b"),
+            "half": _now("idle", cwd="/tmp/\ud800"),
+            long_id: _now("idle", provider="grok"),
+            "deep": _now("idle", ask_note=deep),  # loads, never saves again
             "asked": _now("waiting"),
             "garbled": _now("waiting"),
+            "mangled": _now("waiting"),
             "busy": _now("working"),
             "old": {"state": "idle", "last_event": time.time() - 86400},
         },
         "pending_questions": {
             "asked": asked, "garbled": {**asked, "options": 5},
+            "mangled": {**asked, "options": 5},
             "busy": asked, "old": asked,
         },
     })
@@ -430,13 +446,17 @@ def test_what_is_damaged_is_left_out_and_the_rest_comes_back(tmp_path, caplog):
 
     d = BobDaemon(sessions_path=path)
 
-    assert set(d._session_states) == {"asked", "garbled", "busy"}
+    assert set(d._session_states) == {"asked", "garbled", "mangled", "busy"}
     assert set(d._pending_questions) == {"asked"}
     d.detailed_snapshot()
     kept = json.loads((tmp_path / "sessions-damaged.json").read_text())
     assert kept["file"] == text
-    assert "kids, folder, clock" in caplog.text
-    assert "garbled (its question)" in caplog.text
+    left_out = ["kids", "folder", "clock", "count", "nan", "tool", "lead",
+                "parked", "nul", "half", long_id[:40], "deep"]
+    assert kept["damaged"] == left_out + [
+        "garbled (its question)", "mangled (its question)"]
+    assert f"sessions left out: {', '.join(left_out)} " in caplog.text
+    assert "question left out: garbled (its question)" in caplog.text
 
 
 # --- The pid and the monotonic clock on every event --------------------------
