@@ -58,7 +58,7 @@ REQUEST_KINDS = (
     "outcomes", "work_record", "agent_report", "lifecycle", "terminal",
     "conversation", "done", "knowledge", "access_log", "bearings",
     "scout_reports", "scout_report", "autopilot", "manual_checks", "plans",
-    "plan", "image", "history_week", "history_insights", "costs", "card_changes", "review_offer",
+    "plan", "image", "history_week", "history_insights", "card_flow", "costs", "card_changes", "review_offer",
     "worktrees", "project_git", "scouting", "other",
 )
 

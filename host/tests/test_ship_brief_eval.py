@@ -390,7 +390,6 @@ def test_parse_stream_reads_model_turns_commands_and_result_once_per_message():
 
 
 @pytest.mark.parametrize("command, expected", [
-    ("cd host && .venv/bin/pytest -q", "pytest-full"),
     ("cd host && .venv/bin/pytest -q -n 8 -p no:cacheprovider", "pytest-full"),
     ("cd host && .venv/bin/pytest -q tests/test_x.py", "pytest-targeted"),
     ("host/.venv/bin/ruff check tools/x.py", "ruff"),

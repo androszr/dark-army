@@ -615,9 +615,19 @@ async def test_the_start_and_the_end_are_counted(side, monkeypatch):
 async def test_a_one_way_ship_in_a_group_lands(side):
     cards = await _three(side)
     await _press(side, cards)
+    head = side.d._batch_of(cards[0]["id"])["head"]
+    started = side.d._consults[head]["review_since"] = time.time() - 1200
+    seen, land = [], side.d._merge_batch_run
+
+    async def spy(batch, reviewed):
+        seen.extend(side.d._merging[c]["review_since"] for c in batch["cards"])
+        await land(batch, reviewed)
+
+    side.d._merge_batch_run = spy
     await _answer_batch(side, cards[0], _answer(
         cards, _RUBRIC.replace("two-way", "one-way")))
     await side.flush()
+    assert seen == [started] * 3
     assert [side.row(c)["merge_state"] for c in cards] == ["merged"] * 3
     assert "Door: one-way" in _git(side.repo, "log", "-1", "--format=%b",
                                    "main")

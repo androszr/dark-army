@@ -1047,6 +1047,65 @@ class LifecycleStoreMixin:
         self._lifecycle_seed(card, utc=utc)
         self._boundary(card, "plan_attached", utc, provenance="attach")
 
+    #: The moments the Map's Flow view stands on (`docs/lifecycle-timing.md`).
+    FLOW_KINDS = ("flow_checking", "flow_repairing", "flow_merge_review",
+                  "flow_merge_stopped", "flow_merged")
+
+    def flow_moment(self, card_id, kind, at, *, source, key, reason=""):
+        """One moment of a card's way to main, once per `key`. True where it
+        is on record. A boundary with no `episode_id`, like `plan_attached`:
+        replays, the prune and the timeline pass it by."""
+        card_id = str(card_id or "")
+        request_key = f"{kind}:{card_id}:{key}"
+        with self._lock, self._conn:
+            if self._conn.execute(
+                    "SELECT 1 FROM lifecycle_boundaries WHERE request_key=?",
+                    (request_key,)).fetchone():
+                return True
+            card = self._conn.execute(
+                "SELECT id, root, title FROM cards WHERE id=?", (card_id,)).fetchone()
+            if card is None:
+                return False
+            _, ok = self._lifecycle_try(
+                self._flow_moment_locked, dict(card), kind, float(at), source,
+                request_key, reason)
+        return ok
+
+    def _flow_moment_locked(self, card, kind, utc, source, request_key, reason):
+        self._lifecycle_seed(card, utc=utc)
+        self._boundary(card, kind, utc, provenance=source, reason=reason,
+                       request_key=request_key)
+
+    def flow_history(self, since):
+        """Every moment, run, queue wait and planning since `since`, each with
+        its card's project folder, in one read."""
+        since = float(since)
+        kinds = self.FLOW_KINDS + ("refine_started", "plan_attached")
+        marks = ",".join("?" * len(kinds))
+        with self._lock:
+            moments = [dict(r) for r in self._conn.execute(
+                "SELECT b.card_id, b.ts, b.kind, b.reason, c.root "
+                "FROM lifecycle_boundaries b JOIN lifecycle_cards c "
+                f"ON c.card_id=b.card_id WHERE b.kind IN ({marks}) AND b.ts>=? "
+                "ORDER BY b.ts, b.id", (*kinds, since))]
+            attempts = [dict(r) for r in self._conn.execute(
+                "SELECT a.card_id, a.started_at, a.ended_at, a.disposition, c.root "
+                "FROM lifecycle_attempts a JOIN lifecycle_cards c "
+                "ON c.card_id=a.card_id LEFT JOIN cards k ON k.id=a.card_id "
+                "WHERE COALESCE(k.kind,'') NOT IN ('scout','goal') "
+                "AND a.phase='implementation' "
+                "AND (a.ended_at IS NULL OR a.ended_at>=?) "
+                "ORDER BY a.id", (since,))]
+            queue = [dict(r) for r in self._conn.execute(
+                "SELECT e.card_id, e.started_at, e.ended_at, e.disposition, c.root "
+                "FROM lifecycle_episodes e JOIN lifecycle_cards c "
+                "ON c.card_id=e.card_id LEFT JOIN cards k ON k.id=e.card_id "
+                "WHERE COALESCE(k.kind,'') NOT IN ('scout','goal') "
+                "AND e.kind='queue' "
+                "AND e.provenance!='direct' AND e.ended_at>=? "
+                "ORDER BY e.id", (since,))]
+        return {"moments": moments, "attempts": attempts, "queue": queue}
+
     def card_timeline_facts(self, card_id):
         """Everything the card timeline composes from, read under one lock.
         Read-only, no SAVEPOINT; `None` only when there is no such card in

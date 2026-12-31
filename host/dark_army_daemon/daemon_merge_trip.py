@@ -37,9 +37,11 @@ import os
 import time
 
 from . import dispatch
+from . import feature_flags
 from . import merge_trip
 from . import merges
 from . import paths
+from . import suite_line
 
 logger = logging.getLogger("dark-army.merge-trip")
 
@@ -54,10 +56,11 @@ class MergeTripMixin:
         Rung one is the merge-conflict trip (`merge_trip.queue_reason`); its
         words win. Rung two: more than `merge_trip.WAITING_MOST` finished
         cards of the project wait to merge. Rung three, for every project: a
-        landing of Dark Army's own checkout is testing, and a new agent would
-        load the Mac under it. The last two end by themselves. `cards` and
-        `unmerged` are unused. Any thread: it reads each dict reference once,
-        and does no git and no file read.
+        landing of Dark Army's own checkout runs its main or Mac app tests,
+        and a new agent would load the Mac under them (`_landing_hold`). The
+        last two end by themselves. `cards` and `unmerged` are unused. Any
+        thread: it reads each reference once, and does no git and no file
+        read.
         """
         quiet = self._quiet_words()
         if quiet:
@@ -71,12 +74,44 @@ class MergeTripMixin:
             if waiting > merge_trip.WAITING_MOST:
                 return merge_trip.WAITING_REASON.format(
                     n=waiting, most=merge_trip.WAITING_MOST)
+        return self._landing_hold()
+
+    def _landing_under_way(self) -> bool:
+        """Whether a landing of Dark Army's own checkout is under way. Any
+        thread."""
         lanes = self.__dict__.get("_lane_roots") or {}
-        for entry in list((self.__dict__.get("_merging") or {}).values()):
-            if isinstance(entry, dict) and lanes.get(
-                    dispatch.normalise_root(str(entry.get("root") or ""))):
-                return merge_trip.LANDING_REASON
-        return ""
+        return any(
+            isinstance(entry, dict) and lanes.get(
+                dispatch.normalise_root(str(entry.get("root") or "")))
+            for entry in list((self.__dict__.get("_merging") or {}).values()))
+
+    def _landing_hold(self) -> str:
+        """Why the landing under way holds starts, or `""`, from the reading
+        `_merge_tests_drifted` last took. Any thread."""
+        if not self._landing_under_way():
+            return ""
+        kind, _at = self.__dict__.get("_merge_tests") or ("", 0.0)
+        return merge_trip.landing_reason(
+            kind, feature_flags.enabled(merge_trip.PAUSE_WHOLE_FLAG))
+
+    def _merge_tests_drifted(self) -> bool:
+        """Read which tests the landing under way runs; whether what a held
+        card is told has changed since the last read. Executor only."""
+        if self._landing_under_way():
+            try:
+                found = suite_line.merge_run()
+            except Exception:
+                logger.debug("test line unreadable", exc_info=True)
+                found = "unknown"
+            self._merge_tests = merge_trip.tests_seen(
+                self.__dict__.get("_merge_tests") or ("", 0.0), found,
+                time.monotonic())
+        else:
+            self._merge_tests = ("", 0.0)
+        told = self._landing_hold()
+        changed = told != self.__dict__.get("_merge_tests_told", "")
+        self._merge_tests_told = told
+        return changed
 
     def _waiting_to_merge(self, root: str) -> int:
         """How many pressed cards of `root` wait: in the line, or reviewed
