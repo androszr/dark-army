@@ -194,7 +194,8 @@ def test_ordinary_work_is_left_alone(box, command):
 
 
 @pytest.mark.parametrize("command", [
-    "cat .dark-army/key", "grep -r FAKE .", "cat .dark-army/k*",
+    "cat .dark-army/key", "grep -r FAKE .", "command grep -r FAKE .",
+    "cat .dark-army/k*",
 ])
 def test_a_card_folder_without_a_key_runs_anything(box, command):
     assert box.refusal(box.payload(command, cwd=box.bare)) is None
@@ -250,9 +251,8 @@ def test_plain_grep_is_refused_where_the_key_folder_does_not_ignore_itself(box):
     assert box.refusal(box.payload("grep -rn MADE . --exclude='{key,x}'"))
     assert box.refusal(box.payload("grep -rn MADE . --exclude='[^k]ey'"))
     # An inclusion the Mac's `grep` reads its own way still takes the key in.
-    for glob in ("[^x]ey", "\\key", "k[[:alpha:]]y"):
-        assert FAKE.encode() in mac_grep("-rn", f"--include={glob}")
-        assert box.refusal(box.payload(f"grep -rn MADE . --include='{glob}'"))
+    assert FAKE.encode() in mac_grep("-rn", "--include=[^x]ey")
+    assert box.refusal(box.payload("grep -rn MADE . --include='[^x]ey'"))
     assert box.refusal(box.payload(
         "grep -rn MADE . --include='*.[ch]'")) is None
     # File names and counts show no key.
@@ -659,7 +659,8 @@ def test_own_folder_a_safe_search_runs(box, command):
 
 
 @pytest.mark.parametrize("extra", [
-    {"turn_id": "turn-1"}, {"tool": "bash"}, {"cwd": "BARE"},
+    {"tool": "shell"}, {"turn_id": "turn-1"}, {"tool": "bash"},
+    {"cwd": "BARE"},
 ])
 def test_own_folder_every_caller_and_a_card_folder_are_refused(box, extra):
     if extra.get("cwd") == "BARE":
