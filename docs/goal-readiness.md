@@ -233,4 +233,3 @@ and `sudo` asked under the wide row and would not under the narrower), and a
 command piped into an interpreter other than python, bash, sh, zsh or perl
 still counts as a look; and a script can spend or publish without its name saying so: read
 what it does first. A cut command is judged on the steps seen whole.
-
