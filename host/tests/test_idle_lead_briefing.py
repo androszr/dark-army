@@ -347,6 +347,9 @@ def test_queue_full_counts_by_name_for_listed_projects_only():
     assert not chief.queue_full(_full(CLOSED), [OPEN], limit)
     assert not chief.queue_full(_full(), [], limit)
     assert not chief.queue_full([], None, limit)
+    held = _full()
+    held[0] = dict(held[0], dependencies=[{"met": False}])
+    assert not chief.queue_full(held, [OPEN], limit)
 
 
 FIRST = (1000.0, 1030.0, 1700.0, 1700.0 + chief.RIDE_SECONDS)

@@ -3797,7 +3797,8 @@ class ChiefMixin:
 
     def _held_slot_reason(self, card: dict, bob: str) -> tuple:
         """`(reason, seconds quiet)` when `card` holds a run place with no
-        live work, else `("", 0.0)`. `idle`: the run's turn is over
+        live work, else `("", 0.0)`. `question`: a question is open and the
+        row is not under Needs you, timed from the ask. `idle`: the run's turn is over
         (bucket `sleeping`, not parked). `stalled`: mid-turn with no helper,
         no park and no event for `chief.HELD_STALL_SECONDS`. A session
         waiting on the person, a parked turn, an answer not yet arrived
@@ -3820,6 +3821,10 @@ class ChiefMixin:
         if quiet is None:
             return none
         bucket = self._reconciled_categories().get(sid)
+        if bucket != "waiting" and self._question_open(sid):
+            asked_at = row.get("ask_at")
+            return "question", (max(0.0, time.time() - asked_at)
+                                if asked_at else quiet)
         if bucket == "sleeping":
             return "idle", quiet
         if (bucket != "waiting"

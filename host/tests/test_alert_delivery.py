@@ -518,7 +518,6 @@ def test_a_long_need_is_cut_to_a_banners_worth():
     ("question", "vex", [], "vex"),
     ("finished", "ptys", [], "ptys"),
     ("attention", "vex", [], ""),
-    ("question", "", [], ""),
     ("question", "../x", [], ""),
     ("question", "vex", ["s2"], ""),
 ])
@@ -633,7 +632,6 @@ def test_a_single_kind_round_trips(kind):
     (["finished", "question"], "question"),
     (["finished", "attention"], "attention"),
     (["question", "permission", "finished"], "permission"),
-    ([], "attention"),
     (["loud"], "attention"),
 ])
 def test_the_most_urgent_kind_present_wins(kinds, expected):

@@ -2,8 +2,7 @@
 
 `spend_today.compose` is tabled on plain rows; the daemon's memo is driven on
 a bare object the way `test_machine_vitals` drives `_vitals_refresh`; the
-section is pinned omittable and loopback-only, so the phone's picture and
-digests never carry it.
+section is pinned omittable and on the phone's picture and digests.
 """
 
 from __future__ import annotations
@@ -16,6 +15,7 @@ from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import daemon as daemon_mod
 from dark_army_daemon import spend_today
 from dark_army_daemon.api_server import ApiServer
+from tests.phone_digests import _digests
 
 TODAY = dt.date(2026, 12, 6)
 
@@ -173,20 +173,18 @@ def test_an_older_daemon_publishes_an_empty_section():
     assert ApiServer(_Old()).state()["spend"] == {}
 
 
-def test_spend_is_omittable_and_loopback_only():
+def test_spend_is_omittable_and_not_loopback_only():
     assert "spend" in api_mod._OMITTABLE_SECTIONS
-    assert "spend" in api_mod._LOOPBACK_ONLY_SECTIONS
+    assert "spend" not in api_mod._LOOPBACK_ONLY_SECTIONS
 
 
-def test_the_phone_picture_never_carries_spend():
+def test_the_phone_picture_carries_the_same_spend():
     state = ApiServer(_StubDaemon()).state()
     picture = api_mod.phone_picture(state)
-    assert "spend" not in picture
+    assert picture["spend"] == state["spend"]
     assert "fleet_figures" in picture
-    base = {"counts": {"a": 1}}
-    assert (api_mod._state_digests(api_mod.phone_picture(
-        dict(base, spend={"available": True})))
-        == api_mod._state_digests(base))
+    _, digests = _digests(state)
+    assert "spend" in digests
 
 
 def test_a_day_spent_only_on_another_account_has_a_figure(tmp_path):

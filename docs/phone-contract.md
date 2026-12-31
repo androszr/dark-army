@@ -528,7 +528,9 @@ is said in the Mac's words.
 A half-second hold on a Prep, Backlog or Done card, or the stage menu's
 **Select cards**, pushes `BoardSelectView` with that card ticked
 (`PhoneCardHold`: 0.5s, 10pt, only where the Mac takes the stage's batch verb
-and at least two cards could be ticked). Tick, open and barred differ in
+and at least two cards could be ticked). The page builds the rows near the screen,
+asks what is ticked once per pass, and redraws a row only where its facts
+(`BoardSelectRowFacts`) changed (`docs/machine-load.md`). Tick, open and barred differ in
 shape and are spoken; `PhoneRowSelection.admits` keeps Prep and Backlog to
 one folder. The bar's one button reads **Plan n together** (`board_refine_batch`,
 `enqueueHeld` under `batch:refine`), **Start n together** (`board_start_batch`,
@@ -1105,7 +1107,10 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   failed the headline is "Your Mac is slow to answer" and the card says the
   answer is taking longer than usual. Needs you says the same with the same
   card, on the list and on the empty page, and a silent Mac is never "All
-  clear". Both pages count what they draw
+  clear". Needs you learns what time alone changes (the silence, a taken
+  answer's buttons, an old refusal) from a 5 s watch behind its list, never
+  from a clock around it (`docs/machine-load.md`, *Rules that keep Dark Army
+  quick*). Both pages count what they draw
   (`AskPress.waitingCount`): an entry a Dismiss hides is not counted.
 - **A held notification** (Catch up) whose ask is a permission or a single
   question draws that card at once, its buttons off and "Getting the
@@ -1361,6 +1366,18 @@ and a failure is the Mac's own words. An agent whose row says
 two-press arm (`Arm.Slot.rebuild`). Pinned by `RebuildRulesTests.swift` and
 `test_phone_your_mac.py`.
 
+**Spend today opens Costs.** Where the Mac sends `spend`, the Dashboard has a
+row between the limits and the Mac, "Spend today, $1,015" over "List prices,
+not money charged" (or "Still counting"), and Limits shows the same figure.
+Against a Mac that publishes `costs_supported` either opens `CostsView`: Today
+/ 24 hours / 7 days, the total, the roles, a pushed page per role and one per
+card or terminal with *By step* and *By helper*, *Open card*, and each
+account's limit bars with no dollar amount. It reads the sealed `costs` kind on
+appear, on a change of range and on a pull, never on the poll, the background
+refresh or a widget. An older Mac sends neither: no row without `spend`, a
+plain line without `costs_supported`. Words and models are `CostBreakdown`,
+byte-pinned with the Mac.
+
 **History is one page under one choice of time.** Against a Mac that
 publishes `history_week_supported` the Menu's History tile is lit
 (`MenuSection.lit(…, historyWeek:)`) and pushes `HistoryWeekView`
@@ -1603,6 +1620,9 @@ a message landing below, or the oldest row leaving above for it, moves no word.
 On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.
+A row is drawn again only when something it shows changed (`ChatRowFacts`),
+and the chat's lights rest in another tab, while the app is not active and
+under Reduce Motion (`LayerLoop`).
 
 The **message field** is the foot (`MessageField.swift`, 23 Dec 2026; rules in
 `MessageFieldRules` and `FieldLines`, Foundation only, run under `swiftc` by
@@ -2859,7 +2879,7 @@ longer what keeps the dim clock honest. Foundation-only, run under
 **A state read may carry the usage bars** (21 Sep 2026): the phone sends
 `with_usage` on both `state` reads and the Mac folds `_usage_report_for`'s
 body in under a sibling `usage` key — on the full picture and the
-`unchanged` line alike, after `_state_digest`, so moving bars never change
+`unchanged` line alike, after the state digest, so moving bars never change
 the digest. `takeUsage(from:)` applies them as the `usage` read does; the
 separate leg runs only when nothing rode (an older Mac). **A press closes at
 the number the Mac names**: `accept(_:revision:)` lowers a `.cardRevision`
@@ -3533,7 +3553,9 @@ screen goes through; un-pairing drops them all. A declined Face ID says so there
 too. An answer's or a card's refusal is never drawn on the row. A row under an
 open menu, question or Undo keeps its place (a menu holds it for a minute at
 most, because the system may never say it closed). A lead's chat opens on its
-tab once, so coming back to it moves nothing.
+tab once, so coming back to it moves nothing. The ages and a menu's hold are
+read by a 10 s watch behind the list (`StandingWatch`), never by a clock around
+it: the list is drawn again for them only when a word or the order has changed.
 
 At the foot: one row, **Catch up**, with its line. Pinned by
 `host/tests/test_phone_agents.py`, `AgentsRulesTests`, `AgentPressesTests`;

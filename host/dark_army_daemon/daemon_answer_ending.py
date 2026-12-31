@@ -196,11 +196,11 @@ class AnswerEndingMixin:
         if restart and "_agents_snapshot_cache" not in self.__dict__:
             return True
         if entry.kind == "answer":
-            if not (self._question_open(sid)
-                    and self._session_waiting_on_question(sid)):
+            # The question itself, never the session's label.
+            if not self._question_open(sid):
                 return False
             asked = str(payload.get("question_id") or "")
-            now = self._lead_dialog_id(sid)
+            now = str(self._held_ask(sid).get("id") or "")
             return not (asked and now and asked != now)
         if entry.kind == "permission_key":
             request = self._permission_requests.get(payload.get("request_id"))

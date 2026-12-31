@@ -86,11 +86,10 @@ def test_every_dispatchable_tool_has_a_cheap_helper_model():
         assert model in dispatch.MODELS[tool], tool
 
 
-@pytest.mark.parametrize("tool, expected", [
-    ("Codex", "codex"), ("", "claude"),
-])
-def test_helper_tool_is_the_assistant_where_known_else_claude(tool, expected):
-    assert card_prepare.helper_tool(tool) == expected
+def test_helper_tool_is_the_assistant_where_known_else_claude():
+    assert card_prepare.helper_tool("Codex") == "codex"
+    assert card_prepare.helper_tool("") == "claude"
+    assert card_prepare.helper_tool("--codex") == "claude"
 
 
 _GROK_AGENT = "/tmp/card-preparer.grok.md"

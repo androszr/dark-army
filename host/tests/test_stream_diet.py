@@ -544,10 +544,14 @@ def test_flush_never_builds_the_review_state(srv, monkeypatch):
     _client(srv, slim=False, review=True)
     _send(srv)
     assert calls == [{}], "one state() per flush, the review board derived"
-    # The one build of it is the phone's own read of the cards left out.
+    # The one build of it is the phone's own read of the cards left out,
+    # through the seam that makes every phone picture.
     text = SRC.read_text()
-    assert text.count("self.state(done_review=True)") == 1
-    assert "phone_fit(self.state(done_review=True))" in text
+    assert text.count("self.state(done_review=True)") == 0
+    assert text.count("self.phone_state(done_review=True)") == 1
+    seam = text[text.index("    def phone_state("):]
+    seam = seam[:seam.index("\n    def ", 1)]
+    assert "self.state(done_review=done_review), held" in seam
 
 
 # --- (xi) the poll-echo names live under devices alone -----------------------

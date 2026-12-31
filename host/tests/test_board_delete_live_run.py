@@ -450,7 +450,7 @@ async def test_a_codex_stop_that_landed_frees_the_delete_and_a_refused_one_does_
     from dark_army_daemon import daemon as daemon_mod
     d, store = daemon_pair
     record, card = _codex_card(d, store)
-    monkeypatch.setattr(codex_rollouts.psutil, "process_iter",
+    monkeypatch.setattr(codex_rollouts.process_table, "process_iter",
                         lambda attrs: [])
     monkeypatch.setattr(codex_rollouts, "load_recent", lambda: [record])
     # The process is still there but its identity no longer matches: refused.

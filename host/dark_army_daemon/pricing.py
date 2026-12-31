@@ -397,3 +397,40 @@ def cost_usd(model: Optional[str], *, input_tokens: int = 0, output_tokens: int 
         + cache_write_1h * in_rate * CACHE_WRITE_1H_MULTIPLIER
     )
     return total / 1_000_000
+
+
+def _field(row, name):
+    """`row[name]` off a dict or a `sqlite3.Row`, or None where absent."""
+    try:
+        return row[name]
+    except (KeyError, IndexError):
+        return None
+
+
+def split_writes(row) -> tuple:
+    """`(five, hour)` tokens of a row's cache write: the recorded split when
+    both parts are present, else all of `cache_creation` at the five-minute
+    rate, the cheaper one, since an unknown split is not given a made-up
+    hour share."""
+    five, hour = _field(row, "cache_write_5m"), _field(row, "cache_write_1h")
+    if five is None or hour is None:
+        return _field(row, "cache_creation") or 0, 0
+    return five or 0, hour or 0
+
+
+def turn_cost(row, *, provider: Optional[str] = "claude") -> Optional[float]:
+    """One reply's (or one grouped row's) cost: the stamped `cost_usd` first,
+    else its tokens at list price with the recorded split. None for a model
+    with no price. `provider` filters the price list (`resolve_rate`); the
+    default is Claude's, so a Grok or Codex row without a stamp is None."""
+    stamped = _field(row, "cost_usd")
+    if stamped is not None:
+        return float(stamped)
+    five, hour = split_writes(row)
+    return cost_usd(
+        _field(row, "model"),
+        input_tokens=_field(row, "input_tokens") or 0,
+        output_tokens=_field(row, "output_tokens") or 0,
+        cache_read=_field(row, "cache_read") or 0,
+        cache_write_5m=five, cache_write_1h=hour,
+        day=_field(row, "day"), provider=provider)

@@ -324,6 +324,10 @@ MAINTENANCE_PATH = STATE_DIR / "maintenance.json"
 # which spells the record's place itself).
 FULL_RUNS_PATH = STATE_DIR / "full-runs.jsonl"
 FULL_RUN_LOG_PATH = STATE_DIR / "full-run.log"
+# The tests that fail only on a busy Mac and the merges a suite stopped
+# (`tools/flaky_list.py`, `tools/landing_check.py`, which spell both).
+FLAKY_TESTS_PATH = STATE_DIR / "flaky-tests.json"
+MERGE_STOPS_PATH = STATE_DIR / "merge-stops.jsonl"
 
 # The other Macs that run our tests (machine_link.py, `docs/testing-machines.md`):
 # the person's list, what each has shown, one line a run; and a folder a
@@ -488,6 +492,7 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
                   QUIET_TIME_PATH.name,
                   FULL_RUNS_PATH.name, FULL_RUN_LOG_PATH.name,
+                  FLAKY_TESTS_PATH.name, MERGE_STOPS_PATH.name,
                   # The other Macs that run tests: addresses, card ids.
                   TEST_MACHINES_PATH.name, TEST_MACHINES_STATE_PATH.name,
                   TEST_MACHINE_RUNS_PATH.name,

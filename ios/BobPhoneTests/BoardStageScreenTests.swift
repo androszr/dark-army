@@ -240,9 +240,13 @@ final class BoardStageScreenTests: XCTestCase {
         return board
     }
 
+    /// The Board's long stage, and the page where several of its cards are
+    /// chosen: both build what is near the screen. Counts, never a stopwatch.
     func testFourHundredCardsBuildOnlyWhatIsDrawnAndTheListEndsAtTheLast() throws {
         let scans = Board.neighbourScans
-        let window = try mount(preps(400), size: sizes[0], opening: .prep)
+        var board = preps(400)
+        board.cards += (501...540).map { Self.card($0, column: "backlog") }
+        let window = try mount(board, size: sizes[0], opening: .prep)
         defer { window.isHidden = true }
         SpokenScreen.wait { shows("Sample card", window) }
         var found: [(String, CGRect)] = []
@@ -251,34 +255,157 @@ final class BoardStageScreenTests: XCTestCase {
         XCTAssertGreaterThan(built, 0)
         XCTAssertLessThan(built, 100)
         let list = try XCTUnwrap(scrollView(window))
-        for _ in 0..<6 {
+        // A change of stage lands at the top. Far enough to have moved, near
+        // enough that the stages are still up.
+        let top = list.contentOffset.y
+        list.setContentOffset(CGPoint(x: 0, y: top + 30), animated: false)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        try activate("Backlog, 40 cards", in: window)
+        SpokenScreen.wait { abs(list.contentOffset.y - top) <= 2 }
+        XCTAssertEqual(list.contentOffset.y, top, accuracy: 2)
+        try activate("Prep, 400 cards", in: window)
+        for _ in 0..<6 where !shows("Sample card 400", window) {
             let section = list.numberOfSections - 1
             list.scrollToItem(
                 at: IndexPath(item: list.numberOfItems(inSection: section) - 1,
                               section: section),
                 at: .bottom, animated: false)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
         SpokenScreen.wait { shows("Sample card 400", window) }
         found = []
         labels(window, into: &found)
         XCTAssertTrue(found.contains { $0.0.hasPrefix("Sample card 400") })
         XCTAssertEqual(Board.neighbourScans, scans, "a row scanned the whole board")
+        window.isHidden = true
+        try choosingSixHundredBuildsOnlyWhatIsDrawn()
     }
 
-    func testAChangeOfStageLandsAtTheTop() throws {
-        var board = preps(40)
-        board.cards += (101...140).map { Self.card($0, column: "backlog") }
-        let window = try mount(board, size: sizes[0], opening: .prep)
+    /// The ticks and the text size, held as the page that opens this one does.
+    private final class Held: ObservableObject {
+        @Published var type = DynamicTypeSize.large
+        var ticks: [String] = []
+    }
+
+    private struct Choosing: View {
+        @ObservedObject var client: PhoneClient
+        @ObservedObject var held: Held
+        @State private var ticks: [String] = []
+
+        var body: some View {
+            NavigationStack {
+                BoardSelectView(client: client, stage: .prep, project: "",
+                                selection: Binding(get: { ticks },
+                                                   set: { ticks = $0; held.ticks = $0 }))
+            }
+            .environment(\.dynamicTypeSize, held.type)
+            .preferredColorScheme(.dark)
+        }
+    }
+
+    private func element(_ title: String, in window: UIWindow) -> NSObject? {
+        var found: NSObject?
+        Self.elements(window) { object in
+            if found == nil, object.accessibilityLabel == title,
+               object.accessibilityTraits.contains(.button) { found = object }
+        }
+        return found
+    }
+
+    private func pageScroll(_ view: UIView) -> UIScrollView? {
+        if let found = view as? UIScrollView { return found }
+        for child in view.subviews {
+            if let found = pageScroll(child) { return found }
+        }
+        return nil
+    }
+
+    /// One turn of drawing after a condition has been met.
+    private func settle() {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+    }
+
+    private func choosingSixHundredBuildsOnlyWhatIsDrawn() throws {
+        var board = preps(600)
+        board.dispatchEnabled = true
+        for index in board.cards.indices { board.cards[index].root = "/sample/alpha" }
+        board.cards[3].root = "/sample/beta"
+        let client = PhoneClient()
+        client.snapshot.board = board
+        let held = Held()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: sizes[0])
+        window.windowLevel = .alert + 1
+        var rows = BoardSelectView.rowsBuilt
+        window.rootViewController = UIHostingController(
+            rootView: Choosing(client: client, held: held))
+        window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        let list = try XCTUnwrap(scrollView(window))
+        SpokenScreen.wait { element("Sample card 3", in: window) != nil }
+        settle()
+        XCTAssertGreaterThan(BoardSelectView.rowsBuilt - rows, 0)
+        XCTAssertLessThanOrEqual(BoardSelectView.rowsBuilt - rows, 60, "built at opening")
+
+        // A check-in with news, and nothing changed on this page.
+        rows = BoardSelectView.rowsBuilt
+        var walks = BoardSelectView.walks
+        client.snapshot.generatedAt += 1
+        SpokenScreen.wait { BoardSelectView.walks > walks }
+        settle()
+        XCTAssertEqual(BoardSelectView.rowsBuilt - rows, 0, "redrawn at a check-in")
+        XCTAssertGreaterThan(BoardSelectView.walks, walks, "the walk is not counted")
+        XCTAssertLessThanOrEqual(BoardSelectView.walks - walks, 4, "walks at a check-in")
+
+        // The first tick: that card stands first, the other folder's says why
+        // it cannot join, and only those two are redrawn.
+        rows = BoardSelectView.rowsBuilt
+        let third = try XCTUnwrap(element("Sample card 3", in: window))
+        XCTAssertEqual(third.accessibilityValue, "not chosen")
+        XCTAssertTrue(third.accessibilityActivate())
+        SpokenScreen.wait {
+            element("Sample card 3", in: window)?.accessibilityValue == "chosen"
+        }
+        settle()
+        XCTAssertEqual(held.ticks, [board.cards[2].id])
+        XCTAssertLessThanOrEqual(BoardSelectView.rowsBuilt - rows, 3, "redrawn by a tick")
+        let ticked = try XCTUnwrap(element("Sample card 3", in: window))
+        let first = try XCTUnwrap(element("Sample card 1", in: window))
+        XCTAssertEqual(ticked.accessibilityValue, "chosen")
+        XCTAssertLessThan(ticked.accessibilityFrame.minY, first.accessibilityFrame.minY)
+        let other = try XCTUnwrap(element("Sample card 4", in: window))
+        XCTAssertEqual(other.accessibilityValue, "cannot be chosen")
+        XCTAssertEqual(other.accessibilityHint,
+                       "Another project: one batch runs in one folder.")
+
+        // To the end of the list and back: the tick is still there.
+        let list = try XCTUnwrap(pageScroll(window))
         let top = list.contentOffset.y
-        // Far enough to have moved, near enough that the stages are still up.
-        list.setContentOffset(CGPoint(x: 0, y: top + 30), animated: false)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-        try activate("Backlog, 40 cards", in: window)
-        SpokenScreen.wait { abs(list.contentOffset.y - top) <= 2 }
-        XCTAssertEqual(list.contentOffset.y, top, accuracy: 2)
+        let deadline = Date().addingTimeInterval(20)
+        while element("Sample card 600", in: window) == nil, Date() < deadline {
+            let end = list.contentSize.height - list.bounds.height
+                + list.adjustedContentInset.bottom
+            list.contentOffset.y = max(top, end)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        XCTAssertNotNil(element("Sample card 600", in: window))
+
+        list.contentOffset.y = top
+        SpokenScreen.wait { element("Sample card 3", in: window) != nil }
+        XCTAssertEqual(element("Sample card 3", in: window)?.accessibilityValue, "chosen")
+
+        // A larger text size reaches rows that are not drawn again for news.
+        let height = try XCTUnwrap(element("Sample card 3", in: window))
+            .accessibilityFrame.height
+        held.type = .accessibility3
+        SpokenScreen.wait {
+            (element("Sample card 3", in: window)?.accessibilityFrame.height ?? 0)
+                > height + 1
+        }
+        XCTAssertGreaterThan(
+            element("Sample card 3", in: window)?.accessibilityFrame.height ?? 0,
+            height + 1)
     }
 
     func testBacklogAndItsNumberAreWholeAtTheLargestOrdinaryText() throws {

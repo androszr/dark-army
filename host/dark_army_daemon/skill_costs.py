@@ -218,20 +218,7 @@ def _get(row, key, default=None):
 
 
 def _price(pricing, row) -> Optional[float]:
-    write_5m = _get(row, "cache_write_5m")
-    write_1h = _get(row, "cache_write_1h")
-    if write_5m is None or write_1h is None:
-        write_5m, write_1h = _get(row, "cache_creation", 0), 0
-    return pricing.cost_usd(
-        _get(row, "model"),
-        input_tokens=_get(row, "input_tokens", 0),
-        output_tokens=_get(row, "output_tokens", 0),
-        cache_read=_get(row, "cache_read", 0),
-        cache_write_5m=write_5m or 0,
-        cache_write_1h=write_1h or 0,
-        day=_get(row, "day"),
-        provider="claude",
-    )
+    return pricing.turn_cost(row)
 
 
 def _mean(total: Optional[float], runs: int) -> Optional[float]:

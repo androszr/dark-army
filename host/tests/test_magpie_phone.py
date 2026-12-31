@@ -358,6 +358,7 @@ def test_the_paired_bot_is_not_shown_the_section():
     srv.state = lambda done_review=False: _D().state()
     srv._daemon = _D()
     srv._phone_boards = {}
+    srv._phone_prepared, srv._phone_beat, srv._phone_clock = {}, {}, float
     srv._remember_phone_board = lambda *a, **k: None
     phone = json.loads(srv._state_answer({})[2])
     bot = json.loads(srv._state_answer({}, headless=True)[2])

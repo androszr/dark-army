@@ -247,7 +247,12 @@ final class SettingsRenderTests: XCTestCase {
         let scale = CGFloat(rep.pixelsWide) / window.size.width
         let pad = SettingsWindowMetrics.pagePadding
         let left = SettingsWindowMetrics.sidebarWidth + pad + 8
-        let right = window.size.width - pad - 8
+        // A page taller than the window scrolls, and a Mac that always shows
+        // its scroll bars keeps a strip for one: the content ends before it.
+        let strip = views(host).compactMap { $0 as? NSScrollView }
+            .filter { $0.convert($0.bounds, to: host).maxX >= window.size.width - 1 }
+            .map { $0.frame.width - $0.contentView.frame.width }.max() ?? 0
+        let right = window.size.width - strip - pad - 8
         func colour(_ x: CGFloat, _ y: Int) -> NSColor? { rep.colorAt(x: Int(x * scale), y: y) }
         func drawn(_ x: CGFloat, _ y: Int, bare: NSColor) -> Bool {
             guard let c = colour(x, y) else { return false }

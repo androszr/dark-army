@@ -582,7 +582,7 @@ class RepoEconomyMixin:
 
     def _has_open_prompt(self, sid: str) -> bool:
         try:
-            if sid in self._pending_questions:
+            if self._question_open(sid):
                 return True
             return any((row.get("session_id") or "") == sid
                        and not row.get("verdict")

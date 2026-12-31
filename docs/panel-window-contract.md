@@ -74,6 +74,12 @@ head and turns the label into *As of 14:02*; nothing is disabled. Before the fir
 (`WindowToolbar.detail`) says what is shown: *All projects · live*, one name, two names joined by *and*, else the number, with *· as of 14:02* while silent. A
 `DaemonClient` nobody started (a test's frame drawn off screen) asks port 0, never the running Dark Army.
 
+**Costs** (`WindowPlace.costs`, `RailLayout.LeftPane.costs`, `CostsPage`) is
+reached only from the Dashboard's Spend today: it has no number, sidebar or
+More row, covers the board, and Back or Escape returns. It reads
+`GET /api/costs` on opening, on a change of range and every minute while the
+window is visible.
+
 ## The panel is an ordinary window
 
 `.regular` activation policy, a titled/closable/miniaturizable/resizable `NSWindow` (`.fullSizeContentView`, hidden title: the toolbar row sits under it) at
@@ -693,7 +699,8 @@ window (`LookRings` in the window's toolbar: account letter, ring with the elaps
 the busiest four, the busiest two, the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in account order); the compact
 toolbar shows the busiest one. A press on a ring opens the same row of dials in a popover (`UsageDialRow(place: .topBar)`). `UsageDialRules` is the only source
 of tiers and thresholds, and a dial opens `UsageDialDetails` through `UsageDialButton` in both places (`usage_dial_opened` carries `where`: `dashboard` or
-`top_bar`).
+`top_bar`). Unpinned details stay while the pointer is on the dial or on them (`UsageDialRules.keepsOpen`, asked of the pointer's place, never the dial's hover
+alone), a dial under open details stays shut, and no line in them is cut: it wraps.
 
 **"+ Terminal" is a "+" beside the rings.** The last thing in the rings' capsule (`LookRings.newTerminal`), on every view, with the hover text `+ Terminal`,
 spoken as New terminal. It is drawn only where `AdhocSpawn.shouldOffer` allows (absent, never inert). Its New terminal sheet hangs from `PanelView.scaffold`,
@@ -785,7 +792,7 @@ moved on since, the chat follows. macOS 14 keeps the foot row's signal. A button
 ## The Queue column
 
 A queued card (`queue_state`) keeps its stored column and is drawn in **Queue**, between Backlog and In progress, on both boards. The Mac composes what each
-line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, and `board.queue_lines` (queued of the limit, places taken). The order is
+line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, and `board.queue_lines` (queued of the limit, the waiting cards as a number of their own, places taken). The order is
 `board_queue.line_order`, the drain's own: ready scouts, ready code, then the cards that cannot start, so **the lowest card that can start is the next one**.
 `queue_column_supported` absent (an older Mac) draws the board as before.
 

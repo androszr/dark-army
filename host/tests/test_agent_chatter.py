@@ -299,6 +299,7 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
                          "YourMacView.swift", "AgentSheetViews.swift",
                          "AgentFactsView.swift", "ManualChecksView.swift",
                          "AccessLogView.swift", "HistoryWeekView.swift",
+                         "CostsView.swift",
                          "CatchUpView.swift", "AgentReportView.swift",
                          "LifecycleReportView.swift"):
             continue
