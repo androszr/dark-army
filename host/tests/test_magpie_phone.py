@@ -641,7 +641,7 @@ def test_the_sends_survive_a_new_daemon(magpie):
 
 
 @pytest.mark.parametrize("text", [
-    "not json", "[]", '{"version": 99, "sends": []}'])
+    "not json", "[]", '{"version": 99, "sends": []}', '{"sends": 3}', ""])
 def test_a_damaged_or_newer_saved_file_reads_as_empty(magpie, text):
     from dark_army_daemon import paths
     paths.MAGPIE_SENDS_PATH.write_text(text)

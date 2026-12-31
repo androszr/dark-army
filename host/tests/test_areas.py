@@ -22,7 +22,7 @@ def test_normalise(value,want):
     assert areas.normalise(value) == (want,'')
     assert areas.normalise('NONE') == ('','')
 
-@pytest.mark.parametrize('value', ['weird','backbone, desk',42])
+@pytest.mark.parametrize('value', ['weird','backbone, desk','../desk',42])
 def test_normalise_refuses(value):
     assert areas.normalise(value) == ('',areas.AREA_REFUSAL)
 

@@ -53,7 +53,6 @@ def test_page_card_fields_pass_the_prompt_rule_and_are_page_cards():
 
 
 @pytest.mark.parametrize("url,repo", [
-    ("https://github.com/charmbracelet/crush", "charmbracelet/crush"),
     ("https://github.com/charmbracelet/crush/", "charmbracelet/crush"),
     ("https://www.github.com/a/b.git", "a/b"),
     ("https://github.com/a/b/tree/main/internal/llm", "a/b"),

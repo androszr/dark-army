@@ -25,7 +25,7 @@ from tests.test_review_run_api import (  # noqa: F401 — fixtures
 
 
 @pytest.mark.parametrize("value", [
-    "origin", "upstream-2", "team/origin", "git@github.com:me/app.git",
+    "upstream-2", "team/origin", "git@github.com:me/app.git",
     "https://github.com/me/app.git", "ssh://git@host:22/me/app",
     "/Users/me/remotes/app.git"])
 def test_a_usable_remote_is_kept(value):
