@@ -219,6 +219,7 @@ final class AgentsPicturesTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = scheme
+        LookVariant.dress(window)
         window.rootViewController = UIHostingController(rootView: AnyView(view))
         window.makeKeyAndVisible()
         return window

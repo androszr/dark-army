@@ -105,17 +105,22 @@ def test_the_picture_tool_asks_the_helper_for_a_phone_of_its_own(
 def test_the_picture_tool_uses_the_phone_it_was_given(monkeypatch, tmp_path):
     tool = _picture_tool()
     monkeypatch.setenv("DARK_ARMY_SIMULATOR_OWN", "OWN-9")
-    ran = []
+    ran, drawn = [], []
 
     def fake(argv, **kwargs):
         ran.append(list(argv))
-        return subprocess.CompletedProcess(argv, 0, stdout="large\n")
+        if "test-without-building" in argv:
+            drawn.append(kwargs["env"]["TEST_RUNNER_DARK_ARMY_LOOK_VARIANT"])
+        return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(tool.subprocess, "run", fake)
     assert tool.main(_argv(tmp_path)[2:]) == 0
     tests = [a for a in ran if "test-without-building" in a]
-    assert len(tests) == len(tool.VARIANTS)
+    # One run a look, each told which one it draws.
+    assert drawn == ["glass", "solid", "contrast", "text"]
     assert all("platform=iOS Simulator,id=OWN-9" in a for a in tests)
+    # No setting of the phone is read or changed: the builds and no more.
+    assert {a[0] for a in ran} == {"xcodebuild"}
     words = [w for a in ran for w in a]
     for verb in ("boot", "bootstatus", "shutdown", "create", "delete"):
         assert verb not in words, verb
@@ -131,16 +136,3 @@ def test_the_picture_index_keeps_its_own_copy_of_each_drawing(tmp_path):
     link = tool.keep_drawing(drawings / "a.webp", out)
     (drawings / "a.webp").unlink()
     assert link == "drawn/a.webp" and (out / link).read_bytes() == b"drawing"
-
-
-@pytest.mark.parametrize("variant", ["glass", "solid", "contrast", "text"])
-def test_a_set_that_sets_its_own_traits_never_asks_the_simulator(
-        monkeypatch, tmp_path, variant):
-    """`simctl ui increase_contrast` breaks CoreSimulator on some Macs."""
-    tool = _picture_tool()
-    built = []
-    monkeypatch.setattr(tool, "read", lambda *a: pytest.fail(f"asked {a}"))
-    monkeypatch.setattr(tool, "run", lambda *a, **k: pytest.fail(f"ran {a}"))
-    monkeypatch.setattr(tool, "xcodebuild", lambda *a, **k: built.append(k["env"]))
-    tool.take("udid", tmp_path, tmp_path, variant, "AgentSheetPicturesTests")
-    assert [env["TEST_RUNNER_DARK_ARMY_LOOK_VARIANT"] for env in built] == [variant]

@@ -11,13 +11,11 @@ final class IdeaPicturesTests: XCTestCase {
     private struct Variant {
         let name: String
         var solid = false
-        var contrast = false
-        var large = false
     }
 
     private static let variants = [
         Variant(name: "glass"), Variant(name: "solid", solid: true),
-        Variant(name: "contrast", contrast: true), Variant(name: "text", large: true),
+        Variant(name: "contrast"), Variant(name: "text"),
     ]
 
     /// Drawn in every variant; the rest on glass alone.
@@ -216,7 +214,7 @@ final class IdeaPicturesTests: XCTestCase {
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
-        // One variant a run: the tool sets the simulator for it.
+        // One variant a run, the one the tool asked for.
         let wanted = environment["DARK_ARMY_LOOK_VARIANT"] ?? "glass"
         for variant in Self.variants where variant.name == wanted {
             for light in [false, true] {
@@ -231,11 +229,7 @@ final class IdeaPicturesTests: XCTestCase {
                     window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
                     window.windowLevel = .alert + 1
                     window.overrideUserInterfaceStyle = light ? .light : .dark
-                    if variant.contrast { window.traitOverrides.accessibilityContrast = .high }
-                    if variant.large {
-                        window.traitOverrides.preferredContentSizeCategory
-                            = .accessibilityExtraExtraExtraLarge
-                    }
+                    LookVariant.dress(window, variant.name)
                     window.rootViewController = UIHostingController(rootView: view)
                     window.makeKeyAndVisible()
                     RunLoop.current.run(until: Date().addingTimeInterval(0.8))

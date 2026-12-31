@@ -7,10 +7,11 @@ once, runs one pictures entry for each variant (`--test`:
 `LookPicturesTests`, the New look page, unless `TabsPicturesTests`, the tabs,
 the Menu and Search, or `OutsidePictures`, the pages before the app and the
 tiles, is named) and writes `index.html` with each picture beside its
-drawing. The `contrast` and `text` variants are set on the simulator itself
-and put back afterwards. `--device` names the model to copy (default
-`iPhone 17`); that phone is not touched. Never make a phone for this tool
-with `simctl create`: it brings its own.
+drawing. The `contrast` and `text` variants are set by each test on its own
+window (`LookVariant`), and no setting of a simulator is changed. `--device`
+names the model to copy (default `iPhone 17`); that phone is not touched.
+Never make a phone for this tool with
+`simctl create`: it brings its own.
 
     python3 tools/suite_lock.py -- python3 tools/phone_look_pictures.py \\
         --device 'iPhone 17' --derived-data <dir> --drawings <dir> --out <dir>
@@ -38,7 +39,6 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "ios/BobPhone.xcodeproj"
 GATE = ROOT / ".claude/skills/buildidea/gate.sh"
 VARIANTS = ("glass", "solid", "contrast", "text")
-LARGEST_TEXT = "accessibility-extra-extra-extra-large"
 
 #: shot -> the drawings it was built from (the plan's table).
 DRAWINGS = {
@@ -537,25 +537,15 @@ def run(*args: str, **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(list(args), check=True, **kwargs)
 
 
-def read(*args: str) -> str:
-    return run(*args, capture_output=True, text=True).stdout.strip()
-
-
 def xcodebuild(action: str, udid: str, derived: Path, *extra: str,
                env: dict | None = None) -> None:
     run("xcodebuild", action, "-project", str(PROJECT), "-scheme", "BobPhone",
         "-destination", f"platform=iOS Simulator,id={udid}",
         "-derivedDataPath", str(derived), "-skipPackagePluginValidation",
-        # One phone, never a clone of it: cloning switches ours off, and
-        # `simctl ui` answers no switched-off phone.
+        # One phone, never a clone of it: cloning switches ours off.
         "-parallel-testing-enabled", "NO",
         "-quiet", *extra, env={**os.environ, **(env or {})})
 
-
-#: entries whose test sets more contrast and the largest text on its own
-#: window, so the simulator is never asked (`simctl ui increase_contrast`
-#: breaks CoreSimulator on some Macs).
-SETS_ITS_OWN_TRAITS = frozenset({"AgentSheetPicturesTests"})
 
 #: (entry, shot) -> a sentence the index prints under that shot's pictures.
 NOTES = {
@@ -571,28 +561,6 @@ def shoot(udid: str, derived: Path, out: Path, variant: str, test: str) -> None:
                  for name in TARGETS.get(test, (f"BobPhoneTests/{test}",))),
                env={"TEST_RUNNER_DARK_ARMY_LOOK_OUT": str(out),
                     "TEST_RUNNER_DARK_ARMY_LOOK_VARIANT": variant})
-
-
-def take(udid: str, derived: Path, out: Path, variant: str,
-         test: str = "LookPicturesTests") -> None:
-    if test in SETS_ITS_OWN_TRAITS:
-        shoot(udid, derived, out, variant, test)
-        return
-    contrast = read("xcrun", "simctl", "ui", udid, "increase_contrast")
-    size = read("xcrun", "simctl", "ui", udid, "content_size")
-    try:
-        if variant == "contrast":
-            run("xcrun", "simctl", "ui", udid, "increase_contrast", "enabled")
-        if variant == "text":
-            run("xcrun", "simctl", "ui", udid, "content_size", LARGEST_TEXT)
-        shoot(udid, derived, out, variant, test)
-    finally:
-        if variant == "contrast":
-            run("xcrun", "simctl", "ui", udid, "increase_contrast",
-                contrast if contrast in ("enabled", "disabled") else "disabled")
-        if variant == "text":
-            run("xcrun", "simctl", "ui", udid, "content_size",
-                size if size and size != "unknown" else "large")
 
 
 def keep_drawing(source: Path, out: Path) -> str:
@@ -772,7 +740,7 @@ def main(argv: list | None = None) -> int:
     xcodebuild("build-for-testing", udid, derived)
     for variant in VARIANTS:
         print(f"pictures: {variant}", flush=True)
-        take(udid, derived, out, variant, args.test)
+        shoot(udid, derived, out, variant, args.test)
     write_index(out, args.drawings.resolve(), args.test)
     print(f"{len(list(out.glob('*.png')))} pictures and index.html in {out}")
     return 0

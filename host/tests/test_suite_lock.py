@@ -2001,6 +2001,11 @@ def test_card_runs_mark_a_phone_test_and_not_a_build_naming_a_phone(card_folder)
     assert test["phone"] is True and build["phone"] is False
     assert "phone" not in plain and "suite" not in plain
     assert tool._row("x", 0, 0, "own", 0, command=HOST_SUITE)["suite"] == "host"
+    drawn = tool._row("x", 0, 0, "own", 1,
+                      command=["python3", "tools/phone_look_pictures.py"])
+    assert drawn["pictures"] is True and "pictures" not in plain
+    # A picture run that failed by itself is one of the card's runs.
+    assert not tool._turned_back(drawn)
 
 
 @pytest.mark.parametrize("command, suite", [
@@ -2180,6 +2185,9 @@ def test_card_runs_a_phone_run_the_queue_turned_back_is_not_a_run(lock, card_fol
     _seed(lock, _card_rows(card_folder, 3, code=75, **more))
     tally = tool.card_tally(lock.parent, CARD)
     assert tally["runs"] == 0 and tally["phone"] == 0 and tally["red"]["phone"] == 0
+    # A picture run's row names no phone, only its mark.
+    _seed(lock, _card_rows(card_folder, 3, code=75, pictures=True))
+    assert tool.card_tally(lock.parent, CARD)["runs"] == 0
 
 
 @pytest.mark.parametrize("how", ["unreadable", "broken-line", "folder"])

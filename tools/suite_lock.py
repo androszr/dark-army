@@ -1519,8 +1519,9 @@ def _test_failure(row: dict) -> bool:
 
 def _turned_back(row: dict) -> bool:
     # A phone run that waited for its simulator, or met a looping one, exits 75
-    # with nothing run. Its row ends `own`, and names a phone.
-    return row.get("code") == EXIT_TIMEOUT and bool(_phone_row(row) or row.get("device"))
+    # with nothing run. Its row ends `own`, and names a phone or is a picture run.
+    return row.get("code") == EXIT_TIMEOUT and bool(
+        _phone_row(row) or row.get("device") or row.get("pictures"))
 
 
 def card_tally(folder: Path, card: str, rows: "Optional[List[dict]]" = None) -> dict:
@@ -1715,6 +1716,8 @@ def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: fl
         row["phone"] = True
     elif words and iphone_of(words):
         row["phone"] = False  # a build that names a phone is not a phone test
+    if any(PICTURE_TOOL in word for word in words):
+        row["pictures"] = True
     return row
 
 

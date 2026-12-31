@@ -269,6 +269,7 @@ final class CatchUpPicturesTests: XCTestCase {
         window.windowLevel = .alert + 1
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         window.overrideUserInterfaceStyle = scheme
+        LookVariant.dress(window)
         window.rootViewController = UIHostingController(rootView: AnyView(view))
         window.makeKeyAndVisible()
         return window
