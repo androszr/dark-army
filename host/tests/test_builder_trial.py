@@ -282,6 +282,8 @@ async def _settled(tmp_path, monkeypatch, answer, model):
     paths.BUILDER_TRIAL_PATH.write_text(
         json.dumps(dict(held, card_filed=False)))
     again = _daemon(tmp_path, monkeypatch)
+    monkeypatch.setattr(again, "track_event",
+                        lambda name, props=None: sent.append(name))
     await again._builder_trial_look()
     cards = again._board.cards()
     assert [c["column_name"] for c in cards] == ["prep"]
