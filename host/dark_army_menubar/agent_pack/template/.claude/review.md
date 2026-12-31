@@ -22,6 +22,10 @@ weakens one is a finding even when the tests pass.
 
 ## Notes for the reviewer
 
+- **An ask row that also stops reading.** When `.claude/settings.json` changed,
+  run `python3 .claude/skills/buildidea/ask_rows.py check --base <the commit
+  compared with>`. Its BLOCK is a BLOCK, and a rule about a device, a secret,
+  deleting, publishing or spending is never narrowed on this check alone.
 - `never_ship_without`: a test that fails before the fix, for anything in the
   hermetic half; a stated manual check, written as steps, for the rest.
 - The house style is **fail closed**: ambiguity refuses rather than guesses. A

@@ -28,6 +28,7 @@
       "Bash(python3 .claude/skills/buildidea/manual_check.py:*)",
       "Bash(python3 .claude/skills/buildidea/loop.py:*)",
       "Bash(python3 .claude/skills/buildidea/tests_first.py:*)",
+      "Bash(python3 .claude/skills/buildidea/ask_rows.py:*)",
       "Bash(python3 .claude/skills/buildidea/proof.py:*)",
       "Bash(node .claude/skills/security-audit/upstream/validate-findings.cjs:*)",
       "Bash(node .claude/skills/security-audit/upstream/validate-coverage-ledger.cjs:*)",

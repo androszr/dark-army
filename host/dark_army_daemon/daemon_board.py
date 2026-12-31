@@ -17638,6 +17638,31 @@ class BoardVerbsMixin:
             return []
         return [n for n in names if n.endswith(suffixes)][:cap]
 
+    def _settings_texts(self, root: str) -> list:
+        """`[(file, settings)]` of the two settings files inside `root` and
+        the person's own, parsed; one that is missing, linked out of the root
+        or not an object is left out. Executor only."""
+        out = []
+        for label, path, base in (
+                (".claude/settings.json",
+                 os.path.join(root, ".claude", "settings.json"), root),
+                (".claude/settings.local.json",
+                 os.path.join(root, ".claude", "settings.local.json"), root),
+                ("~/.claude/settings.json",
+                 os.path.join(os.path.expanduser("~"), ".claude",
+                              "settings.json"), None)):
+            raw = self._hard_rules_read(path, base,
+                                        self._HARD_RULES_FILE_BYTES)
+            if raw is None:
+                continue
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                out.append((label, data))
+        return out
+
     def _measure_hard_rules(self, root: str) -> tuple:
         """`(summary, rows)` for one root's hard rules
         (`docs/goal-readiness.md`). **Blocking; executor only; never
@@ -17666,24 +17691,7 @@ class BoardVerbsMixin:
             ask: list = []
             hooks: list = []
             bypass = False
-            home = os.path.expanduser("~")
-            for label, path, base in (
-                    (".claude/settings.json",
-                     os.path.join(root, ".claude", "settings.json"), root),
-                    (".claude/settings.local.json",
-                     os.path.join(root, ".claude", "settings.local.json"),
-                     root),
-                    ("~/.claude/settings.json",
-                     os.path.join(home, ".claude", "settings.json"), None)):
-                raw = read(path, base, cap)
-                if raw is None:
-                    continue
-                try:
-                    data = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(data, dict):
-                    continue
+            for label, data in self._settings_texts(root):
                 perms = data.get("permissions")
                 perms = perms if isinstance(perms, dict) else {}
                 for key, into in (("deny", deny), ("ask", ask)):

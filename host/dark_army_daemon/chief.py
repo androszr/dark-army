@@ -3823,6 +3823,68 @@ def _clean_notes(raw) -> list:
             if isinstance(n, str) and n.strip()][-MAX_SAVED_NOTES:]
 
 
+#: The most rules remembered as named (`ask_rules_told`), oldest dropped.
+MAX_ASK_RULES_TOLD = 200
+#: The longest line that names a rule.
+ASK_RULE_LINE_CHARS = 760
+_QUOTABLE_ROW = re.compile(r"Bash\([A-Za-z0-9 _./*:+@=,~-]{1,120}\)")
+
+
+def _clean_ask_rules_told(raw) -> dict:
+    """`{rule digest: day it was last named}`."""
+    items = [(key[:16], day[:10]) for key, day in
+             (raw.items() if isinstance(raw, dict) else ())
+             if isinstance(key, str) and isinstance(day, str) and day]
+    return dict(items[-MAX_ASK_RULES_TOLD:])
+
+
+def ask_rule_line(project: str, name: str, rows: list, where: str,
+                  asks: int, only_read: bool, offer: list) -> str:
+    """The line that names a permission rule that keeps asking. A project
+    writes its own row text and this is typed into the Chief Agent's
+    terminal, so a row outside the plain characters is not quoted. Pure."""
+    def quoted(row):
+        return (f"`{row}`" if _QUOTABLE_ROW.fullmatch(row)
+                else "a rule that cannot be shown here")
+
+    folder = re.sub(r"[^A-Za-z0-9 _./*:+@=,~-]", "", project)[:40]
+    name = name[:40]
+    more = f" and {len(rows) - 1} more" if len(rows) > 1 else ""
+    what = ("that only read" if only_read
+            else f"at a step that only names {name}")
+
+    def line(rule, example, guard):
+        if offer:
+            way = ("plan a card that narrows it to rows that start with the "
+                   "program" + example + "; `python3 .claude/skills/buildidea/"
+                   "ask_rows.py check --root <root>` lists them. Proven for "
+                   "python and shell runs only: read what the script does "
+                   "first. Step 1 of that card is the rule itself, with Read "
+                   "and Edit, which it does not stop; until then no command "
+                   f"names {name}.")
+        else:
+            way = ("Dark Army offers no narrower rule: a Lead finds how "
+                   "agents can look without naming it, and the rule stays.")
+        return (f"\u26a0 A permission rule keeps asking in "
+                f"{folder or 'a project'}: {rule}{more} in {where} stopped "
+                f"{asks} commands today {what}.{guard} Work for a Lead, not "
+                "a question for the person: "
+                f"{way} Dark Army changed nothing.")
+
+    # A long name or row drops the example, then the row's words, then what
+    # it guards: the line is never cut, so what it ends on is always said.
+    example = ", such as " + quoted(f"Bash(python* */{name} *)")
+    guard = f" It is there to guard running {name}."
+    long_row = "a rule too long to show here"
+    for parts in ((quoted(rows[0]), example, guard),
+                  (quoted(rows[0]), "", guard), (long_row, "", guard),
+                  (long_row, "", "")):
+        out = line(*parts)
+        if len(out) <= ASK_RULE_LINE_CHARS:
+            break
+    return _clip(out, ASK_RULE_LINE_CHARS)
+
+
 #: The most stopped cards remembered as told (`stops_told`), oldest dropped.
 MAX_STOPS_TOLD = 64
 
@@ -3843,7 +3905,7 @@ def load_lines(path) -> dict:
     is carried again)."""
     out = {"queued": {}, "delivered": {}, "told": {}, "coordinating": {},
            "cancelled": {}, "grants": {}, "work": {}, "leads": {},
-           "stops_told": {},
+           "stops_told": {}, "ask_rules_told": {},
            "rested": {}, "notes": [], "fresh": True}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -3858,6 +3920,7 @@ def load_lines(path) -> dict:
     out["work"] = lead_permission.clean_work(raw.get("work"))
     out["notes"] = _clean_notes(raw.get("notes"))
     out["stops_told"] = _clean_stops_told(raw.get("stops_told"))
+    out["ask_rules_told"] = _clean_ask_rules_told(raw.get("ask_rules_told"))
     out["leads"] = lead_fresh.clean_leads(raw.get("leads"))
     out["rested"] = lead_fresh.clean_rested(raw.get("rested"))
     queued = raw.get("queued")
@@ -3912,6 +3975,7 @@ def save_lines(path, data: dict) -> None:
         "work": lead_permission.clean_work(data.get("work")),
         "notes": _clean_notes(data.get("notes")),
         "stops_told": _clean_stops_told(data.get("stops_told")),
+        "ask_rules_told": _clean_ask_rules_told(data.get("ask_rules_told")),
         "leads": lead_fresh.clean_leads(data.get("leads")),
         "rested": lead_fresh.clean_rested(data.get("rested"))})
 

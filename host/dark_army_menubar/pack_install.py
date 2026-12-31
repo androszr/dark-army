@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from dark_army_daemon import enrollment, paths, workspace
+from dark_army_daemon import ask_rows, enrollment, paths, workspace
 from dark_army_menubar import dev_build, pack_gitignore, pack_ledger, pack_render
 
 logger = logging.getLogger("dark-army.menubar")
@@ -850,6 +850,25 @@ def _is_behind(key: str, data: bytes, digests: dict) -> bool:
     return digests.get(key) != pack_render.pack_digest(key, data)
 
 
+def _ask_note(folder: str) -> str:
+    """The project's ask rows that guard its own script and also stop reading,
+    for Settings. A failure gives no note and never fails the pack."""
+    try:
+        found = ask_rows.wide_scripts(folder)
+        if not found:
+            return ""
+        names = list(dict.fromkeys(name for _, name in found))
+        shown = ", ".join(names[:3])
+        if len(names) > 3:
+            shown += f" and {len(names) - 3} more"
+        rules = ("1 permission rule also stops" if len(found) == 1
+                 else f"{len(found)} permission rules also stop")
+        return f"{rules} reading: {shown}"
+    except Exception:
+        logger.debug("could not look at the ask rows", exc_info=True)
+        return ""
+
+
 def _kept_note(behind: list[str]) -> str:
     """The words Settings draws; a skill's two copies count once."""
     names = []
@@ -1206,7 +1225,8 @@ def install_pack(
             return False, str(exc), owned
         ok = not note
         behind = kept.get("behind") or []
-        said = "; ".join(n for n in (_kept_note(behind), ignore_note) if n)
+        said = "; ".join(n for n in (
+            _kept_note(behind), _ask_note(folder), ignore_note) if n)
         detail = _with_note(
             note or ("updated" if wrote else "already in step"), said)
         last = _with_note(note or "ok", said)
@@ -1447,7 +1467,8 @@ def _resync_one(root: str, raw: dict, source: Path, models=None,
         if pack_ledger.entry(root) is None:
             return
         behind = kept.get("behind") or []
-        said = "; ".join(n for n in (_kept_note(behind), ignore_note) if n)
+        said = "; ".join(n for n in (
+            _kept_note(behind), _ask_note(folder), ignore_note) if n)
         pack_ledger.update(
             root,
             settings_allow_owned=new_owned,

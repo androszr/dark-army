@@ -223,3 +223,20 @@ awk '/^## Acceptance criteria/{f=1;next} /^## /{f=0} f' "$PLAN" \
 ```
 
 *Fix:* write `$(git merge-base main HEAD)` where the command names `main`.
+
+## 18. An ask row that also stops reading — BLOCK
+
+A rule under `permissions.ask` wins over every permission already given, so a
+plan that adds one writes it as `Ask row: `Bash(...)`` on its own line and the
+row is tried on reading commands and the project's tests.
+
+```bash
+if grep -qiE 'ask rows?' "$PLAN"; then
+  s="${PREFLIGHT_DIR:-.claude/skills/buildidea}/ask_rows.py"
+  if [ -f "$s" ]; then python3 "$s" plan "$PLAN"
+  else echo "WARN: ask_rows.py is missing, so this plan's ask rows were not tried"; fi
+fi
+```
+
+*Fix:* take the narrower rows the check prints. A rule about a device, a
+secret, deleting, publishing or spending is never narrowed on this check alone.

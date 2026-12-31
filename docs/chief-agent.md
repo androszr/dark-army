@@ -479,6 +479,9 @@ Army asks **Bob**, not the person: one `⚠ … tried … without holding it` li
 once per tab and card until a hand-off reaches the tab, only for a tab that
 has been handed work. The ask grants nothing.
 
+A permission rule that keeps asking is another `⚠` line that is his to
+settle: `docs/goal-readiness.md`, *An ask row that also stops reading*.
+
 | Action | The person's press it is |
 |---|---|
 | `start` / `start_new_tab` | Start / Start in a new tab: `dispatch_card` (`dispatch.guard` under `_dispatch_lock`, the kill switch, the parallel limit, the plan gate) |
