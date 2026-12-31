@@ -79,6 +79,7 @@ def test_split_table(text, name, rest):
     assert chief.split_option(text) == (name, rest)
     whole = "Stand by: wait for Monday"           # the bare name too
     assert chief.split_option(whole) == (whole, "")
+    assert chief.split_option("Start at 10:30") == ("Start at 10:30", "")
 
 
 def test_a_given_explanation_is_never_split_again():

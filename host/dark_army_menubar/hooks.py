@@ -125,7 +125,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-31-deploy-lines
+    # NOTIFY_SCRIPT_VERSION: 2026-12-31-helper-hold
 
     import hashlib
     import json
@@ -481,8 +481,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     # nothing. The CLI also has an `awaitAutomatedChecksBeforeDialog` mode
     # (set in its `requestDialog` branch, and in the async-subagent spawn
     # context) that awaits the hooks *before* drawing the dialog — and there
-    # a hold is a freeze with nothing on screen to answer. The subagent case
-    # is refused daemon-side; for the ordinary path the concurrency was
+    # a hold is a freeze with nothing on screen to answer. For the ordinary path the concurrency was
     # unproven, so this used to be set to what was survivable if it were
     # false.
     #
@@ -498,9 +497,13 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     # re-runs `tools/permission_hold_livefire.py`** and this figure follows
     # its VERDICT line. The record covers the ordinary PermissionRequest path
     # on that version only; an ask raised inside a subagent is not covered
-    # and is refused daemon-side.
+    # by it, and is held all the same (docs/hook-door-contract.md).
     BROKER_POLL_SECONDS = 2.0
     BROKER_WAIT_SECONDS = 1800.0
+    #
+    # How long a held ask goes on looking for a Dark Army that stopped
+    # replying (a restart) before it lets the terminal have the dialog.
+    BROKER_AWAY_SECONDS = 60.0
     BROKER_SOCKET_TIMEOUT = 3.0
     MAX_BROKER_DESCRIPTION_CHARS = 300
     MAX_BROKER_INPUT_CHARS = 400
@@ -1873,9 +1876,12 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         answers first.
 
         The terminal's dialog is up the whole time and either answer wins,
-        so every failure here is silence: no reply, a refused hold, a socket
-        that went away, or the deadline — all of them exit 0 having printed
+        so every failure here is silence: no reply, a refused hold, a Dark
+        Army away for BROKER_AWAY_SECONDS, or the deadline — all of them exit 0 having printed
         nothing, and the person at the desk never knows Dark Army was asked.
+
+        A Dark Army that restarted answers a poll with `again`: the ask is
+        sent once more, under the same id and claim.
 
         Returns True where Dark Army answered the ask — a hold, a refusal, a
         verdict, a lost socket mid-poll — and False only where **nothing**
@@ -1916,6 +1922,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         poll["event"] = "permission_poll"
         poll["request_id"] = request_id
         poll["claim"] = claim
+        heard = time.monotonic()
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -1924,14 +1931,324 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             if time.monotonic() >= deadline:
                 return True
             answer = _broker_exchange(poll)
+            if answer is not None and answer.get("verdict") == "again":
+                heard = time.monotonic()
+                offer = dict(ask)
+                offer["again"] = True
+                answer = _broker_exchange(offer)
+                if answer is not None:
+                    try:
+                        hold = float(answer.get("hold") or 0)
+                    except (TypeError, ValueError):
+                        return True
+                    if hold <= 0:
+                        return True
             if answer is None:
-                return True
+                if time.monotonic() - heard >= BROKER_AWAY_SECONDS:
+                    return True
+                continue
+            heard = time.monotonic()
             verdict = answer.get("verdict")
             if verdict in ("allow", "deny"):
                 sys.stdout.write(_broker_decision(verdict))
                 return True
             if verdict == "gone":
                 return True
+
+
+    # A helper that stops to wait for its own background command loses its
+    # cached prompt after five quiet minutes and pays to write it all again.
+    # Holding the end of its turn makes it answer one word about every four
+    # minutes instead (`docs/session-state-contract.md`, *A waiting helper is
+    # held awake*). Creating HOLD_OFF_PATH turns this off within seconds.
+    HOLD_SECONDS = 255
+    HOLD_MOST = 2040
+    HOLD_LOOK_SECONDS = 2.0
+    HOLD_LINE = (
+        "Your background command is still running. Reply with the one word "
+        "waiting and end your turn. Do not check it, report or start anything.")
+    HOLD_OFF_PATH = os.path.join(os.path.expanduser("~"), ".dark-army",
+                                 "waiting-helpers-off")
+    # The harness's two launch sentences (background_watch.LAUNCH and MOVED).
+    _HOLD_LAUNCH_RE = re.compile(
+        r"Command running in background with ID: ([A-Za-z0-9_-]+)\\. "
+        r"Output is being written to: (\\S+?)\\.?(?:\\s|$)")
+    _HOLD_MOVED_RE = re.compile(
+        r"Command (?:did not complete within its \\d+s timeout and was|was) "
+        r"moved to the background \\(ID: ([A-Za-z0-9_-]+)\\)[^\\n]*?\\. "
+        r"Output is being written to: (\\S+?)\\.?(?:\\s|$)")
+    _HOLD_NOTICE_RE = re.compile(r"<task-id>([A-Za-z0-9_-]+)</task-id>")
+
+
+    def _hold_read(path, start, most):
+        """(file size, up to `most` bytes from `start`) of a regular file, or
+        None. A negative `start` counts from the end. The path is the hook
+        payload's, so it is opened non-blocking and typed on the descriptor."""
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        except (OSError, TypeError, ValueError):
+            return None
+        try:
+            info = os.fstat(fd)
+            if (info.st_mode & 0o170000) != 0o100000:
+                return None
+            if start < 0:
+                start = max(0, info.st_size + start)
+            os.lseek(fd, start, os.SEEK_SET)
+            parts = []
+            left = min(most, info.st_size - start)
+            while left > 0:
+                chunk = os.read(fd, left)
+                if not chunk:
+                    break
+                parts.append(chunk)
+                left -= len(chunk)
+            return info.st_size, b"".join(parts)
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+
+
+    def _hold_record(raw):
+        """One transcript line as (record, its content blocks)."""
+        try:
+            record = json.loads(raw)
+        except ValueError:
+            return {}, []
+        if not isinstance(record, dict):
+            return {}, []
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}]
+        if not isinstance(content, list):
+            content = []
+        return record, [b for b in content if isinstance(b, dict)]
+
+
+    def _hold_text(content):
+        if isinstance(content, str):
+            return content
+        return "".join(str(b.get("text") or "") for b in content or ()
+                       if isinstance(b, dict) and b.get("type") == "text")
+
+
+    _HOLD_STAMP_RE = re.compile(
+        r"(\\d{4})-(\\d\\d)-(\\d\\d)T(\\d\\d):(\\d\\d):(\\d\\d(?:\\.\\d+)?)Z$")
+
+
+    def _hold_when(record):
+        """The record's UTC stamp as epoch seconds, or 0.0 where unreadable."""
+        found = _HOLD_STAMP_RE.match(str(record.get("timestamp")))
+        if not found:
+            return 0.0
+        year, month, day, hour, minute = map(int, found.groups()[:5])
+        second = float(found.group(6))
+        # Days since 1970: a year counted from March puts the leap day last.
+        year -= month <= 2
+        of_year = (153 * ((month + 9) % 12) + 2) // 5 + day - 1
+        days = (365 * year + year // 4 - year // 100 + year // 400
+                + of_year - 719468)
+        return days * 86400 + hour * 3600 + minute * 60 + second
+
+
+    def _own_waits(path):
+        """What a helper's own transcript says it is waiting for, or None.
+
+        `tasks` are its launches not yet notified back, less every one made
+        before a hand-in; `since` is the newest launch, notice or message."""
+        most = 64 * 1024 * 1024
+        read = _hold_read(path, 0, most)
+        # Past the cap a later hand-in would go unread: do not hold.
+        if read is None or read[0] > most:
+            return None
+        found = {"tasks": {}, "since": 0.0, "told": False, "hour": False}
+        tasks = found["tasks"]
+        for raw in read[1].split(b"\\n"):
+            record, blocks = _hold_record(raw)
+            kind = record.get("type")
+            moved = False
+            if kind == "assistant":
+                usage = (record.get("message") or {}).get("usage") or {}
+                if usage.get("cache_creation_input_tokens"):
+                    made = usage.get("cache_creation") or {}
+                    found["hour"] = bool(made.get("ephemeral_1h_input_tokens"))
+                if any(b.get("type") == "tool_use"
+                       and b.get("name") == "SubagentHandback" for b in blocks):
+                    tasks.clear()
+            elif kind == "user":
+                said = _hold_text(blocks)
+                if record.get("isMeta") and "through SubagentHandback" in said:
+                    found["told"] = True
+                results = [b for b in blocks if b.get("type") == "tool_result"]
+                for block in results:
+                    text = _hold_text(block.get("content")).lstrip()
+                    launch = (_HOLD_LAUNCH_RE.match(text)
+                              or _HOLD_MOVED_RE.match(text))
+                    if launch:
+                        tasks[launch.group(1)] = launch.group(2)
+                        moved = True
+                for ident in _HOLD_NOTICE_RE.findall(said):
+                    tasks.pop(ident, None)
+                    moved = True
+                origin = record.get("origin")
+                if not results and (not record.get("isMeta") or (
+                        isinstance(origin, dict)
+                        and origin.get("kind") == "coordinator")):
+                    moved = True
+            elif kind == "attachment":
+                queued = record.get("attachment") or {}
+                if queued.get("type") == "queued_command":
+                    for ident in _HOLD_NOTICE_RE.findall(json.dumps(queued)):
+                        tasks.pop(ident, None)
+                    moved = True
+            if moved:
+                found["since"] = max(found["since"], _hold_when(record))
+        return found
+
+
+    def _hold_waits(hook, agent):
+        """(its own running commands, the newest event's time), or None where
+        this helper is not waiting. Only a helper that itself runs in the
+        background is woken, so only such a one can be waiting."""
+        running = {(t.get("type"), str(t.get("id")))
+                   for t in hook.get("background_tasks") or ()
+                   if isinstance(t, dict) and t.get("status") == "running"}
+        if ("subagent", agent) not in running:
+            return None
+        found = _own_waits(hook.get("agent_transcript_path"))
+        if not found or not found["told"] or found["hour"]:
+            return None
+        tasks = {ident: path for ident, path in found["tasks"].items()
+                 if ("shell", ident) in running
+                 and path.endswith("/tasks/%s.output" % ident)}
+        return (tasks, found["since"]) if tasks else None
+
+
+    def _hold_over(tasks):
+        """Whether one of the commands has ended, or its output is gone."""
+        for path in tasks.values():
+            read = _hold_read(path, -256, 256)
+            if read is None:
+                return True
+            last = read[1].rstrip().rsplit(b"\\n", 1)[-1]
+            if last.startswith(b"[exited with code"):
+                return True
+        return False
+
+
+    def _hold_sent(path, seen):
+        """(the new offset, whether the parent's transcript gained a
+        SendMessage call past `seen`)."""
+        read = _hold_read(path, seen, 4 * 1024 * 1024)
+        if read is None:
+            return seen, False
+        data = read[1]
+        end = data.rfind(b"\\n") + 1
+        for raw in data[:end].split(b"\\n"):
+            if b"SendMessage" in raw and any(
+                    b.get("type") == "tool_use" and b.get("name") == "SendMessage"
+                    for b in _hold_record(raw)[1]):
+                return seen + end, True
+        if not end and len(data) >= 4 * 1024 * 1024:
+            end = len(data)
+        return seen + end, False
+
+
+    def _hold_written(data, agent, since):
+        """Whether the parent already wrote to this helper after `since` and
+        its own transcript does not show it yet: a delivery moves `since`."""
+        for raw in data.split(b"\\n"):
+            if b"SendMessage" not in raw:
+                continue
+            record, blocks = _hold_record(raw)
+            for block in blocks:
+                sent = block.get("input")
+                if (block.get("type") == "tool_use"
+                        and block.get("name") == "SendMessage"
+                        and isinstance(sent, dict)
+                        and agent in (sent.get("to"), sent.get("recipient"))
+                        and _hold_when(record) > since):
+                    return True
+        return False
+
+
+    def _hold_report(msg, outcome, seconds):
+        """Tell the daemon how a hold ended, for its count."""
+        note = _with_common({
+            "event": "helper_hold", "outcome": outcome,
+            "seconds": max(0, min(300, int(round(seconds))))},
+            msg.get("session_id"), msg.get("project", ""), msg.get("pid"),
+            msg.get("provider"))
+        try:
+            with _hook_connect(2.0) as sock:
+                sock.sendall(_wire(note))
+        except (OSError, ValueError):
+            return  # Dark Army is not running: nobody counts.
+
+
+    def _hold(hook, msg):
+        raw_event = _get(hook, "hook_event_name", "hookEventName")
+        agent = str(hook.get("agent_id") or "")
+        if (raw_event != "SubagentStop" or msg.get("event") != "subagent_stop"
+                or msg.get("provider") != "claude" or not msg.get("key")
+                or not agent
+                or os.environ.get("CLAUDE_CODE_ENTRYPOINT") != "cli"
+                or os.path.exists(HOLD_OFF_PATH)):
+            return None
+        waits = _hold_waits(hook, agent)
+        if waits is None:
+            return None
+        tasks, since = waits
+        if not since:
+            return None
+        if time.time() - since >= HOLD_MOST:
+            _hold_report(msg, "limit", 0)
+            return None
+        parent = hook.get("transcript_path")
+        tail = _hold_read(parent, -4 * 1024 * 1024, 4 * 1024 * 1024) or (0, b"")
+        # Written during the last reply or between two holds: the watch below
+        # reads only what the file gains from here.
+        if _hold_written(tail[1], agent, since):
+            _hold_report(msg, "message", 0)
+            return None
+        # From the last whole line: a record half written now is read again.
+        seen = tail[0] - (len(tail[1]) - (tail[1].rfind(b"\\n") + 1))
+        owner = os.getppid()
+        began = time.monotonic()
+        while True:
+            outcome = ""
+            if os.path.exists(HOLD_OFF_PATH):
+                outcome = "off"
+            elif os.getppid() != owner:
+                return None
+            elif _hold_over(tasks):
+                outcome = "finished"
+            else:
+                seen, sent = _hold_sent(parent, seen)
+                if sent:
+                    outcome = "message"
+            left = HOLD_SECONDS - (time.monotonic() - began)
+            if outcome or left <= 0:
+                break
+            time.sleep(min(HOLD_LOOK_SECONDS, left))
+        # The transcript is written with a delay: look once more.
+        if not outcome and _hold_waits(hook, agent) is None:
+            outcome = "finished"
+        _hold_report(msg, outcome or "held", time.monotonic() - began)
+        if outcome:
+            return None
+        return json.dumps({"decision": "block", "reason": HOLD_LINE})
+
+
+    def _hold_waiting_helper(hook, msg):
+        """The answer that holds a waiting helper's turn open, or None: the
+        turn ends. Any surprise in the payload or the files ends it."""
+        try:
+            return _hold(hook, msg)
+        except Exception:
+            return None
 
 
     def main():
@@ -1976,6 +2293,14 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         refusal = _wait_refusal(hook, msg)
         if refusal:
             print(refusal)
+            return
+
+        # The second place this script waits: a helper waiting on its own
+        # command. After the send, so the daemon hears the stop when it
+        # always did.
+        held = _hold_waiting_helper(hook, msg)
+        if held:
+            print(held)
             return
 
         # Ask for the TL;DR and the completion report only when someone just

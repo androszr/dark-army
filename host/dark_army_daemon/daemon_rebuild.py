@@ -178,7 +178,7 @@ class StandingRebuildMixin:
                                "on_standing_build")),
             enabled=bool(self.chief_rebuilds_enabled),
             busy=bool(rebuild.get("rebuilding") or rebuild.get("restarting")),
-            prompt_open=bool(getattr(self, "_permission_requests", None)),
+            prompt_open=self._prompt_holds_restart(),
             last_attempt_at=record["last_attempt_at"],
             now=self._standing_now())
         return facts
@@ -526,10 +526,23 @@ class StandingRebuildMixin:
             return ""
         return facts["head"]
 
+    def _prompt_holds_restart(self) -> bool:
+        """Whether a restart now would lose an open permission prompt. The
+        one kind that survives it: a helper's, terminal-only, whose call is
+        in the last file written, so it is listed again."""
+        rows = getattr(self, "_permission_requests", None) or {}
+        saved = getattr(self, "_saved_asks", None) or set()
+        now = time.time()
+        return any(
+            not (row.get("agent_id") and row.get("via") == "hook"
+                 and (rid, row.get("call_id")) in saved
+                 and not self._ask_answerable(row, now))
+            for rid, row in list(rows.items()))
+
     def _standing_unquiet(self, cards: list) -> str:
         """Why the restart must wait, or `""`. Pure reads of the loop's own
         memory: nothing may be awaited between this and the notify."""
-        if getattr(self, "_permission_requests", None):
+        if self._prompt_holds_restart():
             return "prompt"
         if getattr(self, "_answering", None):
             return "typing"

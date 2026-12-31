@@ -207,6 +207,11 @@ extension RowSelectionTests {
 
         // Escape on the board: typing first, then the search, then the picks.
         let app = AppDelegate(), desk = app.boardState
+        // The Dock hand-off copy never makes a window; coming to the front
+        // or being opened again must do nothing there, not crash.
+        XCTAssertNil(app.panel)
+        app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+        app.show(x: nil, y: nil)
         app.windowNav.go(.board)
         desk.query = "zebra"
         desk.pick = state.pick

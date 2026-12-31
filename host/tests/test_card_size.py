@@ -76,12 +76,12 @@ def test_a_written_reason_keeps_a_big_plan_whole():
     assert cs.card_line(measured) == f"Kept as one card: {LONG_REASON}."
 
 
-@pytest.mark.parametrize("value", [
-    "too short", "<why this must stay one card, in one sentence>"])
-def test_a_short_or_placeholder_reason_does_not_count(value):
-    measured = size(12, header=[f"- **One card because:** {value}"])
-    assert measured.reason == ""
-    assert cs.too_big(measured)
+def test_a_short_or_placeholder_reason_does_not_count():
+    for value in ("too short",
+                  "<why this must stay one card, in one sentence>"):
+        measured = size(12, header=[f"- **One card because:** {value}"])
+        assert measured.reason == "", value
+        assert cs.too_big(measured), value
 
 
 def test_a_reason_below_the_first_heading_does_not_count():

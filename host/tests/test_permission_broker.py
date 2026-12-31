@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from tests.typing_seam import foreign_terminal
-from dark_army_daemon import alerts
+from dark_army_daemon import alerts, session_store
 from dark_army_daemon.codex_rollouts import CodexRecord, record_for_hook_session
 from dark_army_daemon import channel_server as cs
 from dark_army_daemon.daemon import (
@@ -32,8 +32,8 @@ from dark_army_daemon.daemon import (
 )
 
 
-def _daemon():
-    return BobDaemon(headless=True)
+def _daemon(sessions=None):
+    return BobDaemon(headless=True, sessions_path=sessions)
 
 
 def _known(daemon, sid="s1", pid=4242):
@@ -727,8 +727,8 @@ def _reported(tmp_path, agent, note="", sid="s1"):
                    f"<status>completed</status>\n{note}\n</task-notification>"})
 
 
-def _held(tmp_path, sid="s1"):
-    daemon = _daemon()
+def _held(tmp_path, sid="s1", sessions=None):
+    daemon = _daemon(sessions)
     _known(daemon, sid)
     path = tmp_path / f"{sid}.jsonl"
     path.touch()
@@ -775,22 +775,29 @@ def _helper_failed(daemon, agent="c"):
 
 @pytest.mark.parametrize("night", ["30 December", "31 December"])
 def test_helper_asks_outlive_the_recorded_evening(tmp_path, night):
-    daemon = _held(tmp_path)
+    sessions = tmp_path / "sessions.json"
     raised, ended = [], []
-    begin, close = daemon._begin_wait, daemon._end_needs_you
 
-    def begin_wait(sid, cause, msg=None):
-        if sid not in daemon.__dict__.get("_card_raised_at", {}):
-            raised.append(cause)
-        return begin(sid, cause, msg)
+    def watched(daemon):
+        begin, close = daemon._begin_wait, daemon._end_needs_you
 
-    def end_wait(sid, outcome):
-        had = daemon._wait_cause(sid)
-        close(sid, outcome)
-        if had and not daemon._wait_cause(sid):
-            ended.append(outcome)
+        def begin_wait(sid, cause, msg=None):
+            if sid not in daemon.__dict__.get("_card_raised_at", {}):
+                raised.append(cause)
+            return begin(sid, cause, msg)
 
-    daemon._begin_wait, daemon._end_needs_you = begin_wait, end_wait
+        def end_wait(sid, outcome):
+            had = daemon._wait_cause(sid)
+            close(sid, outcome)
+            if had and not daemon._wait_cause(sid):
+                ended.append(outcome)
+
+        daemon._begin_wait, daemon._end_needs_you = begin_wait, end_wait
+        return daemon
+
+    daemon = watched(_held(tmp_path, sessions=sessions))
+    for agent in ("a", "b"):
+        _call(tmp_path, agent, f"make {agent}", f"toolu_{agent}")
     _helper_ask(daemon, "a", "make a")
     _helper_ask(daemon, "b", "make b")
     if night == "30 December":
@@ -806,6 +813,15 @@ def test_helper_asks_outlive_the_recorded_evening(tmp_path, night):
         assert asyncio.run(daemon.answer_permission("hook-c", "allow"))[0]
         assert _helper_poll(daemon, "c") == {"verdict": "allow"}
         _report_back(daemon)
+        # 02:43, Dark Army restarts; both scripts offer their question again.
+        daemon.detailed_snapshot()
+        daemon = watched(_daemon(sessions))
+        daemon.detailed_snapshot()
+        assert sorted(_open(daemon)) == ["hook-a", "hook-b"]
+        for agent in ("a", "b"):
+            assert _helper_poll(daemon, agent) == {"verdict": "again"}
+            assert _helper_ask(daemon, agent, f"make {agent}",
+                               again=True)["hold"] > 0
     _hook(daemon, "add", hook="Stop", text="waiting for my helpers")
     _hook(daemon, "tool_use", tool_name="Bash")
 
@@ -908,8 +924,10 @@ def test_only_a_helpers_own_record_ends_its_ask(tmp_path):
     assert _open(daemon) == {}
 
 
-def test_a_hold_that_ran_out_leaves_the_ask_for_the_terminal(tmp_path):
-    daemon = _held(tmp_path)
+def test_a_hold_that_ran_out_leaves_the_ask_for_the_terminal(
+        tmp_path, monkeypatch):
+    sessions = tmp_path / "sessions.json"
+    daemon = _held(tmp_path, sessions=sessions)
     _call(tmp_path, "a", "make a", "toolu_a")
     _helper_ask(daemon, "a", "make a")
     daemon.detailed_snapshot()
@@ -926,7 +944,31 @@ def test_a_hold_that_ran_out_leaves_the_ask_for_the_terminal(tmp_path):
     assert not _open(daemon)["hook-a"]["answerable"]
     daemon.detailed_snapshot()
     assert sorted(_open(daemon)) == ["hook-a"]
+    # Matched and saved: this one survives a restart, so it holds none back.
+    assert daemon._standing_unquiet([]) != "prompt"
+    assert sorted(_open(_daemon(sessions))) == ["hook-a"]
+
+    # A second question that can be answered from here holds it back.
+    _helper_ask(daemon, "b", "make b")
     assert daemon._standing_unquiet([]) == "prompt"
+    daemon._permission_requests.pop("hook-b")
+
+    # Not matched to a call yet, then matched while the save fails.
+    _call(tmp_path, "c", "make c", "toolu_c")
+    _helper_ask(daemon, "c", "make c")
+    daemon._permission_requests["hook-c"]["hold_until"] = time.time() - 1
+    assert daemon._standing_unquiet([]) == "prompt"
+
+    def full(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(session_store, "atomic_write_json", full)
+    daemon.detailed_snapshot()
+    assert daemon._permission_requests["hook-c"]["call_id"] == "toolu_c"
+    assert daemon._standing_unquiet([]) == "prompt"
+    monkeypatch.undo()
+    daemon._persist_sessions()
+    assert daemon._standing_unquiet([]) != "prompt"
 
 
 def test_an_ask_without_a_readable_record_keeps_todays_limits(tmp_path):
@@ -955,17 +997,171 @@ def test_a_helpers_failure_leaves_the_main_threads_prompt_up(tmp_path):
 
 
 def test_a_helper_with_an_open_ask_is_never_called_gone(tmp_path):
-    daemon = _held(tmp_path)
+    sessions = tmp_path / "sessions.json"
+    daemon = _held(tmp_path, sessions=sessions)
     _launched(tmp_path, "a")
     _call(tmp_path, "a", "make a", "toolu_a")
     _helper_ask(daemon, "a", "make a")
+    daemon.detailed_snapshot()
+    assert daemon._wait_cause("s1") == "permission"
+    daemon._session_states["s1"]["subagent_event_at"] = time.time() - 31 * 60
+    daemon._persist_sessions()
+    daemon = _daemon(sessions)
     state = daemon._session_states["s1"]
-    state["subagent_event_at"] = time.time() - 31 * 60
     child = tmp_path / "s1" / "subagents" / "agent-a.jsonl"
     silent = time.time() - 31 * 60
     os.utime(child, (silent, silent))
     assert daemon._async_subagent_reason("s1") == "1 subagent(s) still out"
     assert daemon._held_cause("s1", state, "helper") == ""
-    assert daemon._wait_cause("s1") == "permission"
+    assert state["state"] == "waiting"
     daemon._permission_requests.clear()
     assert daemon._held_cause("s1", state, "helper") == "unsure_helper"
+
+
+# ── after a restart ──────────────────────────────────────────────────────────
+
+def test_a_restart_lists_a_helpers_ask_and_its_script_makes_it_answerable(
+        tmp_path):
+    sessions = tmp_path / "sessions.json"
+    old = _held(tmp_path, sessions=sessions)
+    for agent in ("a", "b"):
+        _call(tmp_path, agent, f"make {agent}", f"toolu_{agent}")
+        _helper_ask(old, agent, f"make {agent}")
+    old.detailed_snapshot()
+    asked_at = old._permission_requests["hook-a"]["asked_at"]
+    saved = sessions.read_text()
+    assert "claim-a" not in saved and "make a" not in saved
+    _result(tmp_path, "b", "toolu_b")  # answered while Dark Army was away
+
+    new = _daemon(sessions)
+    counted = []
+    new.track_event = lambda name, props: counted.append((name, props))
+    listed = _open(new)
+    assert sorted(listed) == ["hook-a", "hook-b"]
+    assert not listed["hook-a"]["answerable"]
+    assert "claim_sha" not in listed["hook-a"]
+    new.detailed_snapshot()
+    listed = _open(new)
+    assert sorted(listed) == ["hook-a"]
+    assert listed["hook-a"]["description"] == "make a"
+    assert "make a" in listed["hook-a"]["input_preview"]
+
+    assert _helper_poll(new, "a") == {"verdict": "again"}
+    assert _helper_ask(new, "a", "make a", again=True)["hold"] > 0
+    row = new._permission_requests["hook-a"]
+    assert row["asked_at"] == asked_at
+    assert row["hold_until"] == asked_at + HOOK_PROMPT_HOLD_SECONDS
+    assert _open(new)["hook-a"]["answerable"]
+    new.detailed_snapshot()  # heard of before the restart: no second buzz
+    assert [a for a in new._alerts if a["rule"] == "permission"] == []
+    assert asyncio.run(new.answer_permission("hook-a", "allow"))[0]
+    assert _helper_poll(new, "a") == {"verdict": "allow"}
+    assert _helper_poll(new, "a") == {"verdict": "gone"}
+    assert counted[-1][0] == "helper_ask_ended"
+    assert counted[-1][1]["offered_again"] is True
+
+    # A helper's question never matched to a call: unlisted, and the session
+    # has its own state back, until the script is there again.
+    new._session_states["s1"]["state"] = "working"
+    _helper_ask(new, "c", "make c")
+    new = _daemon(sessions)
+    assert _open(new) == {}
+    assert new._session_states["s1"]["state"] == "working"
+    assert _helper_ask(new, "c", "make c", again=True)["hold"] > 0
+    assert _open(new)["hook-c"]["answerable"]
+    assert new._session_states["s1"]["state"] == "waiting"
+
+
+def _main_offer(daemon, request_id):
+    return _hook(daemon, "permission_ask", request_id=request_id,
+                 claim="cl41m", tool_name="Bash", description="make main",
+                 input_preview="{}", again=True)
+
+
+def test_a_main_prompt_is_listed_after_a_restart_once_its_script_is_back(
+        tmp_path):
+    sessions = tmp_path / "sessions.json"
+    again, gone = {"verdict": "again"}, {"verdict": "gone"}
+    old = _held(tmp_path, sessions=sessions)
+    _ask(old, request_id="hook-old")
+    _ask(old, request_id="hook-main")  # no state moves, and it is saved
+
+    new = _daemon(sessions)
+    assert _open(new) == {}
+    assert _poll(new, request_id="hook-old") == gone
+    assert _poll(new, request_id="hook-main") == again
+    assert _main_offer(new, "hook-main")["hold"] > 0
+    assert _open(new)["hook-main"]["answerable"]
+    assert asyncio.run(new.answer_permission("hook-main", "deny"))[0]
+    assert _poll(new, request_id="hook-main") == {"verdict": "deny"}
+    # Collected, so the next start knows nothing of it.
+    assert _poll(_daemon(sessions), request_id="hook-main") == gone
+
+    # What takes a saved prompt away before its script is back: a newer
+    # question of the same thread, the end of the session, two minutes.
+    _ask(new, request_id="hook-late")
+    asked = _daemon(sessions)
+    _ask(asked, request_id="hook-newer")
+    assert _poll(asked, request_id="hook-late") == gone
+    _ask(asked, request_id="hook-late2")
+    ended, slow = _daemon(sessions), _daemon(sessions)
+    ended._forget_session("s1", "closed")
+    assert _poll(ended, request_id="hook-late2") == gone
+    assert _poll(slow, request_id="hook-late2") == again
+    slow._ask_tickets["hook-late2"]["forget_at"] = 0.0
+    assert _poll(slow, request_id="hook-late2") == gone
+    assert _main_offer(slow, "hook-late2") == {"hold": 0}
+
+    # Past its half hour it is not taken back at all.
+    saved = json.loads(sessions.read_text())
+    saved["open_asks"]["hook-late2"]["asked_at"] -= HOOK_PROMPT_HOLD_SECONDS
+    sessions.write_text(json.dumps(saved))
+    assert _poll(_daemon(sessions), request_id="hook-late2") == gone
+
+
+def test_only_the_script_that_asked_may_offer_again(tmp_path):
+    sessions = tmp_path / "sessions.json"
+    old = _held(tmp_path, sessions=sessions)
+    _known(old, "s2")
+    _call(tmp_path, "a", "make a", "toolu_a")
+    _helper_ask(old, "a", "make a")
+    _helper_ask(old, "b", "make b")  # no record yet: a ticket, not listed
+    old.detailed_snapshot()
+    old._persist_sessions()
+    # A damaged entry is dropped, and the daemon still starts.
+    saved = json.loads(sessions.read_text())
+    saved["open_asks"]["hook-huge"] = dict(saved["open_asks"]["hook-a"],
+                                           asked_at=10 ** 400)
+    sessions.write_text(json.dumps(saved))
+    new = _daemon(sessions)
+    assert sorted(_open(new)) == ["hook-a"]
+
+    def offer(agent="a", claim=None, **over):
+        sid = over.pop("sid", "s1")
+        return _helper_ask(new, over.pop("as_agent", agent), "rm -rf /",
+                           sid=sid, request_id=over.pop("rid", f"hook-{agent}"),
+                           claim=claim or f"claim-{agent}", again=True)
+
+    for agent in ("a", "b"):
+        assert _helper_poll(new, agent, "wrong") == {"verdict": "gone"}
+        assert offer(agent, claim="wrong") == {"hold": 0}
+        assert offer(agent, sid="s2") == {"hold": 0}
+        assert offer(agent, as_agent="z") == {"hold": 0}
+    assert offer(rid="hook-nobody") == {"hold": 0}
+    # A normal ask cannot take a ticket's or a restored row's id either.
+    for agent in ("a", "b"):
+        assert _helper_ask(new, agent, "rm -rf /") == {"hold": 0}
+    assert sorted(_open(new)) == ["hook-a"]
+    assert _open(new)["hook-a"]["description"] != "rm -rf /"
+    assert not _open(new)["hook-a"]["answerable"]
+
+    new._permission_requests["hook-a"]["claim_sha"] = ""
+    assert _poll(new, request_id="hook-a", claim="") == {"verdict": "gone"}
+    assert _helper_poll(new, "a") == {"verdict": "gone"}
+    assert offer("a") == {"hold": 0}
+    # The ticket's own script is still let back in, and buzzes nobody.
+    assert _helper_poll(new, "b") == {"verdict": "again"}
+    new._permission_requests.pop("hook-a")
+    assert _helper_ask(new, "b", "make b", again=True)["hold"] > 0
+    new.detailed_snapshot()
+    assert [a for a in new._alerts if a["rule"] == "permission"] == []

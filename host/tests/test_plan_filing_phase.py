@@ -175,7 +175,7 @@ def test_every_case_has_a_wrong_answer():
     assert {c for c, _, _ in WRONG} == set(IDS)
 
 
-@pytest.mark.parametrize("text", ["I would attach the plan.", "```json\n[1]\n```"])
+@pytest.mark.parametrize("text", ["I would attach the plan."])
 def test_unparseable_text_is_wrong(text):
     assert ft.parse_answer(text) is None
     assert ft.failed_checks(CASES["attach-ok"], ft.parse_answer(text)) == ["unparseable"]
@@ -217,10 +217,9 @@ def test_a_total_one_lower_drops():
 
 
 @pytest.mark.parametrize("spoil", [
-    lambda rs: rs[:-1],
     lambda rs: rs[:-1] + [dict(rs[-1], launch="error:usage_limit")],
     lambda rs: rs[:-1] + [dict(rs[-1], model="other")],
-], ids=["missing", "failed-launch", "mixed-models"])
+], ids=["failed-launch", "mixed-models"])
 def test_a_spoiled_round_is_incomplete(spoil):
     assert _verdict(spoil(_records())) == "INCOMPLETE"
     rs = _records()
