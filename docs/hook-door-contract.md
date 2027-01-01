@@ -175,12 +175,22 @@ Besides the `PermissionRequest` broker, the script may wait in one other place: 
 > because which `grep` a shell runs cannot be told: it is taken to be the
 > Mac's own, which reads ignored files. From above, `-l`, `-L`, `-c` and `-q`
 > pass while the folder's `.gitignore` is exactly `*` and `--no-ignore-files`
-> is absent. A search passes when `--exclude-dir`
+> is absent, and only
+> until something reads the list. The guard follows the list through a pipe,
+> `$(…)`, backticks, `<(…)`, `>(…)`, `sh -c` and `eval`, and refuses where it
+> sees it reach anything but a filter of text (`sort` without `--files0-from`,
+> `grep` without `--from`, `head`, `wc`, another search and the like; `echo`, `wc` and `[` around
+> `$(…)`). It does not see every way there: see what still prints a key below.
+> A search passes when `--exclude-dir`
 > (or an exclusion glob or pathspec) names the folder, or its `--include` /
-> `-g` globs cannot match `key` (one holding `\`, `[^` or `[[` is taken to
-> match), or `grep --exclude` names `key`; `grep`'s two
-> exclusions count only as the Mac's `grep` obeys them (no `/`, no `[^`,
-> the same letter case). **Dark
+> `-g` globs cannot match `key`, or `grep --exclude` names `key`. `grep`'s
+> exclusions count only as the Mac's `grep` obeys them (no `/`, no bracket or
+> backslash, the same letter case). A folder exclusion counts only without an
+> `--include-dir` and without an `--exclude-dir` that starts with `!`; a file
+> filter counts only without one that starts with `!` or is the assistant's own
+> (`-g`, `-M` and the like). A `grep --include` is held against the base name
+> and against the path as typed, and a bracket or an escaped character in any
+> pattern stands for any one character. **Dark
 > Army's own folder** has its own check, run before those early passes: a
 > recursive search (and, in a Claude session, its own `grep` naming the
 > folder without `-r`) is refused when a listed secret exists there, it prints
@@ -209,7 +219,14 @@ Besides the `PermissionRequest` broker, the script may wait in one other place: 
 > test or build runs. These also still print a key: a path built by a
 > substitution (`"$(pwd)/.dark-army/key"`), `find … -exec` or `| xargs` with
 > no key path spelled, `diff -r`, `grep -d recurse`, and `$(…)` inside an
-> unquoted heredoc.
+> unquoted heredoc. So do a names-only list saved to a file, or made by
+> `rg --files`, `find` or `git ls-files`, and read later; a list that reaches
+> a reader through a shell function, a nested `cat` (`| cat $(cat)`),
+> `${F:=…}` or an `awk` or `sed` program that opens the files; a
+> `grep --include` spelled like a path beside a target with a wildcard in its
+> middle (`../p*/.d*`), which is not written out before they are compared;
+> an `--exclude-from` file that takes the folder back; and yes-or-no questions
+> about the key with `-c`, `-l` or `-q`.
 
 > **The `/buildidea` close-out script is installed the same way** —
 > `hooks.install_close_out_script()` copies `.claude/skills/buildidea/close-out.sh`

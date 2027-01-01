@@ -142,8 +142,9 @@ class LeadFreshMixin:
         return not rec["handed_at"] or rec["typed_at"] > rec["handed_at"]
 
     def _lead_asking(self, sid: str) -> bool:
-        """It has an open question of its own."""
-        if ((self.__dict__.get("_questions") or {}).get(sid)
+        """It has an open question of its own, or may have a dialog up."""
+        if (self._unheard_shown(sid)
+                or (self.__dict__.get("_questions") or {}).get(sid)
                 or (self.__dict__.get("_pending_questions") or {}).get(sid)):
             return True
         return any(a.get("session_id") == sid and a.get("source") == "delegate"

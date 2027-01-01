@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from unittest import mock
 
 import pytest
@@ -255,6 +256,66 @@ def test_plain_grep_is_refused_where_the_key_folder_does_not_ignore_itself(box):
     assert box.refusal(box.payload("grep -rn MADE . --include='[^x]ey'"))
     assert box.refusal(box.payload(
         "grep -rn MADE . --include='*.[ch]'")) is None
+    # A filter that takes the folder back in, a range written backwards, a
+    # bracket or a pattern that also fits the path: each prints the key.
+    assert FAKE.encode() in mac_grep("-rn", first, "--include-dir=*")
+    assert box.refusal(box.payload(
+        f"grep -rn MADE . {first} --include-dir='*'"))
+    assert FAKE.encode() in mac_grep("-rn", "--exclude-dir=k[e-a]y")
+    assert box.refusal(box.payload("grep -rn MADE . --exclude-dir='k[e-a]y'"))
+    assert FAKE.encode() in mac_grep("-rn", "--include=[^z]ey")
+    assert box.refusal(box.payload("grep -rn MADE . --include='[^z]ey'"))
+    assert FAKE.encode() in mac_grep("-rn", "--include=\\key")
+    assert box.refusal(box.payload("grep -rn MADE . --include='\\key'"))
+    assert FAKE.encode() in mac_grep("-rn", "--include=*.*")
+    assert box.refusal(box.payload("grep -rn MADE . --include='*.*'"))
+    assert FAKE.encode() not in mac_grep("-rn", "--include=*.[ch]")
+    assert box.refusal(box.payload(
+        "grep -rn MADE . --include='*.[ch]'")) is None
+    assert box.refusal(box.payload(
+        f"grep --no-ignore-files -rn MADE . {first} "
+        "--exclude-dir='!.dark-army/'"))
+    assert box.refusal(box.payload(
+        "grep -rn MADE ~/.dark-army --include='*dark*'"))
+    assert box.refusal(box.payload("cat .dark-army/[^z]ey"))
+    # A brace list is split only after its brackets are read.
+    rg = "rg --hidden --no-ignore MADE . -g"
+    assert box.refusal(box.payload(f"{rg} '{{k[^,]y,z}}'"))
+    assert box.refusal(box.payload(f"{rg} '{{k[\\,e]y,z}}'"))
+    assert box.refusal(box.payload(f"{rg} '{{k[e,]y,z}}'"))
+    assert box.refusal(box.payload(f"{rg} '*.{{py,md}}'")) is None
+    assert box.refusal(box.payload(f"{rg} '!.dark-army'")) is None
+    # A file filter that takes back what another left out.
+    assert box.refusal(box.payload(
+        "grep --no-ignore-files -rn MADE . --exclude=key --exclude='!key'"))
+    # An inclusion the assistant's own `grep` reads as a folder.
+    assert box.refusal(box.payload(
+        "grep --no-ignore-files -rn MADE . --include=.dark-army/"))
+    assert box.refusal(box.payload(
+        "grep --no-ignore-files -rn MADE . --include='.d*/'"))
+    assert box.refusal(box.payload(
+        "grep -rn MADE ./.d* --include='./.d*'"))
+    # A long option cut short is still the option.
+    assert FAKE.encode() in mac_grep("-rn", first, "--include-d", "*")
+    assert box.refusal(box.payload(
+        f"grep -rn MADE . {first} --include-di='*'"))
+    assert box.refusal(box.payload(
+        f"grep -rn MADE . {first} --include-d '*'"))
+    assert box.refusal(box.payload(
+        f"grep --no-ignore-files -rn MADE . {first} "
+        "--exclude-d '!.dark-army/'"))
+    # A class is read, and a run of openers costs no time.
+    assert box.refusal(box.payload(
+        "grep -rn MADE . --include='[[:alpha:]]ey'"))
+    began = time.process_time()
+    box.refusal(box.payload(
+        "grep -rn MADE . --include='" + "[:" * 2000 + "'"))
+    assert time.process_time() - began < 1
+    began = time.process_time()
+    assert box.refusal(box.payload(
+        "grep -rn MADE " + ".d* " * 300
+        + ("--include=" + "a" * 2000 + " ") * 50)) is None
+    assert time.process_time() - began < 5
     # File names and counts show no key.
     assert FAKE.encode() not in mac_grep("-rl")
     assert FAKE.encode() not in mac_grep("-rc")
@@ -325,10 +386,10 @@ def test_a_very_long_word_is_quick_and_allowed(box):
 
 # --- the installed bytes, as a process ---------------------------------------
 
-def _process(box, raw):
+def _process(box, raw, python=sys.executable):
     script = box.tmp / "dark-army-shunt"
     script.write_text(SHUNT_SCRIPT)
-    return subprocess.run([sys.executable, str(script)], input=raw.encode("utf-8"),
+    return subprocess.run([python, str(script)], input=raw.encode("utf-8"),
                           env=box.env(), capture_output=True, timeout=60)
 
 
@@ -340,6 +401,18 @@ def test_the_installed_script_refuses_and_says_why(box):
     assert out["permissionDecision"] == "deny"
     assert out["permissionDecisionReason"]
     assert FAKE.encode() not in proc.stdout + proc.stderr
+    # The system's own Python, which raises on a range written backwards.
+    proc = _process(box, json.dumps(box.payload(
+        "grep -rn FAKE . --exclude='k[e-a]y'; cat .dark-army/key")),
+        python="/usr/bin/python3")
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    proc = _process(box, json.dumps(box.payload("cat .dark-army/[e-ak]ey")),
+                    python="/usr/bin/python3")
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
 
 
 @pytest.mark.slow
@@ -467,6 +540,53 @@ def test_letter_case_does_not_hide_a_key(box, command):
 def test_codex_names_its_shell_bash_and_runs_the_real_grep(box):
     payload = box.payload("grep -r FAKE .", turn_id="turn-1")
     assert box.refusal(payload)
+
+    def codex(command):
+        return box.refusal(box.payload(command, turn_id="turn-1"))
+
+    # A list of names passes until something reads the files on it.
+    names = "grep -rl FAKE ."
+    assert codex(names) is None
+    assert codex(f"{names} | sort | head -3") is None
+    assert codex(f"echo $({names})") is None
+    assert codex(f"{names} --exclude-dir=.dark-army | xargs cat") is None
+    assert codex(f"{names} | xargs cat")
+    assert codex(f"command {names} | sort | xargs cat")
+    assert codex(f"({names}; ls) | xargs cat")
+    assert codex(f"sh -c '{names}' | xargs cat")
+    assert codex(f"cat $({names})")
+    assert codex(f"F=$({names}); cat $F")
+    assert codex(f"while read f; do cat $f; done < <({names})")
+    assert codex("grep -rl MADE ~/.dark-army | xargs cat")
+    # A pipe carried to the next line is the same pipe.
+    assert codex(f"{names} |\nhead -3") is None
+    assert codex(f"{names} | # the first few\nhead -3") is None
+    assert codex(f"{names} |\nxargs cat")
+    assert codex(f"{names} |\n(xargs cat)")
+    # A redirect alone ends the pipeline: the next line reads no pipe.
+    assert codex("true | >out\nrg --hidden --no-ignore FAKE")
+    assert codex("grep -rl --null FAKE . | sort --files0-from=/dev/stdin")
+    assert codex("grep -rl --null FAKE . | sort --fil=/dev/stdin")
+    # The assistant's own `grep` opens the files a list names.
+    assert codex(f"{names} | grep --from=- FAKE")
+    assert codex(f"{names} | grep FAKE | head -3") is None
+    # A count of the names is no list, whatever reads it.
+    assert codex(f"N=$({names} | sort | wc -l)") is None
+    assert codex(f"N=$({{ {names}; }} | wc -l)") is None
+    assert codex(f"N=$({names}; echo | wc -l)")
+    assert codex(f"N=$({names} | tee >(xargs cat) | wc -l)")
+    # Many substitutions beside one another cost no time.
+    began = time.process_time()
+    assert codex(f"{names} " + "> >(cat) " * 2000 + "; cat .dark-army/key")
+    assert time.process_time() - began < 5
+    # A later group's reader says nothing of an earlier list.
+    assert codex(f"{names}; (echo a) | xargs echo") is None
+    assert codex(f"{{ {names}; (true) }} | xargs cat")
+    assert codex(f"({names}; (true)) | xargs cat")
+    # Into a process substitution that reads it.
+    assert codex(f"{names} > >(xargs cat)")
+    assert codex(f"{names} | tee >(xargs cat)")
+    assert codex(f"{names} > >(head -3)") is None
 
 
 # --- the merge review's cases -------------------------------------------------
