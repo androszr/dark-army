@@ -19,7 +19,7 @@ print one of those files by sweeping up Dark Army's own folder, whole or
 from above. Anything it cannot parse is an allow. It never opens a protected
 file. No external dependencies.
 """
-# SHUNT_SCRIPT_VERSION: 2027-01-01-search-gaps-3
+# SHUNT_SCRIPT_VERSION: 2027-01-01-search-gaps-4
 # boxed-browser: this guard only reads the words of a typed command.
 
 import fnmatch
@@ -518,6 +518,9 @@ NAME_ONLY = ("ls", "stat", "test", "[", "[[", "rm", "chmod", "mkdir",
 TEXT_FILTERS = (
     "head", "tail", "sort", "uniq", "wc", "cat", "grep", "egrep", "fgrep",
     "rg", "sed", "cut", "tr", "awk", "tee", "nl", "column", "less", "more")
+# The option that makes one open them, as far as it can be cut short: GNU's
+# `--files0-from`, and `--from` of the assistant's own `grep`.
+LIST_OPTIONS = {"sort": "--fil", "grep": "--from"}
 GROUP_ENDS = ("}", "fi", "done", "esac")
 NAME_ONLY_GIT = ("check-ignore", "ls-files", "status", "add", "rm", "log")
 GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
@@ -1795,9 +1798,10 @@ def _program(command):
 def _opens_list(command, depth=0):
     """Whether a command piped a list of names may open what it names."""
     program = _program(command)
+    option = LIST_OPTIONS.get(program)
     return (program not in TEXT_FILTERS
-            or (program == "sort" and any(
-                w.value.startswith("--fil") for w in command.words))
+            or bool(option) and any(
+                w.value.startswith(option) for w in command.words)
             or _sinks_open(command, depth))
 
 
@@ -1817,13 +1821,19 @@ def _sinks_open(command, depth=0):
 
 def _mark_listed(commands, listed):
     """Say of each command whether what it prints may be read as file names:
-    it is piped, straight or out of its group, into more than text filters."""
+    it is piped, straight or out of its group, into more than text filters.
+    `listed` says it of the whole text, which a pipe into `wc` keeps to a
+    count."""
     after, outside = None, []
     for command in reversed(commands):
-        command.listed = listed or _sinks_open(command) or bool(
-            after and after.piped and (
-                after.listed or _opens_list(after)
-                or after.words[:1] and after.words[0].value in KEYWORDS))
+        if after and after.piped:
+            command.listed = bool(
+                (after.listed and _program(after) != "wc")
+                or _opens_list(after)
+                or after.words[:1] and after.words[0].value in KEYWORDS)
+        else:
+            command.listed = listed
+        command.listed = command.listed or _sinks_open(command)
         if command.words and command.words[0].value in GROUP_ENDS:
             listed = command.listed
         if command.leave:       # a `(...)` ends here, read backwards

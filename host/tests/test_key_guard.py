@@ -285,6 +285,9 @@ def test_plain_grep_is_refused_where_the_key_folder_does_not_ignore_itself(box):
     assert box.refusal(box.payload(f"{rg} '{{k[e,]y,z}}'"))
     assert box.refusal(box.payload(f"{rg} '*.{{py,md}}'")) is None
     assert box.refusal(box.payload(f"{rg} '!.dark-army'")) is None
+    # A file filter that takes back what another left out.
+    assert box.refusal(box.payload(
+        "grep --no-ignore-files -rn MADE . --exclude=key --exclude='!key'"))
     # An inclusion the assistant's own `grep` reads as a folder.
     assert box.refusal(box.payload(
         "grep --no-ignore-files -rn MADE . --include=.dark-army/"))
@@ -564,6 +567,14 @@ def test_codex_names_its_shell_bash_and_runs_the_real_grep(box):
     assert codex("true | >out\nrg --hidden --no-ignore FAKE")
     assert codex("grep -rl --null FAKE . | sort --files0-from=/dev/stdin")
     assert codex("grep -rl --null FAKE . | sort --fil=/dev/stdin")
+    # The assistant's own `grep` opens the files a list names.
+    assert codex(f"{names} | grep --from=- FAKE")
+    assert codex(f"{names} | grep FAKE | head -3") is None
+    # A count of the names is no list, whatever reads it.
+    assert codex(f"N=$({names} | sort | wc -l)") is None
+    assert codex(f"N=$({{ {names}; }} | wc -l)") is None
+    assert codex(f"N=$({names}; echo | wc -l)")
+    assert codex(f"N=$({names} | tee >(xargs cat) | wc -l)")
     # Many substitutions beside one another cost no time.
     began = time.process_time()
     assert codex(f"{names} " + "> >(cat) " * 2000 + "; cat .dark-army/key")

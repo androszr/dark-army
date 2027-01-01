@@ -179,7 +179,7 @@ Besides the `PermissionRequest` broker, the script may wait in one other place: 
 > until something reads the list. The guard follows the list through a pipe,
 > `$(…)`, backticks, `<(…)`, `>(…)`, `sh -c` and `eval`, and refuses where it
 > sees it reach anything but a filter of text (`sort` without `--files0-from`,
-> `head`, `wc`, another search and the like; `echo`, `wc` and `[` around
+> `grep` without `--from`, `head`, `wc`, another search and the like; `echo`, `wc` and `[` around
 > `$(…)`). It does not see every way there: see what still prints a key below.
 > A search passes when `--exclude-dir`
 > (or an exclusion glob or pathspec) names the folder, or its `--include` /
