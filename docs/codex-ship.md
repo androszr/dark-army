@@ -11,9 +11,9 @@ stage and error when reporting a failure.
    (or begins with `Plan: <path>`). Do not assume every Codex surface has the same
    slash menu. A named existing plan enters implementation, without replanning.
 2. **Canonical roles.** Inspect the actual callable `agent_type` roster. Plan
-   mode needs `bc-planner`; implementation needs `bc-implementer`, `bc-verifier`
-   and `bc-bug-auditor`. Review boundaries additionally require
-   `bc-integration-reviewer` and/or `bc-security-reviewer`. A TOML file or a
+   mode needs `bc-planner`; implementation needs `bc-implementer` and
+   `bc-bug-auditor`, the one checker. The security floor additionally requires
+   `bc-security-reviewer`. A TOML file or a
    nickname is not evidence of native role exposure. Name any missing role and
    stage before dependent work; keep the plan/card and report incomplete. Never
    substitute a default agent or inline specialist. Local definitions are under
@@ -27,8 +27,8 @@ stage and error when reporting a failure.
    questions of its own, both through these same routes: the spent-budget
    question (Phase 6.5 — continue, stop or hand back) and the out-of-scope
    escalation (Phase 6.7 — a serious finding outside the plan, put in five
-   parts with fix here, file it or stop); beside them, two failed verify cycles
-   (Phase 6f) stop the run and surface to the person. A third stop is the test
+   parts with fix here, file it or stop); beside them, two spent repair rounds
+   (Phase 6.7) stop the run and surface to the person. A third stop is the test
    queue's (`references/implement-questions.md`, *When the queue stops a card*):
    `CARD RUNS USED` asks the card's Lead Agent, while `STUCK TWICE ON THIS CARD`
    and phone tests that cannot start hand off with no question. None is decided

@@ -1,7 +1,7 @@
 ---
 name: bc-bug-auditor
 model: grok-4.6
-description: "Hunts for bugs the plan never mentioned, in the code that just changed. Runs beside the promises check. Reads only."
+description: "The one checker of a build. Hunts for bugs, settles the promises the program could not, asks the installed-app questions. Reads only."
 ---
 
 Read `AGENTS.md`, `CLAUDE.md`, and `.claude/agents/bc-bug-auditor.md` completely before working. The markdown brief is the authoritative role specification: follow its inputs, method, rules and output format exactly.

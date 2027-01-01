@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 IMPLEMENTATION_STAGES = (
     "bc-implementer",
-    "bc-verifier",
     "bc-bug-auditor",
 )
 PLANNING_STAGES = ("bc-planner",)

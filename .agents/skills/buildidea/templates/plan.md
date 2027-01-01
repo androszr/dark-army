@@ -6,8 +6,8 @@
 **Surfaces:** <daemon | menu bar | panel | hooks | extension | tools — all that apply>
 **Stages:** <the specialists this card's dispatched session can still run, in
   order, separated by ` | `. An implementation card normally uses
-  `bc-implementer | bc-verifier | bc-bug-auditor`; add
-  `bc-integration-reviewer` only when this plan requires that audit. Do not list
+  `bc-implementer | bc-bug-auditor` (the one checker); add
+  `bc-security-reviewer` only when this plan reaches its floor. Do not list
   `bc-planner` on an implementation card because planning finished before the
   card was filed. A planning brief whose next command is `/buildidea <idea>` uses only
   `bc-planner`.>
@@ -63,7 +63,7 @@ item only the user can confirm by trying it with "(needs you to check)".>
 ## Technical detail
 
 Everything below is the implementation record — read by the implementer, the
-verifier, and the preflight. Full precision here: exact paths, symbols,
+checker, and the preflight. Full precision here: exact paths, symbols,
 commands. The two zones are the same plan at two altitudes — nothing above may
 exist only down here in spirit, and nothing down here gets summarized away.
 
@@ -147,12 +147,14 @@ refactor, docs, tests or CI.>
 ## Acceptance criteria
 
 Each must be checkable by running something. Prefix human-only checks `MANUAL:`.
-This list is what the blind verifier executes — it stays fully technical; its
-human-readable counterpart lives in `## How you'll know it worked` above.
+`promises.py` runs this list, and the checker settles what it cannot — it stays
+fully technical; its human-readable counterpart lives in `## How you'll know it worked` above.
 
 **The planner ran each command once before filing.** `now` is what it printed
 on the project as it was, `after` is what it must print when the work is done;
-the verifier judges `after` alone. `now: not there yet` means the test does not
+`after` alone is judged, a `PASS` without a reader
+only for `exits N`, `prints nothing`, one `` `exact text` ``, a number,
+`N or more` or `N passed`. `now: not there yet` means the test does not
 exist, `now: not run (<why>)` a whole suite, an app or simulator build, or a
 command that writes outside a scratch folder.
 
@@ -164,7 +166,7 @@ command that writes outside a scratch folder.
 ## Out of scope
 
 - <What this deliberately does not do, so the implementer does not wander and
-  the verifier does not fail it for something it was never meant to cover.>
+  the checker does not fail it for something it was never meant to cover.>
 - Follow-up card: <later work worth a card. The planning run files it in
   Prep; the implement run never files it again.>
 

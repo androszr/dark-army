@@ -27,16 +27,16 @@ _spec.loader.exec_module(step_map)
 LEGAL = sorted(p.name for p in FIXTURES.glob("legal-*.json"))
 ILLEGAL = {
     "illegal-third-verify-repair.json": "surface",
-    "illegal-gathered-third-verify-repair.json": "surface",
-    "illegal-fourth-audit-repair.json": "unstated",
-    "illegal-skipped-verify.json": "skipped",
+    "illegal-third-look-by-the-checker.json": "surface",
+    "illegal-skipped-checker.json": "cannot be skipped",
+    "illegal-skipped-verify.json": "cannot be skipped",
     "illegal-audit-before-verify.json": "cannot",
     "illegal-round-gap.json": "round",
     "illegal-unknown-step.json": "unknown step",
     "illegal-repair-after-pass.json": "block",
     "illegal-repair-after-full-run.json": "block",
 }
-SIX = {"preflight", "verify", "audit", "integration", "security", "repair"}
+RECORDED = {"preflight", "verify", "audit", "security", "repair"}
 
 
 def _run(*argv):
@@ -106,7 +106,7 @@ def test_recorded_ids_are_the_siblings():
     m = json.loads(MAP.read_text())
     recorded = {s["id"] for mode in m["modes"].values()
                 for s in mode["steps"] if s.get("recorded")}
-    assert recorded == SIX
+    assert recorded == RECORDED
     assert m["verdicts"] == ["pass", "warn", "block", "skipped"]
     assert sorted(m["modes"]) == ["implement", "implement-batch", "plan", "plan-batch"]
 
@@ -139,16 +139,20 @@ def test_a_map_branch_missing_from_the_prose_fails_drift(tmp_path):
     root = _tree(tmp_path)
     ref = root / ".claude/skills/buildidea/references/implement.md"
     text = ref.read_text()
-    changed = re.sub(r"\*\*Max 2\s+verify cycles\*\*", "Max 2 verify cycles", text)
+    changed = re.sub(r"\*\*Max 2\s+looks by the checker\*\*", "Max 2 looks by the checker", text)
     assert changed != text
     ref.write_text(changed)
     code, lines = _drift(root)
     assert code == 1
-    assert len(lines) == 1 and "Max 2 verify cycles" in lines[0]
+    assert len(lines) == 1 and "Max 2 looks" in lines[0]
     assert lines[0].startswith("DRIFT: ")
 
 
 def test_a_new_phase_heading_fails_drift(tmp_path):
+    # A heading inside a fence is no heading: the shipped text has one.
+    text = (SKILL / "references/implement.md").read_text()
+    assert re.search(r"^## Work done", text, re.M)
+    assert _drift(REPO) == (0, ["ok"])
     root = _tree(tmp_path)
     ref = root / ".claude/skills/buildidea/references/implement.md"
     ref.write_text(ref.read_text() + "\n### Phase 6.95: something\n")
@@ -162,12 +166,12 @@ def test_flow_lines_drift_between_the_map_and_both_adapters(tmp_path):
     assert m["modes"]["plan"]["flow"] == [
         "interview", "plan", "deterministic preflight", "file the card", "close out"]
     assert m["modes"]["implement"]["flow"] == [
-        "implement", "blind verify", "bug scan", "conditional integration review",
+        "implement", "the promises", "one checker",
         "conditional security review", "last check", "handoff"]
     root = _tree(tmp_path)
     adapter = root / ".agents/skills/buildidea/SKILL.md"
     adapter.write_text(adapter.read_text() + (
-        "\nFlow, implement mode: **implement → blind verify → bug scan → "
+        "\nFlow, implement mode: **implement → the promises → one checker → "
         "conditional domain review → handoff**.\n"))
     code, lines = _drift(root)
     assert code == 1
@@ -176,12 +180,6 @@ def test_flow_lines_drift_between_the_map_and_both_adapters(tmp_path):
     skill.write_text(skill.read_text().replace("→ file the card →", "→ file it →"))
     code, lines = _drift(root)
     assert any(".claude/skills/buildidea/SKILL.md" in ln for ln in lines)
-
-
-def test_fenced_headings_are_ignored_by_drift():
-    text = (SKILL / "references/implement.md").read_text()
-    assert re.search(r"^## Work done", text, re.M)  # inside a fence today
-    assert _drift(REPO) == (0, ["ok"])
 
 
 @pytest.mark.parametrize("name", LEGAL)
@@ -213,7 +211,7 @@ def test_inferred_person_steps_are_reported():
 
 
 def test_jsonl_and_bare_list_inputs_read_the_same(tmp_path):
-    entries = _entries("legal-two-verify-repairs.json")
+    entries = _entries("legal-two-repairs-second-unchecked.json")
     wrapped = _path(tmp_path, entries, "a.json")
     bare = tmp_path / "b.json"
     bare.write_text(json.dumps(entries))
@@ -232,67 +230,43 @@ def test_unreadable_path_exits_2(tmp_path):
     assert _run("next", "--mode", "implement", "--path", str(bad))[0] == 2
 
 
-def test_next_from_empty_path_is_the_modes_start():
+def test_next_from_empty_path_is_the_modes_start(tmp_path):
     code, lines = _run("next", "--mode", "implement")
     assert code == 0 and lines[0].startswith("NEXT: phase0 (script)")
     code, lines = _run("next", "--mode", "plan")
     assert code == 0 and lines[0].startswith("NEXT: phase0 (script)")
-
-
-def test_next_after_verify_pass_is_the_lane(tmp_path):
+    # And after a passing verify, the lane.
     p = _path(tmp_path, [{"step": "verify", "verdict": "pass"}])
     code, lines = _run("next", "--mode", "implement", "--path", p)
     assert code == 0 and any(ln.startswith("NEXT: lane (script)") for ln in lines)
 
 
-def test_next_after_a_panel_member_lists_the_rest(tmp_path):
+def test_next_after_a_check_lists_the_rest_or_names_the_repair(tmp_path):
     p = _path(tmp_path, [{"step": "verify", "verdict": "pass"},
                          {"step": "audit", "verdict": "pass"}])
     code, lines = _run("next", "--mode", "implement", "--path", p)
     text = "\n".join(lines)
-    assert code == 0 and "NEXT: integration" in text and "NEXT: security" in text
+    assert code == 0 and "NEXT: security" in text
     assert "NEXT: audit" not in text
-
-
-def test_next_after_the_fast_lane_names_the_full_run():
-    code, lines = _run("next", "--mode", "implement", "--path",
-                       str(FIXTURES / "legal-fast-lane.json"))
-    assert code == 0 and any(ln.startswith("NEXT: full_run") for ln in lines), lines
+    p = _path(tmp_path, [{"step": "verify", "verdict": "block"}])
+    code, lines = _run("next", "--mode", "implement", "--path", p)
+    assert code == 0 and any(ln.startswith("NEXT: repair") for ln in lines)
+    code, lines = _run("next", "--mode", "plan", "--path",
+                       str(FIXTURES / "legal-plan-clean.json"))
+    assert code == 0 and any(ln.startswith("NEXT: attach") for ln in lines)
 
 
 def test_the_full_run_is_reached_from_the_fast_lane_and_from_the_panel():
+    code, lines = _run("next", "--mode", "implement", "--path",
+                       str(FIXTURES / "legal-fast-lane.json"))
+    assert code == 0 and any(ln.startswith("NEXT: full_run") for ln in lines), lines
     m = json.loads(MAP.read_text())
     steps = step_map.expand(m, "implement")["steps"]
-    assert steps["lane"]["outcomes"]["fast"]["next"] == "full_run"
+    assert steps["lane"]["outcomes"]["fast"]["next"] == "panel"
     assert steps["panel"]["outcomes"]["done"]["next"] == "full_run"
     assert steps["full_run"]["outcomes"]["green"]["next"] == "handoff"
     assert steps["full_run"]["outcomes"]["red"]["next"] == "verify"
     assert not steps["full_run"].get("recorded")
-
-
-def test_next_after_a_verify_block_names_the_repair(tmp_path):
-    p = _path(tmp_path, [{"step": "verify", "verdict": "block"}])
-    code, lines = _run("next", "--mode", "implement", "--path", p)
-    assert code == 0 and any(ln.startswith("NEXT: repair") for ln in lines)
-
-
-def test_next_after_the_third_audit_round_is_unstated(tmp_path):
-    entries = []
-    for n in (1, 2, 3):
-        entries += [{"step": "verify", "verdict": "pass"},
-                    {"step": "audit", "verdict": "block"},
-                    {"step": "repair", "round": n}]
-    entries += [{"step": "verify", "verdict": "pass"},
-                {"step": "audit", "verdict": "block"}]
-    code, lines = _run("next", "--mode", "implement", "--path", _path(tmp_path, entries))
-    assert code == 0
-    assert any(ln.startswith("NEXT: unstated") and "ask the person" in ln for ln in lines)
-
-
-def test_next_at_the_end_of_the_route_is_done(tmp_path):
-    code, lines = _run("next", "--mode", "plan", "--path",
-                       str(FIXTURES / "legal-plan-clean.json"))
-    assert code == 0 and any(ln.startswith("NEXT: attach") for ln in lines)
 
 
 def test_step_map_parses_as_python_39_and_imports_stdlib_only():

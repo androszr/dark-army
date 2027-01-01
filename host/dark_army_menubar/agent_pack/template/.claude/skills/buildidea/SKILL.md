@@ -22,7 +22,7 @@ description: Turn a request for a change in {{PROJECT}} into a written plan on
 > that dispatches `/buildidea implement <plan path>` in a fresh session.
 
 Flow, plan mode: **interview → plan → deterministic preflight → file the card →
-close out**. Flow, implement mode: **implement → blind verify → bug scan →
+close out**. Flow, implement mode: **implement → the promises → one checker →
 conditional domain review → handoff**. A brief's model comes from Dark Army's
 **Agent models** setting, written into the brief by the agent pack; a brief
 with no `model:` line inherits the session's default.
@@ -111,8 +111,8 @@ Each assistant spawns a sub-agent its own way. The role text is always
   against `.grok/agents/<role>.md`, which likewise points at the markdown role file.
 
 Before dependent work, inspect the callable canonical roster. Planning needs
-`{{P}}-planner`; implementation needs `{{P}}-implementer` and `{{P}}-verifier`,
-plus the bug auditor and domain reviewers when their stages apply. If a
+`{{P}}-planner`; implementation needs `{{P}}-implementer` and `{{P}}-bug-auditor`,
+plus the domain reviewers when their stages apply. If a
 required role is unavailable, report the role and stage once and leave the
 work incomplete. Never substitute an inline specialist or a default agent.
 Codex uses `fork_turns="none"` and the neutral handoff packet described in
@@ -134,7 +134,6 @@ banner at all rather than an invented one.
 | — (skill start) | — | 0 | `intro.txt` |
 | `{{P}}-planner` | Overwatch | 3 | `planner.txt` |
 | `{{P}}-implementer` | Cipher | 6 | `implementer.txt` |
-| `{{P}}-verifier` | Ledger | 6f | `verifier.txt` |
 | `{{P}}-bug-auditor` | Hex | 6.7 | `bugauditor.txt` |
 | any domain reviewer from the Reviewers table | Watch | 6.8 | `reviewer.txt` |
 

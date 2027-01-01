@@ -61,7 +61,7 @@ READ_ORDER = re.compile(r"read(?:ing)? (?:its authoritative )?.\.claude/agents/"
 
 
 def test_the_build_instructions_carry_the_read_orders_the_verdict_leaves():
-    expected = 4  # the implementer, the verifier, the auditor and the reviewers
+    expected = 3  # the implementer, the checker and the door reviewer
     if _orders_removed():
         expected = 1 if 2 in _decision()["rounds"][-1]["dropped"] else 0
     assert len(READ_ORDER.findall(_fold(REFS / "implement.md"))) == expected

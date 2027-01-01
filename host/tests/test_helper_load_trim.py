@@ -147,7 +147,7 @@ def _section(text: str, heading_re: str) -> str:
 def test_each_on_demand_file_is_named_beside_its_trigger():
     implement = _text(REFS + "implement.md")
     expected = {
-        "implement-questions.md": ("Phase 6\\.5", "Phase 6\\.7: bug scan"),
+        "implement-questions.md": ("Phase 6\\.5", "Phase 6\\.7: the one checker"),
         "implement-check-file.md": ("Phase 7b",),
         "implement-release.md": ("Phase 8",),
         "implement-batch.md": ("Batch",),

@@ -37,7 +37,7 @@ your own, and never relabel a retry as a new phase to escape the count.
 ## The `ESCALATE` question (Phase 6.7)
 
 **An out-of-scope row marked `ESCALATE`** — a FUNC blocker the auditor placed
-outside the plan, or a `BLOCK` a Phase 6.8 / 6.9 reviewer marked `In scope:
+outside the plan, or a `BLOCK` a Phase 6.9 reviewer marked `In scope:
 no` — stops the run and asks the person, through the question route Phase 6.5
 states, in five parts: **requirement** (what the plan promised), **expansion**
 (what the finding would add), **smallest compliant alternative**,
@@ -49,7 +49,7 @@ ledger `reason: audit`; **file it** — the Prep card `references/implement.md` 
 with `STATUS: partial`, the card left open. A second `ESCALATE` on the same
 theme in a later round is a repeat and goes to **file it** by default, so the
 ceiling is not laundered. This is the second question of the run's own, beside
-the spent-budget question — Phase 6f's stop after two failed verify cycles is
+the spent-budget question — the checker's spent repair rounds (Phases 6.7–6.9) is
 the third way a run ends on the person — and the same rule applies: never
 decide it yourself.
 

@@ -26,8 +26,8 @@ PLANNERS = (
     TEMPLATE / ".claude" / "agents" / "{{P}}-planner.md",
 )
 VERIFIERS = (
-    ROOT / ".claude" / "agents" / "bc-verifier.md",
-    TEMPLATE / ".claude" / "agents" / "{{P}}-verifier.md",
+    ROOT / ".claude" / "agents" / "bc-bug-auditor.md",
+    TEMPLATE / ".claude" / "agents" / "{{P}}-bug-auditor.md",
 )
 IMPLEMENTERS = (
     ROOT / ".claude" / "agents" / "bc-implementer.md",
@@ -61,9 +61,6 @@ def _prose(path: Path) -> str:
 def test_an_empty_card_draws_no_block():
     assert dispatch.objective_block({}) == ""
     assert dispatch.objective_block(None) == ""
-
-
-def test_whitespace_only_fields_draw_no_block():
     assert dispatch.objective_block({
         "beneficiary": "  ", "intended_benefit": "", "success_criterion": "\n",
     }) == ""
@@ -82,9 +79,7 @@ def test_only_the_non_blank_lines_are_drawn_under_the_head():
 
 def test_the_head_is_its_own_paragraph():
     assert dispatch.OBJECTIVE_BLOCK_HEAD == "\n\nObjective:\n"
-
-
-def test_the_date_never_rides():
+    # The date never rides.
     block = dispatch.objective_block({"beneficiary": "Ops",
                                       "outcome_check_on": "2026-10-01"})
     assert "2026-10-01" not in block

@@ -266,7 +266,7 @@ def test_the_generic_briefs_route_every_gate_through_the_helper():
     assert "A `YOURS` id is a FAIL" in verifier
     assert "### Phase 6.6: the lane" in implement
     assert "gate.sh lane" in implement and "LANE: fast" in implement
-    assert "skip Phase 6.7 and 6.8" in implement
+    assert "skip Phase 6.8 only" in implement
     assert "gate.sh dispatch <n>" in implement
     assert "printf" not in implement and "grep -qE" not in implement
     assert "gate.sh" in adapter

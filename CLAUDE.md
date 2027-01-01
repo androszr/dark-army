@@ -332,11 +332,11 @@ follow:
   until the app is rebuilt, the project's copy runs.
 
 **Both buildidea entries require a callable canonical roster, independent verification
-and conditional integration/security reviews.** Review this run's baseline delta,
-staged and new content included. Triggers are independent floors; a `BLOCK`
-requires repair, affected verification and the blocking review again, outside
-the bug-audit allowance. Missing roles leave work incomplete. All seven local
-Codex shims reference authoritative briefs. Diagnosis and native discovery:
+by one checker and a security review on its floor.** Review this run's baseline delta,
+staged and new content included. Floors are independent; a `BLOCK` requires
+repair, affected verification and the security review again, outside the
+checker's two repair rounds. Missing roles leave work incomplete. All seven
+local Codex shims reference authoritative briefs. Diagnosis and discovery:
 [docs/codex-ship.md](docs/codex-ship.md).
 
 Three exceptions only. A **preflight BLOCK** means the plan is

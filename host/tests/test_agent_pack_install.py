@@ -118,7 +118,7 @@ def test_handwritten_context_is_left_whole(tmp_path, monkeypatch):
     root.mkdir()
     (root / "docs").mkdir()
     (root / "docs" / "context.md").write_text(
-        "# Architecture\nkeep this paragraph\n", encoding="utf-8")
+        "# Architecture\nkeep this paragraph\n**Only these paths:** `bc-security-reviewer`\n", encoding="utf-8")
     monkeypatch.setattr(
         "dark_army_daemon.paths.AGENT_PACK_PATH",
         tmp_path / "agent-pack.json",
@@ -129,7 +129,7 @@ def test_handwritten_context_is_left_whole(tmp_path, monkeypatch):
     assert ok, detail
     text = (root / "docs" / "context.md").read_text(encoding="utf-8")
     # A context with no markers is the project's own page: never spliced.
-    assert text == "# Architecture\nkeep this paragraph\n"
+    assert text == "# Architecture\nkeep this paragraph\n**Only these paths:** `bc-security-reviewer`\n"
 
 
 def test_dotdot_and_absolute_keys_are_refused():

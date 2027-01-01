@@ -22,7 +22,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 > **What I may touch:** One new file under `plans/`. It writes no product code.
 >
 > **Common failures:** (a) vague acceptance criteria ("the strip looks right") —
-> the verifier marks those FAIL, so make every criterion command-verifiable;
+> the checker marks those FAIL, so make every criterion command-verifiable;
 > (b) a plan that adds a rendering surface or a `sys.platform` branch — preflight
 > BLOCK, both were deliberately deleted; (c) a plan that touches the menu bar
 > without naming which thread the work runs on — preflight BLOCK; (d) jargon in
@@ -147,7 +147,7 @@ between them — only relocate it.
   disappear within a few seconds"). Mark items only the user can confirm by
   trying them with "(needs you to check)".
 - The technical `## Acceptance criteria` stays fully machine-verifiable — the
-  verifier and preflight depend on it.
+  checks and preflight depend on it.
 
 ## Rules specific to this project
 
@@ -255,7 +255,7 @@ It always prints a report; it passes on exit 0 and a last line
 When `objective` states a success criterion, **at least one acceptance
 criterion is tagged `(success criterion)`** and names which sentence of the
 criterion it checks — a command, a grep or a file assertion where one exists,
-a `MANUAL:` shaped by the rules below where none does. The verifier reports
+a `MANUAL:` shaped by the rules below where none does. The checker reports
 that row on its own line, as `MET` / `NOT MET` / `CANNOT TELL`, and it never
 changes the verdict: the person accepts the outcome, not the plan.
 

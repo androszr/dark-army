@@ -26,7 +26,9 @@ MAP_REL = ".claude/skills/buildidea/step-map.json"
 SKILL_REL = ".claude/skills/buildidea/SKILL.md"
 ADAPTER_REL = ".agents/skills/buildidea/SKILL.md"
 REFS = ".claude/skills/buildidea/references/"
-SIX = ("preflight", "verify", "audit", "integration", "security", "repair")
+RECORDED = ("preflight", "verify", "audit", "security", "repair")
+#: Recorded once, read and passed over now: an old run's path still walks.
+RETIRED = ("integration",)
 CAP_RE = re.compile(
     r"\*\*(Max \d+[^*]*|[^*]*rounds, then [^*]*|six implementer dispatches)\*\*")
 UNSTATED = ("the instructions name no next step here; ask the person")
@@ -100,8 +102,8 @@ def validate(m):
                                     % (where, member))
             if st.get("recorded"):
                 seen_recorded.add(sid)
-                if sid not in SIX:
-                    problems.append("PROBLEM: %s: %r is a seventh recorded id" % (where, sid))
+                if sid not in RECORDED:
+                    problems.append("PROBLEM: %s: %r is a sixth recorded id" % (where, sid))
         reach, todo = {mode["start"]}, [mode["start"]]
         while todo:
             for nxt in edges(steps.get(todo.pop(), {})):
@@ -111,7 +113,7 @@ def validate(m):
         for sid in steps:
             if sid not in reach:
                 problems.append("PROBLEM: %s.%s: unreachable from %r" % (name, sid, mode["start"]))
-    missing = [s for s in SIX if s not in seen_recorded]
+    missing = [s for s in RECORDED if s not in seen_recorded]
     if missing and m.get("modes"):
         problems.append("PROBLEM: recorded ids missing from the map: %s" % ", ".join(missing))
     return problems
@@ -334,7 +336,7 @@ class Walker:
         self.round_seen = set()
         self.pending = []         # the steps whose blocks await the one repair
         self.repairs = 0
-        self.by_cause = {}
+        self.counts = {}
         self.consecutive = {}
         self.inferred = []
         self.count = 0
@@ -395,8 +397,17 @@ class Walker:
 
     def cap_for(self, step_id):
         for cap in self.steps.get(step_id, {}).get("caps", []):
-            return cap
+            if not cap.get("looks"):
+                return cap
         return None
+
+    def shared_caps(self, causes):
+        """The repair step's caps counted across the checks named in `causes`."""
+        return [c for c in self.steps.get("repair", {}).get("caps", [])
+                if set(causes) & set(c.get("causes", ()))]
+
+    def spent(self, cap):
+        return self.counts.get(cap["counter"], 0) >= cap["max"]
 
     def loops_back(self, then, target):
         if then not in self.steps or self.steps[then].get("kind") != "person":
@@ -409,6 +420,8 @@ class Walker:
     def feed(self, entry):
         self.count += 1
         sid = entry["step"]
+        if sid in RETIRED and sid not in self.steps:
+            return
         st = self.steps.get(sid)
         if st is None:
             raise Illegal("unknown step %r in %s mode" % (sid, self.mode_name))
@@ -431,6 +444,12 @@ class Walker:
                 raise Illegal("%s cannot be the first recorded step in %s mode"
                               % (sid, self.mode_name))
             raise Illegal("%s cannot follow %s (%s)" % (sid, self.prev[0], self.prev[1]))
+        for cap in st.get("caps", []):
+            if cap.get("looks"):
+                if self.spent(cap):
+                    raise Illegal("%s cap of %d reached; then %s (%s)"
+                                  % (cap["counter"], cap["max"], cap["then"], cap["cite"]))
+                self.counts[cap["counter"]] = self.counts.get(cap["counter"], 0) + 1
         members = self.members()
         if sid in members:
             self.round_seen.add(sid)
@@ -460,11 +479,9 @@ class Walker:
                           % (rnd, self.repairs + 1))
         if not self.pending:
             raise Illegal("repair needs a preceding block")
-        for cause in self.pending:  # one repair counts once in each cap
-            cap = self.cap_for(cause)
-            n = self.by_cause.get(cause, 0) + 1
-            if (cap and n > cap["max"]
-                    and self.reaches(self.steps[cause]["outcomes"]["block"]["next"], "repair")):
+        shared = self.shared_caps(self.pending)
+        for cap in shared:  # one repair counts once, however many causes
+            if self.spent(cap):
                 key = self.loops_back(cap["then"], "repair")
                 if key is None:
                     raise Illegal("repair %d: %s cap of %d reached; then %s (%s)%s"
@@ -478,8 +495,8 @@ class Walker:
                 raise Illegal("%s cap of %d reached; then %s" % (rcap["counter"], rcap["max"],
                                                                  rcap["then"]))
             self.inferred.append("%s (%s)" % (rcap["then"], key))
-        for cause in self.pending:
-            self.by_cause[cause] = self.by_cause.get(cause, 0) + 1
+        for cap in shared:
+            self.counts[cap["counter"]] = self.counts.get(cap["counter"], 0) + 1
         self.repairs = rnd
         self.pending = []
 
@@ -524,8 +541,7 @@ def next_lines(m, mode, entries):
     st = steps[sid]
     target = st["outcomes"][verdict]["next"]
     if verdict == "block" and sid != "repair":
-        cap = w.cap_for(sid)
-        if cap and w.reaches(target, "repair") and w.by_cause.get(sid, 0) >= cap["max"]:
+        for cap in (c for c in w.shared_caps([sid]) if w.spent(c)):
             if w.loops_back(cap["then"], "repair") is None:
                 if cap["then"] in steps:
                     return 0, [step_line(steps[cap["then"]])]

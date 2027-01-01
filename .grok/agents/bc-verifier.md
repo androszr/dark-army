@@ -1,7 +1,7 @@
 ---
 name: bc-verifier
 model: grok-4.6
-description: "Checks the finished work against the plan's promises, one at a time, without reading the builder's own account of it. Runs straight after the build. Reads only."
+description: "Checks the finished work against the plan's promises one at a time. Not spawned by a build; kept to go back to. Reads only."
 ---
 
 Read `AGENTS.md`, `CLAUDE.md`, and `.claude/agents/bc-verifier.md` completely before working. The markdown brief is the authoritative role specification: follow its inputs, method, rules and output format exactly.
