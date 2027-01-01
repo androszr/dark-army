@@ -118,7 +118,8 @@ PROTECTED_RETIRED: dict = {
     "tests/test_comm_chat.py::test_both_chats_draw_day_dividers_copy_and_load_earlier_at_the_top":
         "loading at the top is gone (Load more is a press): "
         "test_both_chats_draw_day_dividers_copy_and_load_earlier_on_a_press, same file, "
-        "holds the dividers, the copy and that nothing loads by scrolling",
+        "holds the dividers and the copy; ChatHoldsStillTests on the Mac and the phone "
+        "hold that nothing loads by scrolling",
     "tests/test_comm_rules.py::test_mission_control_shows_on_fleet_only_with_live_helpers":
         "the helpers exception went: test_the_mac_table_keeps_mission_control_out_of_the_"
         "project_lists, same file, and PanelRedrawSpeedTests hold that no Team agent is listed",

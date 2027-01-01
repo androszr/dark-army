@@ -2,9 +2,10 @@ import SwiftUI
 import AppKit
 
 /// Reading and history in the chat (13 Dec 2026, `docs/comm-composer.md`):
-/// the copy row under an agent run, the day dividers and the clipboard. The rules (`CommChat.endsRun`,
-/// `runMarkdown`, `plainText`, `startsDay`, `dayLabel`) are the shared,
-/// byte-pinned ones in `CommChat.swift`; only the drawing is here.
+/// the copy row under an agent run, the day dividers and the clipboard. The
+/// rules (`CommChat.endsRun`, `runMarkdown`, `plainText`, `startsDay`,
+/// `dayLabel`) are the shared, byte-pinned ones in `CommChat.swift`; only the
+/// drawing is here.
 
 /// Where a copy goes: the general pasteboard, as plain text.
 enum CommClipboard {

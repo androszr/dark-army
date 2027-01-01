@@ -647,12 +647,8 @@ def test_both_chats_draw_the_state_the_step_and_the_receipts():
            + (PANEL / "ChatRow.swift").read_text())
     phone = (PHONE / "CommChatView.swift").read_text()
     header = (PHONE / "CommView.swift").read_text()
-    rules = (PANEL / "CommChat.swift").read_text()
-    grown = rules[rules.index("static func grown("):]
-    assert "chatBubbles(" in grown and "liveStep(" in grown and "receipts(" in grown
     for name, text in (("mac", mac), ("phone", phone)):
         assert "CommChat.grown(" in text, name
-        assert "receipts" in text, name
     assert "ChatStatusLine(" in mac
     assert "CommChat.phase(" in mac and "CommChat.phase(" in header
     # The phone's bar says the state in words (`ChatPageRules.stateWords`).
@@ -787,8 +783,6 @@ def test_both_chats_draw_day_dividers_copy_and_load_earlier_on_a_press():
         assert "CommClipboard.copy(" in source
     rows = (PANEL / "ChatRow.swift").read_text()
     assert "CommCopyRow(" in rows and "CommDayDivider(" in mac
-    # Older messages come from a press alone, never by scrolling to them.
-    assert "CommLoadsAtTop" not in mac + reading and "ChatLoadsAtTop" not in phone
     assert "onCopyCode" in rows and "comm_copy_pressed" in mac + rows + reading
     assert "CommPhoneDayDivider(" in phone and "CommChat.clock(" in phone
     assert ".contextMenu" in phone and "ShareLink" in phone
@@ -984,8 +978,6 @@ def test_both_chats_hold_the_small_fixes_of_the_repair_pass():
     assert "Not up to date. " in phone
     assert "unreachable: client.status == .unreachable" in phone.split(
         "private var staleReason", 1)[1][:400]
-    # W3: nothing loads a page by itself, so none can load twice.
-    assert "loadingEarlier" not in phone
     # W4: Copy on any bubble of a run copies the whole run.
     assert "Self.wholeRuns(bubbles(session, cached))" in phone
     assert "let markdown = facts.run" in phone

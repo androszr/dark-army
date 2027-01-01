@@ -788,6 +788,8 @@ struct MissionChatPane: View {
     @MainActor static var bodyEvaluations = 0
     /// Tests: how many message rows ran their body.
     @MainActor static var rowsDrawn = 0
+    /// Tests: how many times a chat at rest was looked at for folding.
+    @MainActor static var foldLooks = 0
     #endif
 
     var body: some View {
@@ -1440,6 +1442,9 @@ struct MissionChatPane: View {
     /// The loaded pages fold away once the reader rests on the newest
     /// message again; the chat stays at its end (`CommChat.foldsBack`).
     private func foldBack() {
+        #if DEBUG
+        Self.foldLooks += 1
+        #endif
         let busy = reader.jumping || keeper.moving || NSEvent.pressedMouseButtons != 0
             || selection.range != nil || NSWorkspace.shared.isVoiceOverEnabled
         guard CommChat.foldsBack(loaded: shown != nil, wentAway: keeper.strayed,

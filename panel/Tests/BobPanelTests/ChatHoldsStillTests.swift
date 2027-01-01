@@ -859,9 +859,13 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertNotNil(place("M11.", chat), "the press loaded no older page")
         let marked = texts(chat).last
         marked?.setSelectedRange(NSRange(location: 0, length: 4))
+        #if DEBUG
+        MissionChatPane.foldLooks = 0
         wheel(chat, -60_000)
-        PumpWait.turn(1.5)
+        XCTAssertTrue(PumpWait.until { MissionChatPane.foldLooks > 0 },
+                      "nobody looked whether the page may fold")
         settle(chat.host, 10)
+        #endif
         XCTAssertNotNil(place("M11.", chat), "folded while words were marked")
         marked?.setSelectedRange(NSRange(location: 0, length: 0))
         scrollUp(chat, 200)
