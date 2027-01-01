@@ -19,10 +19,11 @@ print one of those files by sweeping up Dark Army's own folder, whole or
 from above. Anything it cannot parse is an allow. It never opens a protected
 file. No external dependencies.
 """
-# SHUNT_SCRIPT_VERSION: 2026-12-31-plain-grep-key-3
+# SHUNT_SCRIPT_VERSION: 2027-01-01-search-gaps-4
 # boxed-browser: this guard only reads the words of a typed command.
 
 import fnmatch
+import functools
 import json
 import os
 import re
@@ -513,6 +514,14 @@ KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{",
             "}", "fi", "done", "esac")
 NAME_ONLY = ("ls", "stat", "test", "[", "[[", "rm", "chmod", "mkdir",
              "touch", "echo", "printf")
+# These print the text they are piped, and open none of the files it names.
+TEXT_FILTERS = (
+    "head", "tail", "sort", "uniq", "wc", "cat", "grep", "egrep", "fgrep",
+    "rg", "sed", "cut", "tr", "awk", "tee", "nl", "column", "less", "more")
+# The option that makes one open them, as far as it can be cut short: GNU's
+# `--files0-from`, and `--from` of the assistant's own `grep`.
+LIST_OPTIONS = {"sort": "--fil", "grep": "--from"}
+GROUP_ENDS = ("}", "fi", "done", "esac")
 NAME_ONLY_GIT = ("check-ignore", "ls-files", "status", "add", "rm", "log")
 GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
 GREPS = ("grep", "egrep", "fgrep")
@@ -530,6 +539,8 @@ LONG_VALUES = frozenset((
     "--max-columns", "--max-depth", "--threads", "--replace", "--sort",
     "--sortr", "--colors", "--max-filesize", "--pre", "--pre-glob",
     "--ignore-file", "--context-separator", "--engine"))
+# `--include-dir` and `--exclude-dir` as far as they can be cut short.
+CUT_FOLDER_FLAGS = ("--include-d", "--exclude-d")
 TIMEOUTS = ("timeout", "gtimeout")
 TIMEOUT_VALUE_FLAGS = ("-s", "-k", "--signal", "--kill-after")
 MAX_BRACE_WORDS = 64
@@ -541,6 +552,20 @@ _SPELLED = re.compile("(?:%s)/(?:%s)(?![\\w.-])" % (
     "|".join(map(re.escape, ("key",) + STATE_SECRETS))), re.IGNORECASE)
 _SPELLED_STOP = " \t\n'\"`(),;=:<>[]{}|&"
 _META = "*?["
+# A class stops at a nested `[`, or a run of `[:` takes cubic time.
+_BRACKET = re.compile(r"\[[!^]?\]?(?:\[[:.=][^\[\]]*\]|[^\]])*\]")
+
+
+@functools.lru_cache(maxsize=1024)
+def _loose(pattern):
+    """A typed pattern with each bracket and escaped character read as `?`.
+    Python and the tools read those differently (`[^a]`, `[[:alpha:]]`), and
+    Python 3.9 raises on `[e-a]`, which would end the whole check."""
+    if len(pattern) > MAX_BRACE_CHARS:
+        return "*"
+    read = _BRACKET.sub("?", re.sub(r"\\.", "?", pattern))
+    # An opener left over is slow to translate; `?` takes in as much.
+    return read.replace("[", "?").lower()
 
 
 class _Word:
@@ -584,6 +609,9 @@ class _Command:
         self.inputs = []
         self.subs = []      # `(text, captured)` of its substitutions
         self.piped = piped
+        self.sinks = []     # the texts of its `>(...)`
+        self.redirected = False
+        self.listed = False  # what it prints may be read as file names
         self.enter = False  # it follows a `(`
         self.leave = False  # it follows a `)`
 
@@ -707,8 +735,12 @@ def _lex(text):
             flush()
             end = _closing_paren(text, i + 2)
             commands[-1].subs.append((text[i + 2:end], False))
+            if c == ">":
+                commands[-1].sinks.append(text[i + 2:end])
+            target = ""     # it was the redirect's own target
             i = end + 1
         elif c in "<>":
+            commands[-1].redirected = True
             if word is not None and "".join(word.text).isdigit():
                 word = None     # the file descriptor of `2>`
             flush()
@@ -724,12 +756,19 @@ def _lex(text):
                 target = "skip"
                 i += 2 if text[i + 1:i + 2] in (">", "|") else 1
         elif text.startswith("&>", i):
+            commands[-1].redirected = True
             flush()
             target = "skip"
             i += 3 if text.startswith("&>>", i) else 2
         elif c in "\n;&|()":
             flush()
             target = ""
+            last = commands[-1]
+            if c == "\n" and last.piped and not (
+                    last.words or last.redirected or last.subs
+                    or last.enter or last.leave):
+                i += 1      # the pipe goes on: on the next line
+                continue
             pipe = c == "|" and text[i + 1:i + 2] != "|"
             commands.append(_Command(piped=pipe))
             commands[-1].enter = c == "("
@@ -934,7 +973,7 @@ def _key_folders(start):
 def _component_matches(pattern, name):
     if name.startswith(".") and not pattern.startswith((".", "[.]")):
         return False    # a leading dot has to be typed
-    return fnmatch.fnmatchcase(name.lower(), pattern.lower())
+    return fnmatch.fnmatchcase(name.lower(), _loose(pattern))
 
 
 def _path_matches(pattern, path):
@@ -1056,7 +1095,8 @@ def _parse_search(words, shorts):
             flags.append(name)
             if eq:
                 value = rest
-            elif name not in LONG_VALUES:
+            elif (name not in LONG_VALUES
+                    and not name.startswith(CUT_FOLDER_FLAGS)):
                 continue
         else:
             for at, letter in enumerate(text[1:], 1):
@@ -1119,7 +1159,7 @@ def _sweeps(targets, excluded, cwd, inside, below):
                 if inside(folder):
                     return True
             elif (low.startswith(here.rstrip(os.sep) + os.sep)
-                    and not any(fnmatch.fnmatchcase(os.path.basename(folder), e)
+                    and not any(_leaves_out(e, os.path.basename(folder))
                                 for e in excluded)
                     and below(folder)):
                 return True
@@ -1168,12 +1208,11 @@ def _exclusions(texts):
 
 
 def _may_include_key(globs):
-    """Whether a search limited to these file globs can still read `key`.
-    A form the search tools read differently from `fnmatch` counts as yes."""
+    """Whether a search limited to these file globs can still read `key`."""
     return not globs or any(
-        "\\" in part or "[^" in part or "[[" in part
-        or fnmatch.fnmatchcase("key", os.path.basename(part).lower())
-        for glob_text in globs for part in _braces(glob_text))
+        fnmatch.fnmatchcase("key", os.path.basename(part))
+        # Read the brackets first: a comma in one splits no brace list.
+        for glob_text in globs for part in _braces(_loose(glob_text)))
 
 
 # --- Dark Army's own folder ---------------------------------------------------
@@ -1204,6 +1243,31 @@ def _includes(pattern, name):
     return fnmatch.fnmatchcase(name, os.path.basename(pattern).lower())
 
 
+def _grep_takes(pattern, path, targets, cwd):
+    """Whether a `grep --include` may take the file `path` in. The Mac's
+    `grep` holds it against the whole path as well, spelled from the target as
+    typed, and `*` crosses a `/` there."""
+    if pattern.endswith("/"):
+        return True     # the assistant's own `grep` reads it as a folder
+    pattern, path = _loose(pattern), path.lower()
+    if fnmatch.fnmatchcase(os.path.basename(path), os.path.basename(pattern)):
+        return True
+    for word in targets:
+        top = cwd if word.magic else _absolute(word.value, cwd)
+        typed = "" if word.magic else _expand(word.value, cwd).lower()
+        if fnmatch.fnmatchcase(os.path.join(typed, os.path.relpath(
+                path, top.lower() or os.sep)), pattern):
+            return True
+        if word.magic:
+            # The shell writes the folder out beside what was typed before it.
+            folder, name = os.path.split(path)
+            typed = _expand(os.path.dirname(word.value.rstrip("/")), cwd)
+            if fnmatch.fnmatchcase(os.path.join(
+                    typed.lower(), os.path.basename(folder), name), pattern):
+                return True
+    return False
+
+
 def _leaves_out(pattern, name):
     """Whether an exclusion glob surely drops `name`."""
     if "/" in pattern or _unsure(pattern):
@@ -1229,11 +1293,19 @@ def _rg_globs(values):
     return found
 
 
+def _takes_back(flags, values):
+    """Whether a file filter may take back what another left out: one of the
+    assistant's own, or a glob that starts with `!`."""
+    return bool(UGREP_FILTERS.intersection(flags)) or any(
+        name.startswith(("--include", "--exclude"))
+        and word.value.startswith("!") for name, word in values)
+
+
 def _file_filters(family, flags, values, pathspecs):
     """The search's file filters in order, each `(is_inclusion, glob)`."""
     filters = []
     if family == "grep":
-        if UGREP_FILTERS.intersection(flags):
+        if _takes_back(flags, values):
             return []       # they widen what is read: take it all as read
         for name, word in values:
             if name in ("--include", "--exclude"):
@@ -1246,12 +1318,12 @@ def _file_filters(family, flags, values, pathspecs):
     return filters
 
 
-def _survives(family, filters, name):
+def _survives(family, filters, name, takes):
     """Whether the file filters leave `name` to be read: the last filter that
     matches wins; with none, an inclusion elsewhere drops it."""
     verdict = None
     for included, pattern in filters:
-        if (_includes if included else _leaves_out)(pattern, name):
+        if (takes if included else _leaves_out)(pattern, name):
             verdict = included
     if verdict is not None:
         return verdict
@@ -1272,7 +1344,9 @@ def _folder_left_out(family, values, left_out, folder, target, cwd):
     are compared as typed; only `--iglob` ignores letter case."""
     name = os.path.basename(folder)
     if family == "grep":
-        if any(option == "--include-dir" for option, _ in values):
+        if any(option.startswith("--include-d") or (
+                option.startswith("--exclude-d") and word.value.startswith("!"))
+                for option, word in values):
             return False
         return any(option == "--exclude-dir" and _leaves_out(word.value, name)
                    for option, word in values)
@@ -1402,21 +1476,27 @@ def _reaches(family, flags, values, left_out, word, cwd, shallow=False):
 
 
 def _own_folder(family, flags, values, targets, cwd, captured,
-                pathspecs=(), left_out=(), shallow=False):
+                pathspecs=(), left_out=(), shallow=False, listed=False):
     """Whether a recursive search would print a secret of Dark Army's own."""
     quiet = set(NAMES_ONLY_FLAGS)
     if family != "rg":
         quiet.add("-L")
-    if quiet.intersection(flags) and "--json" not in flags:
+    if not listed and quiet.intersection(flags) and "--json" not in flags:
         return False
     filters = _file_filters(family, flags, values, pathspecs)
+
+    @functools.lru_cache(maxsize=None)
+    def takes(pattern, name):
+        return _includes(pattern, name) or (family == "grep" and _grep_takes(
+            pattern, os.path.join(_home(), ".dark-army", name), targets, cwd))
+
     for word in targets:
         for names in _reaches(family, flags, values, left_out, word, cwd,
                               shallow):
             for name in names:
                 if captured and name == CAPTURABLE:
                     continue
-                if _survives(family, filters, name):
+                if _survives(family, filters, name, takes):
                     return True
     return False
 
@@ -1482,45 +1562,46 @@ def _search(family, words, command, cwd, captured, harness=False):
             return _own_folder(
                 family, flags, values,
                 positionals or ([_dot()] if deep else []), cwd, captured,
-                shallow=not deep)
+                shallow=not deep, listed=command.listed)
         if _own_folder(family, flags, values, positionals or [_dot()], cwd,
-                       captured):
+                       captured, listed=command.listed):
             return True
-        if not _may_include_key([w.value for name, w in values
-                                 if name == "--include"]):
-            return False
-        # An exclusion excuses only as the Mac's `grep` obeys it: taken as
-        # written (the shell's braces are expanded by now), case and all. A
-        # path matches nothing there, and `[^` negates only there.
-        obeyed = {name: [w.value for n, w in values
-                         if n == name and "/" not in w.value
-                         and "[^" not in w.value]
-                  for name in ("--exclude", "--exclude-dir")}
-        if "--include" not in flags and any(
-                fnmatch.fnmatchcase("key", g) for g in obeyed["--exclude"]):
+        # A filter excuses only as the Mac's `grep` obeys it.
+        plain = not _takes_back(flags, values)
+        included = [w.value for name, w in values if name == "--include"]
+        if plain and not included and any(
+                name == "--exclude" and _leaves_out(w.value, "key")
+                for name, w in values):
             return False    # `--exclude=key` leaves the file out by name
-        excluded = obeyed["--exclude-dir"]
         targets = positionals or [_dot()]
-        names_only = bool({"-L"}.union(NAMES_ONLY_FLAGS).intersection(flags))
+        # File names and counts show no key, until something reads the list.
+        names_only = not command.listed and bool(
+            {"-L"}.union(NAMES_ONLY_FLAGS).intersection(flags))
 
+        @functools.lru_cache(maxsize=None)
         def inside(folder):
-            return True     # naming it is asking for it, ignore files or not
+            # Naming it is asking for it, ignore files or not.
+            return not (plain and included) or any(
+                _grep_takes(glob_text, os.path.join(folder, "key"), targets,
+                            cwd) for glob_text in included)
 
         def below(folder):
             # Which `grep` a shell runs cannot be told from here, so it is
-            # taken to be the Mac's own, which reads ignored files. File
-            # names and counts show no key; the ignore file still has to
-            # hold, as the assistant's own `grep` has more ways to print a
-            # line.
-            return not (names_only and "--no-ignore-files" not in flags
-                        and _self_ignoring(folder))
+            # taken to be the Mac's own, which reads ignored files. The ignore
+            # file still has to hold for a names-only search, as the
+            # assistant's own `grep` has more ways to print a line.
+            return (inside(folder)
+                    and not _folder_left_out(
+                        family, values, (), folder, "", cwd)
+                    and not (names_only and "--no-ignore-files" not in flags
+                             and _self_ignoring(folder)))
     elif family == "rg":
         if not positionals and command.piped:
             return False    # it reads the pipe
         globs = [w.value for name, w in values
                  if name in ("-g", "--glob", "--iglob")]
         if _own_folder(family, flags, values, positionals or [_dot()], cwd,
-                       captured):
+                       captured, listed=command.listed):
             return True
         if not _may_include_key([g for g in globs if not g.startswith("!")]):
             return False
@@ -1542,7 +1623,7 @@ def _search(family, words, command, cwd, captured, harness=False):
             return False
         passes, excludes = _git_pathspecs(positionals, cwd)
         if any(_own_folder(family, flags, values, own_targets, cwd, captured,
-                           pathspecs, excludes)
+                           pathspecs, excludes, listed=command.listed)
                for own_targets, pathspecs in passes):
             return True
         targets, left_out = [], []
@@ -1625,13 +1706,13 @@ def _command_refused(command, words, cwd, depth, real, captured):
     if name == "eval":
         return (depth < MAX_NESTING
                 and _text_refused(" ".join(w.value for w in args), cwd,
-                                  depth + 1, real, captured))
+                                  depth + 1, real, captured, command.listed))
     if name in SHELLS:
         inline, at = _shell_operand(args)
         if inline:
             return (at < len(args) and depth < MAX_NESTING
                     and _text_refused(args[at].value, cwd, depth + 1, True,
-                                      captured))
+                                      captured, command.listed))
         if at < len(args) and os.path.basename(args[at].value) == "gate.sh":
             name, args = "gate.sh", args[at + 1:]
     if name == "gate.sh":
@@ -1702,13 +1783,75 @@ def _folder_change(words):
                             if w.value == "-" or not w.value.startswith("-")]
 
 
-def _text_refused(text, cwd, depth, real, captured):
+def _program(command):
+    """The base name of the program a command runs, keywords and assignments
+    skipped; "=" when it only assigns, "" when there is none."""
+    name = ""
+    for word in command.words:
+        if _ASSIGNMENT.match(word.value):
+            name = "="
+        elif word.value not in KEYWORDS:
+            return os.path.basename(word.value)
+    return name
+
+
+def _opens_list(command, depth=0):
+    """Whether a command piped a list of names may open what it names."""
+    program = _program(command)
+    option = LIST_OPTIONS.get(program)
+    return (program not in TEXT_FILTERS
+            or bool(option) and any(
+                w.value.startswith(option) for w in command.words)
+            or _sinks_open(command, depth))
+
+
+def _sinks_open(command, depth=0):
+    """Whether something a `>(...)` of the command runs may open the names."""
+    for text in command.sinks:
+        if depth >= MAX_NESTING:
+            return True
+        try:
+            inner = _lex(text)
+        except (ValueError, RecursionError):
+            return True
+        if any(c.words and _opens_list(c, depth + 1) for c in inner):
+            return True
+    return False
+
+
+def _mark_listed(commands, listed):
+    """Say of each command whether what it prints may be read as file names:
+    it is piped, straight or out of its group, into more than text filters.
+    `listed` says it of the whole text, which a pipe into `wc` keeps to a
+    count."""
+    after, outside = None, []
+    for command in reversed(commands):
+        if after and after.piped:
+            command.listed = bool(
+                (after.listed and _program(after) != "wc")
+                or _opens_list(after)
+                or after.words[:1] and after.words[0].value in KEYWORDS)
+        else:
+            command.listed = listed
+        command.listed = command.listed or _sinks_open(command)
+        if command.words and command.words[0].value in GROUP_ENDS:
+            listed = command.listed
+        if command.leave:       # a `(...)` ends here, read backwards
+            outside.append(listed)
+            listed = command.listed
+        if command.enter and outside:
+            listed = outside.pop()
+        after = command
+
+
+def _text_refused(text, cwd, depth, real, captured, listed=False):
     """Whether any command in a shell text would print a key. A text this
     cannot parse is an allow."""
     try:
         commands = _lex(_without_heredocs(text))
     except (ValueError, RecursionError):
         return False
+    _mark_listed(commands, listed)
     previous, pushed, shells = cwd, [], []
     for command in commands:
         if command.enter:
@@ -1716,9 +1859,16 @@ def _text_refused(text, cwd, depth, real, captured):
         elif command.leave and shells:
             cwd, previous, pushed = shells.pop()    # a subshell's cd ends
         if depth < MAX_NESTING:
+            # Once for the command: each reading goes through all its sinks.
+            program = _program(command)
+            opens = bool(command.subs) and _opens_list(command)
             for inner, is_capture in command.subs:
-                if _text_refused(inner, cwd, depth + 1, real,
-                                 captured or is_capture):
+                # `$(…)` puts the names on the command line, `<(…)` in a file.
+                harmless = NAME_ONLY + ("wc",) if is_capture else TEXT_FILTERS
+                if _text_refused(
+                        inner, cwd, depth + 1, real, captured or is_capture,
+                        command.listed or program not in harmless
+                        or (not is_capture and opens)):
                     return True
         move = _folder_change(command.words)
         if move is None:
