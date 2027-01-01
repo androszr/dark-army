@@ -53,7 +53,9 @@ of `relay.json`.
 un-pair, end away access, un-enrol, install or stop updating an agent pack,
 remove an account, hand off now, free temporary folders, restore settings,
 copy the desk key, stop everything. Those rows are the red ones, except the
-agent pack's choices, whose outline says which is installed. There is one
+agent pack's one install row. Its kinds are tick boxes: a tick writes no file,
+is sent nowhere, offers no Undo and is gone when the window closes; the
+install row names the ticked mix and asks. There is one
 open question (`SettingsWindowState.ask`); it closes unanswered on Escape, a
 click outside, a change of section, page or search, the window closing, or a
 change in what it names. A hand-off's `pressRow` opens it and only a second

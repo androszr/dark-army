@@ -508,7 +508,7 @@ struct SettingsProjectList: View {
 
     /// "8 of 8 ready", and the agent pack where one is installed.
     private func facts(_ item: SettingsProjectsPage.ProjectItem) -> String {
-        [item.ready, SettingsMenuModel.flattened(item.rows).first(where: \.checked)?.title]
+        [item.ready, item.packWords]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -543,7 +543,8 @@ struct SettingsProjectParts {
     var models: SettingsRow?
     var unenrol: [SettingsRow]
 
-    private static let packPrefixes = ["info:pack-", "submenu:pack:", "custom:stopPackSync:"]
+    private static let packPrefixes = ["info:pack-", "submenu:pack:", "custom:installPack:",
+                                       "custom:stopPackSync:"]
 
     init(item: SettingsProjectsPage.ProjectItem) {
         rootRow = item.rows.first { $0.id.hasPrefix("info:project-root:") }

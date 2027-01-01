@@ -23,15 +23,18 @@ from pathlib import Path
 
 from dark_army_menubar import pack_gitignore, review_steps
 
-#: The three built-in choices. A profile is otherwise any folder holding a
+#: The three built-in ids. A profile is otherwise any folder holding a
 #: `profile.json` — under the vendored `profiles/` or under the person's own
-#: `~/.dark-army/profiles/` (`available_profiles`); `both` is web + iOS.
+#: `~/.dark-army/profiles/` (`available_profiles`); `both` is the saved name
+#: of web + iOS, and any other mix is saved joined with `+` (`profile_id`).
 PROFILES = ("web", "ios", "both")
+#: The most kinds one project can be a mix of.
+MAX_KINDS = 8
 PROFILE_ALIASES = {
     "web": "web-next-vercel",
     "ios": "ios-swift-testflight",
 }
-PROFILE_LABELS = {"web": "Web", "ios": "iOS", "both": "Both"}
+PROFILE_LABELS = {"web": "Web", "ios": "iOS"}
 #: A profile id: the folder name. Lowercase, so it is safe in a path and on
 #: the ledger, and never ``..`` or a separator.
 PROFILE_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,39}$")
@@ -49,7 +52,7 @@ LEADS_DIR = ".claude/leads/"
 #: The starter ignore list: one beside `template/` (a `.gitignore` inside
 #: `template/` would be rendered as a pack file and would act on this
 #: repository's own template tree) and one optional fragment per profile
-#: folder, which `_overlay_profile` never reads.
+#: folder, which `_profile_files` never reads.
 GITIGNORE_FILE = "gitignore.txt"
 #: The area whose brief every profile ships: the fixer takes whatever falls
 #: outside the areas a profile picked.
@@ -163,6 +166,10 @@ class PackRenderError(Exception):
     """The pack could not be rendered. The message is safe to show."""
 
 
+class PackClashError(PackRenderError):
+    """Two kinds of a mix ship a file that cannot be joined."""
+
+
 def vendor_dir() -> Path:
     """The vendored tree next to this module (checkout and package data)."""
     return Path(__file__).resolve().parent / "agent_pack"
@@ -186,12 +193,42 @@ def default_prefix(project: str) -> str:
     return slug
 
 
+def profile_ids(profile) -> list[str]:
+    """The kinds a saved or typed profile names, in the one fixed order:
+    web, iOS, then the rest by name. `both` is web + iOS. ``[]`` when any
+    part could not name a profile, or past `MAX_KINDS`. No file is read."""
+    short = {full: name for name, full in PROFILE_ALIASES.items()}
+    found: set[str] = set()
+    for part in str(profile or "").split("+"):
+        part = part.strip()
+        if part == "both":
+            found.update(PROFILE_ALIASES)
+            continue
+        part = short.get(part, part)
+        if not PROFILE_ID_RE.fullmatch(PROFILE_ALIASES.get(part, part)):
+            return []
+        found.add(part)
+    if len(found) > MAX_KINDS:
+        return []
+    first = [name for name in PROFILE_ALIASES if name in found]
+    return first + sorted(found - set(first))
+
+
+def profile_id(ids) -> str:
+    """The id a mix is saved under. Web + iOS keeps its old name, `both`;
+    any other mix is joined with `+`, which an older build refuses and so
+    leaves the project's files alone."""
+    ids = list(ids)
+    if set(ids) == set(PROFILE_ALIASES):
+        return "both"
+    return "+".join(ids)
+
+
 def valid_profile_id(name: str) -> bool:
-    """Whether ``name`` could name a profile at all. No file is touched —
-    the AppKit thread's cheap check before a press reaches a worker."""
-    name = str(name or "")
-    return name == "both" or bool(
-        PROFILE_ID_RE.fullmatch(PROFILE_ALIASES.get(name, name)))
+    """Whether ``name`` could name a profile or a mix at all. No file is
+    touched — the AppKit thread's cheap check before a press reaches a
+    worker."""
+    return bool(profile_ids(name))
 
 
 def _profile_dir(name: str, source: Path,
@@ -285,7 +322,70 @@ def load_profile(name: str, source: Path, user_dir: Path | None = None) -> dict:
     data = normalise_profile(data, PROFILE_ALIASES.get(name, name))
     data["_dir"] = folder
     data["_origin"] = origin
+    short = {full: key for key, full in PROFILE_ALIASES.items()}
+    data["_id"] = short.get(name, name)
+    #: The kind's name in words, as a mix's briefs and tables head it.
+    data["_label"] = (PROFILE_LABELS.get(data["_id"]) or data["label"]
+                      or data["_id"])
     return data
+
+
+def _load_profiles(ids: list[str], source: Path,
+                   user_dir: Path | None) -> list[dict]:
+    """Each kind's profile; in a mix, with clashing test-command names told
+    apart."""
+    profiles = [load_profile(name, source, user_dir) for name in ids]
+    if len(profiles) > 1:
+        _tell_gates_apart(profiles)
+    return profiles
+
+
+_COMMAND_PHRASE = re.compile(
+    r"\bthe ((?:[\w-]+(?:, | and ))*[\w-]+)( commands?)\b")
+
+
+def _renamed(text: str, renames: dict[str, str]) -> str:
+    """``text`` with each explicit reference to a renamed test command
+    changed: the backticked name, or a name in "the <name> command" (or "the
+    <a> and <b> commands"). A bare word stays: it may be part of a real
+    command, such as "cargo test"."""
+    if not renames:
+        return text
+    text = _COMMAND_PHRASE.sub(
+        lambda m: "the " + re.sub(
+            r"[\w-]+", lambda w: renames.get(w.group(0), w.group(0)),
+            m.group(1)) + m.group(2), text)
+    return re.sub(r"`([\w-]+)`",
+                  lambda m: f"`{renames.get(m.group(1), m.group(1))}`", text)
+
+
+def _tell_gates_apart(profiles: list[dict]) -> None:
+    """Same test-command name, different command: the later kind's becomes
+    `<kind>_<name>`, in its rows and where after-steps and fragments name it.
+    Reviewer rows are left alone: their cells are path patterns."""
+    taken: dict[str, str] = {}
+    for profile in profiles:
+        renames: dict[str, str] = {}
+        for key, command in profile["gates"]:
+            if key not in taken or taken[key] == command:
+                continue
+            base = f"{profile['_id']}_{key}".replace("-", "_")
+            new, count = base, 2
+            while new in taken and taken[new] != command:
+                new, count = f"{base}_{count}", count + 1
+            renames[key] = new
+        profile["gates"] = [[renames.get(key, key), command]
+                            for key, command in profile["gates"]]
+        for key, command in profile["gates"]:
+            taken.setdefault(key, command)
+        if not renames:
+            continue
+        profile["_renames"] = renames
+        profile["skill_rows"] = [_renamed(row, renames)
+                                 for row in profile["skill_rows"]]
+        profile["after_steps"] = [
+            [step[0]] + [_renamed(cell, renames) for cell in step[1:]]
+            for step in profile["after_steps"]]
 
 
 _LISTED: dict = {}
@@ -293,9 +393,8 @@ _LISTED: dict = {}
 
 def available_profiles(source: Path | None = None,
                        user_dir: Path | None = None) -> list[dict]:
-    """Every profile a person can press, in menu order: the three built-ins,
-    any other vendored folder, then the person's own folders under
-    ``user_dir``. Each row is ``{id, label, summary, origin}``; a folder
+    """Every kind a person can tick, in menu order: web, iOS, any other
+    vendored folder, then the person's own folders under ``user_dir``. Each row is ``{id, label, summary, origin}``; a folder
     whose `profile.json` does not read or has the wrong shape is left out.
 
     Reads only, and remembers the answer until a `profile.json` or the
@@ -332,15 +431,11 @@ def available_profiles(source: Path | None = None,
     if _LISTED.get("key") == key:
         return [dict(row) for row in _LISTED["rows"]]
     rows: list[dict] = []
-    summaries = {}
-    for builtin in ("web", "ios"):
+    for builtin in PROFILE_ALIASES:
         try:
-            summaries[builtin] = load_profile(builtin, root)["summary"]
+            summary = load_profile(builtin, root)["summary"]
         except PackRenderError:
-            summaries[builtin] = ""
-    for builtin in PROFILES:
-        summary = summaries.get(builtin) or " + ".join(
-            s for s in (summaries.get("web"), summaries.get("ios")) if s)
+            summary = ""
         rows.append({"id": builtin, "label": PROFILE_LABELS[builtin],
                      "summary": summary, "origin": "shipped"})
     for name, _manifest, origin in candidates:
@@ -360,7 +455,8 @@ def read_fragment(profile: dict, name: str) -> str:
     path = folder / f"{name}.md"
     if folder.is_symlink() or path.is_symlink() or not path.is_file():
         return ""  # a profile of the person's own must not reach outside it
-    return path.read_text(encoding="utf-8").rstrip() + "\n"
+    text = path.read_text(encoding="utf-8").rstrip() + "\n"
+    return _renamed(text, profile.get("_renames") or {})
 
 
 def joined_fragment(profiles: list[dict], name: str, *, heading: bool) -> str:
@@ -393,6 +489,11 @@ def build_substitutions(
         for agent, regex in profile["reviewers"]:
             reviewer_rows.append(f"| `{agent}` | `{regex}` |")
     skill_rows = [row for profile in profiles for row in profile["skill_rows"]]
+    mixed = len(profiles) > 1
+    if mixed:
+        gate_rows = list(dict.fromkeys(gate_rows))
+        reviewer_rows = list(dict.fromkeys(reviewer_rows))
+        skill_rows = list(dict.fromkeys(skill_rows))
     # JSON-quoted, not pasted: a profile of the person's own may carry a
     # quote or a backslash, and a bare paste would break — or add keys to —
     # the settings file. The shipped rows quote to the same bytes as before.
@@ -401,8 +502,10 @@ def build_substitutions(
         for profile in profiles
         for row in profile["settings_allow"]
     ]
+    if mixed:
+        allow_rows = list(dict.fromkeys(allow_rows))
     allow_block = (",\n" + ",\n".join(allow_rows)) if allow_rows else ""
-    return {
+    subs = {
         "P": prefix,
         "PROJECT": project,
         "PROJECT_UPPER": project.upper(),
@@ -431,7 +534,55 @@ def build_substitutions(
         # the person (`docs/agent-checks.md`); `""` for a profile without it.
         "SELF_CHECK": joined_fragment(
             profiles, "self-check", heading=True),
+        # Empty for one kind, each at the end of an existing line, so one
+        # kind renders the bytes it always did.
+        "KIND_ROWS": _kind_rows(profiles) if mixed else "",
+        "ALSO_REVIEWERS": _also_reviewers(profiles) if mixed else "",
     }
+    if mixed:
+        for name in ("IMPLEMENTER_RULES", "CONVENTIONS"):
+            subs[name] = (f"{EACH_KIND_POINTER}\n\n{subs[name]}".rstrip()
+                          + "\n")
+    return subs
+
+
+EACH_KIND_POINTER = (
+    "This project is more than one kind of app: each kind's test commands "
+    "and reviewers are under *Each kind's checks* in `AGENTS.md`.")
+
+
+def _kind_rows(profiles: list[dict]) -> str:
+    """The managed block's own copy of each kind's commands and reviewers,
+    so they reach the agents when `docs/context.md` is the project's."""
+    out = [
+        "\n\n### Each kind's checks\n\n"
+        "This project is more than one kind of app. For each kind below: if "
+        "`docs/context.md` has at least one of its test commands, by name or "
+        "by command, that page is right about the kind and its rows here are "
+        "not used. Otherwise the rows here count as rows of that page's "
+        "Identity and Reviewers tables."]
+    for profile in profiles:
+        rows = [f"\n\n#### {profile['_label']}"]
+        if profile["gates"]:
+            rows.append("\n\n| Check | Command |\n|---|---|")
+            rows += [f"\n| `{key}` | `{cmd}` |" for key, cmd in profile["gates"]]
+        if profile["reviewers"]:
+            rows.append("\n\n| Reviewer | Paths |\n|---|---|")
+            rows += [f"\n| `{agent}` | `{regex}` |"
+                     for agent, regex in profile["reviewers"]]
+        out.append("".join(rows))
+    return "".join(out)
+
+
+def _also_reviewers(profiles: list[dict]) -> str:
+    first = profiles[0]["primary_reviewer"]
+    others = list(dict.fromkeys(
+        p["primary_reviewer"] for p in profiles
+        if p["primary_reviewer"] != first))
+    if not others:
+        return ""
+    named = " and ".join(f"`{name}`" for name in others)
+    return f"\n\nGive a deep review's diff to {named} as well."
 
 
 def write_questions(profiles: list[dict]) -> bytes:
@@ -1033,8 +1184,10 @@ def _read_tree(src: Path, dest_prefix: str = "") -> dict[str, bytes]:
     return out
 
 
-def _overlay_profile(profile: dict, mapping: dict[str, bytes]) -> None:
+def _profile_files(profile: dict) -> dict[str, bytes]:
+    """The files one kind lays over the template."""
     root = profile["_dir"]
+    mapping: dict[str, bytes] = {}
     mapping.update(_read_tree(root / "agents", ".claude/agents/"))
     mapping.update(_read_tree(root / "skills", ".claude/skills/"))
     mapping.update(_read_tree(root / "workflows", ".github/workflows/"))
@@ -1046,6 +1199,125 @@ def _overlay_profile(profile: dict, mapping: dict[str, bytes]) -> None:
         if preflight.is_symlink() or not preflight.is_file():
             continue
         mapping[f".claude/skills/buildidea/{preflight.name}"] = preflight.read_bytes()
+    return mapping
+
+
+_MIXED_BRIEF = (
+    "This project is more than one kind of app. Work through every part "
+    "below, then answer once, with one table and one verdict: the strictest "
+    "any part calls for.")
+_MIXED_LEAD = (
+    "This project is more than one kind of app. Work through every part "
+    "below.")
+
+
+def _kind_words(labels: list[str]) -> str:
+    if len(labels) < 2:
+        return "".join(labels)
+    return ", ".join(labels[:-1]) + " and " + labels[-1]
+
+
+def _clash(key: str, parts: list, prefix: str) -> PackClashError:
+    named = key.replace("{{P}}", prefix)
+    return PackClashError(
+        f"{named} is different for {_kind_words(parts[0][1])} and for "
+        f"{_kind_words(parts[1][1])}, and the two cannot be joined, so "
+        "nothing was installed. Untick one of them.")
+
+
+#: The brief settings that decide what a role may do.
+_POWER_KEY = re.compile(
+    r"""^["']?(tools|disallowedTools|permissionMode)["']?[ \t]*:""")
+
+
+def _powers(text: str) -> str:
+    """The raw frontmatter lines that grant or deny a brief's tools, each key
+    with whatever list or continuation follows it."""
+    match = _FRONTMATTER.match(text)
+    blocks: list[list[str]] = []
+    taking = False
+    for line in (match.group(1).split("\n") if match else []):
+        if _POWER_KEY.match(line):
+            blocks.append([line.rstrip()])
+            taking = True
+        elif taking and (not line.strip() or line[0] in " \t-#"):
+            if line.strip():
+                blocks[-1].append(line.rstrip())
+        else:
+            taking = False
+    return "\n".join(sorted("\n".join(block) for block in blocks))
+
+
+def _join_parts(key: str, parts: list, prefix: str) -> bytes:
+    """One file from several kinds' versions of it: ``parts`` are
+    ``(bytes, kind labels, is the template's)``, the template's last."""
+    brief = key.startswith(".claude/agents/") and key.endswith(".md")
+    lead = key.startswith(LEADS_DIR) and key.endswith(".md")
+    if not (brief or lead):
+        raise _clash(key, parts, prefix)
+    try:
+        texts = [data.decode("utf-8").replace("\r\n", "\n")
+                 for data, _labels, _shared in parts]
+    except UnicodeDecodeError:
+        raise _clash(key, parts, prefix) from None
+    head = ""
+    if brief:
+        # A joined `tools` list could hand a read-only reviewer write access.
+        # A `tools:` key read as empty (a list on the lines below) is
+        # refused too: nothing here can tell what it grants.
+        if (len({_powers(text) for text in texts}) > 1
+                or any(_frontmatter(text).get("tools") == "" for text in texts)):
+            raise _clash(key, parts, prefix)
+        chosen = next((text for text, part in zip(texts, parts) if part[2]),
+                      texts[0])
+        match = _FRONTMATTER.match(chosen)
+        head = match.group(0) + "\n" if match else ""
+        texts = [_FRONTMATTER.sub("", text, count=1)
+                 if _FRONTMATTER.match(text) else text for text in texts]
+    body = "".join(
+        f"\n\n# {_kind_words(part[1])}\n\n{text.strip()}"
+        for text, part in zip(texts, parts))
+    return (head + (_MIXED_BRIEF if brief else _MIXED_LEAD)
+            + body + "\n").encode("utf-8")
+
+
+def _overlay(profiles: list[dict], mapping: dict[str, bytes],
+             prefix: str) -> None:
+    """Lay every kind over the template, joining where they differ and never
+    letting one replace another."""
+    files = [_profile_files(profile) for profile in profiles]
+    for key in sorted(set().union(*files)):
+        kinds = list(zip(profiles, files))
+        if key.startswith(LEADS_DIR):
+            # Only the kinds whose areas ship this lead have a say in it.
+            area = Path(key).stem
+            kinds = [(p, f) for p, f in kinds
+                     if p.get("areas") is None
+                     or area in lead_areas([p])]
+            if not any(key in f for _p, f in kinds):
+                continue
+        own: list = []
+        shared: list = []
+        for profile, found in kinds:
+            if key in found:
+                for part in own:
+                    if part[0] == found[key]:
+                        part[1].append(profile["_label"])
+                        break
+                else:
+                    own.append((found[key], [profile["_label"]], False))
+            elif key in mapping:
+                shared.append(profile["_label"])
+        if shared:
+            for index, part in enumerate(own):
+                if part[0] == mapping[key]:
+                    # These are the template's bytes: its frontmatter leads.
+                    own[index] = (part[0], part[1] + shared, True)
+                    break
+            else:
+                own.append((mapping[key], shared, True))
+        mapping[key] = (own[0][0] if len(own) == 1
+                        else _join_parts(key, own, prefix))
 
 
 def lead_areas(profiles: list[dict]) -> set[str] | None:
@@ -1114,11 +1386,11 @@ def gitignore_lines(profile: str, source: Path | None = None,
     dropped, deduplicated on `pack_gitignore.canonical` keeping the first.
     Raises `PackRenderError` only for an unknown profile, as `render` would.
     """
-    if not valid_profile_id(profile):
+    ids = profile_ids(profile)
+    if not ids:
         raise PackRenderError(f"unknown profile {profile!r}")
     root = Path(source) if source is not None else vendor_dir()
-    names = ["web", "ios"] if profile == "both" else [profile]
-    profiles = [load_profile(name, root, user_dir) for name in names]
+    profiles = [load_profile(name, root, user_dir) for name in ids]
     lines = _ignore_patterns(root / GITIGNORE_FILE)
     for loaded in profiles:
         lines += _ignore_patterns(Path(loaded["_dir"]) / GITIGNORE_FILE)
@@ -1136,25 +1408,83 @@ def gitignore_lines(profile: str, source: Path | None = None,
 def after_steps_for(profile: str, source: Path | None = None,
                     user_dir: Path | None = None) -> list[list[str]]:
     """The review section's after-steps for ``profile`` as `[id, label, how]`
-    triples, ids unique across the profiles of a ``both`` install, first
-    declaration winning. ``[]`` for an unknown or unreadable profile: the
-    ledger row then offers the generic commit and push."""
+    triples, ids unique. A mix keeps every kind's steps: all that come before
+    a commit, then one commit, one push, then what follows. ``[]`` for an
+    unknown or unreadable profile: the ledger row then offers the generic
+    commit and push."""
     try:
-        if not valid_profile_id(profile):
+        ids = profile_ids(profile)
+        if not ids:
             return []
         root = Path(source) if source is not None else vendor_dir()
-        names = ["web", "ios"] if profile == "both" else [profile]
-        out: list[list[str]] = []
-        seen: set[str] = set()
-        for name in names:
-            for step in load_profile(name, root, user_dir).get(
-                    "after_steps") or []:
-                if step[0] not in seen:
-                    seen.add(step[0])
-                    out.append(list(step))
-        return out
+        profiles = _load_profiles(ids, root, user_dir)
+        if len(profiles) == 1:
+            return [list(step) for step in profiles[0]["after_steps"]]
+        return _mixed_steps(profiles)
     except PackRenderError:
         return []
+
+
+def _mixed_steps(profiles: list[dict]) -> list[list[str]]:
+    before: list = []  # (kind, step), kinds in order
+    after: list = []
+    once: dict[str, list[str]] = {}  # commit and push: one act for the repo
+    for profile in profiles:
+        passed = False
+        for step in profile["after_steps"]:
+            sid, _label, how = step
+            if sid in ("commit", "push"):
+                passed = True
+                kept = once.get(sid)
+                if kept is None:
+                    once[sid] = list(step)
+                elif how in kept[2]:
+                    continue
+                elif kept[2] in how:
+                    once[sid] = list(step)
+                else:
+                    kept[2] = f"{kept[2]}; {how}"
+            else:
+                (after if passed else before).append((profile, step))
+    taken = {step[0] for _p, step in before + after} | set(once)
+    # One row per distinct (id, how), with the kinds that share it.
+    rows: dict[str, list] = {}
+    for profile, step in before + after:
+        same = rows.setdefault(step[0], [])
+        for row in same:
+            if row[0][2] == step[2]:
+                row[1].append(profile["_label"])
+                break
+        else:
+            same.append((list(step), [profile["_label"]]))
+    for sid, variants in rows.items():
+        if len(variants) < 2:
+            continue
+        for index, (step, labels) in enumerate(variants):
+            step[1] = f"{step[1]} ({', '.join(labels)})"
+            if not index:
+                continue
+            kind = next(p["_id"] for p in profiles if p["_label"] == labels[0])
+            new, count = f"{sid}-{kind}"[:24], 2
+            while new in taken:
+                # Cut the id, never the number, or a long one repeats forever.
+                new = f"{sid[:23 - len(str(count))]}-{count}"
+                count += 1
+            taken.add(new)
+            step[0] = new
+
+    first = []
+    for _profile, step in before:
+        for row, _labels in rows[step[0]]:
+            if row[2] == step[2] and row not in first:
+                first.append(row)
+    last = []
+    for _profile, step in after:
+        for row, _labels in rows[step[0]]:
+            if row[2] == step[2] and row not in first and row not in last:
+                last.append(row)
+    return (first + [once[sid] for sid in ("commit", "push") if sid in once]
+            + last)
 
 
 def _managed_region(managed: bytes) -> bytes:
@@ -1446,8 +1776,8 @@ def render(
 ) -> dict[str, bytes]:
     """Render one profile into a project-relative mapping. Writes nothing.
 
-    ``profile`` is ``web`` / ``ios`` / ``both`` or any other profile folder's
-    name; ``user_dir`` is where the person's own profiles live
+    ``profile`` is one kind (``web``, ``ios``, any other profile folder's
+    name) or a mix (``both``, ``web+mac``); ``user_dir`` is where the person's own profiles live
     (``paths.USER_PROFILES_PATH``), ``None`` for shipped profiles only.
 
     ``models`` is the resolved ``{provider: {role: model}}`` table for this
@@ -1462,7 +1792,8 @@ def render(
     (``SHIPPED_CODEX_EFFORT`` where there is no table), none where it is empty.
     ``None`` renders exactly what it did before the setting existed.
     """
-    if not valid_profile_id(profile):
+    ids = profile_ids(profile)
+    if not ids:
         raise PackRenderError(f"unknown profile {profile!r}")
     if not PREFIX_RE.fullmatch(prefix):
         raise PackRenderError(
@@ -1472,11 +1803,9 @@ def render(
     template = root / "template"
     if not (template / "CLAUDE.md").is_file():
         raise PackRenderError("the agent pack is missing from this install")
-    names = ["web", "ios"] if profile == "both" else [profile]
-    profiles = [load_profile(name, root, user_dir) for name in names]
+    profiles = _load_profiles(ids, root, user_dir)
     mapping = _read_tree(template)
-    for loaded in profiles:
-        _overlay_profile(loaded, mapping)
+    _overlay(profiles, mapping, prefix)
     keep_leads(mapping, lead_areas(profiles))
     mapping[".claude/skills/buildidea/templates/questions.md"] = write_questions(
         profiles)

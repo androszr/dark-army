@@ -163,6 +163,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         actions.cancelTalkShortcutRecording()
         if let window, placed { Self.style.remember(window) }
         state.ask = nil
+        // Ticks that were not installed go with the window.
+        state.packTicks = [:]
         state.dropSheet()
         state.refusals = [:]
         actions.accessLog.rest()

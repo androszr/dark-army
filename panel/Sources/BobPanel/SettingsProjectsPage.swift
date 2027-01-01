@@ -21,6 +21,16 @@ enum SettingsProjectsPage {
             rows.first { $0.id.hasPrefix("info:project-root:") }?.title ?? root
         }
 
+        /// The installed kinds in words, off the pack's status row, never the
+        /// ticks.
+        var packWords: String? {
+            let lead = "Agent pack: "
+            guard let title = rows.first(where: { $0.id.hasPrefix("info:pack-status:") })?.title,
+                  title.hasPrefix(lead) else { return nil }
+            return String(title.dropFirst(lead.count))
+                .components(separatedBy: " · ").first
+        }
+
         /// "8 of 8 ready", or that nobody measured it, off its Readiness row.
         var ready: String? {
             guard let title = rows.first(where: { $0.id.hasPrefix("submenu:readiness:") })?.title

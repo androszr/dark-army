@@ -7,7 +7,6 @@ extension SettingsMenuModel {
     static let packProfiles: [(id: String, label: String)] = [
         ("web", "Web"),
         ("ios", "iOS"),
-        ("both", "Both"),
         ("mac", "Mac app"),
     ]
 
@@ -17,7 +16,8 @@ extension SettingsMenuModel {
                                     deployRemotes: [String: DeployRemoteSetting] = [:],
                                     quietRoots: Set<String> = [],
                                     agentIssueRoots: Set<String> = [],
-                                    githubNotes: [String: String] = [:]
+                                    githubNotes: [String: String] = [:],
+                                    packTicks: [String: Set<String>] = [:]
     ) -> [SettingsRow] {
         var rows: [SettingsRow] = []
         if !enrollment.available {
@@ -30,7 +30,8 @@ extension SettingsMenuModel {
                 var nested: [SettingsRow] = [
                     info(project.root, id: "info:project-root:\(project.root)"),
                 ]
-                nested.append(contentsOf: packRows(for: project.root, pack: pack))
+                nested.append(contentsOf: packRows(for: project.root, pack: pack,
+                                                  ticks: packTicks[project.root]))
                 nested.append(SettingsRow(
                     id: "custom:knowledge:\(project.root)",
                     title: "Knowledge",
@@ -196,8 +197,28 @@ extension SettingsMenuModel {
         ]
     }
 
+    /// `pack_render.MAX_KINDS`.
+    static let packMaxKinds = 8
+
+    /// Kind ids in the one fixed order: web, iOS, then the rest by id.
+    static func packOrder(_ ids: Set<String>) -> [String] {
+        let first = ["web", "ios"].filter(ids.contains)
+        return first + ids.subtracting(first).sorted()
+    }
+
+    /// Kinds in words: "A", "A and B", "A, B and C". An unknown id is shown
+    /// as the id.
+    static func packWords(_ ids: [String],
+                          profiles: [(id: String, label: String)]) -> String {
+        let list = profiles.isEmpty ? packProfiles : profiles
+        let names = ids.map { id in list.first { $0.id == id }?.label ?? id }
+        guard names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    }
+
     static func packRows(for root: String,
-                         pack: DaemonClient.AgentPack) -> [SettingsRow] {
+                         pack: DaemonClient.AgentPack,
+                         ticks: Set<String>? = nil) -> [SettingsRow] {
         guard pack.available else { return [] }
         if pack.isSelf(root) {
             return [info(
@@ -212,21 +233,41 @@ extension SettingsMenuModel {
         let installed = pack.project(root: root)
         if let installed {
             rows.append(info(
-                packSyncLine(installed),
+                packSyncLine(installed, profiles: pack.profiles),
                 id: "info:pack-status:\(root)"))
         }
-        let submenuTitle = installed == nil
-            ? "Install agent pack" : "Re-install agent pack"
+        let kinds = Set(installed?.installedKinds ?? [])
+        let ticked = ticks ?? kinds
+        var offered = (pack.profiles.isEmpty ? packProfiles : pack.profiles)
+            .filter { $0.id != "both" }
+        // A kind installed or ticked that the list no longer holds keeps its
+        // tick box, so it can be unticked.
+        for id in packOrder(kinds.union(ticked)) where !offered.contains(where: { $0.id == id }) {
+            offered.append((id: id, label: id))
+        }
         rows.append(submenu(
-            submenuTitle,
+            "Kinds of project",
             id: "submenu:pack:\(root)",
-            rows: (pack.profiles.isEmpty ? packProfiles : pack.profiles).map { option in
+            rows: offered.map { option in
                 SettingsRow(
-                    id: "custom:installPack:\(root):\(option.id)",
+                    id: "custom:packKind:\(root):\(option.id)",
                     title: option.label,
-                    kind: .custom(.installPack(root: root, profile: option.id)),
-                    checked: option.id == installed?.profile)
+                    kind: .custom(.packKind(root: root, kind: option.id)),
+                    checked: ticked.contains(option.id))
             }))
+        let chosen = packOrder(ticked)
+        // The daemon refuses a longer mix without a word, so it is said here.
+        let blocked = chosen.isEmpty ? "Tick at least one kind."
+            : chosen.count > packMaxKinds ? "Tick at most eight kinds." : ""
+        let verb = installed != nil && ticked == kinds ? "Re-install" : "Install"
+        rows.append(SettingsRow(
+            id: "custom:installPack:\(root)",
+            title: !blocked.isEmpty ? "Install"
+                : "\(verb) \(packWords(chosen, profiles: pack.profiles))",
+            kind: .custom(.installPack(root: root,
+                                       profile: chosen.joined(separator: "+"))),
+            tooltip: blocked,
+            disabled: !blocked.isEmpty))
         if installed != nil {
             rows.append(SettingsRow(
                 id: "custom:stopPackSync:\(root)",
@@ -238,8 +279,10 @@ extension SettingsMenuModel {
     }
 
     static func packSyncLine(_ project: DaemonClient.AgentPackProject,
-                                     now: Date = Date()) -> String {
-        let name = project.profile.isEmpty ? "pack" : project.profile
+                             profiles: [(id: String, label: String)] = [],
+                             now: Date = Date()) -> String {
+        let words = packWords(project.installedKinds, profiles: profiles)
+        let name = words.isEmpty ? "pack" : words
         if project.lastResult != "ok" && !project.lastResult.isEmpty {
             return "Agent pack: \(name) · last sync: \(project.lastResult)"
         }

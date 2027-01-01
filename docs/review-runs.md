@@ -184,7 +184,8 @@ Continue, the ledger and End all work by handle.
   decision: `review_start` `{root, tool, steps}`, `review_continue`
   `{run_id, fix}`, `review_end` `{run_id}`. A list may arrive as a JSON list or
   one comma-joined string (the panel's `post` sends strings only).
-  Away, a `review_start` ticking `rebuild` or `restart` is 403
+  Away, a `review_start` ticking `rebuild` or `restart` (or `rebuild-…` or
+  `restart-…`, a second kind's step in a mix) is 403
   `REVIEW_HOME_ONLY_REFUSAL`: the person chose the Rebuild & restart press, not a review run ticking those steps. Any door but home refuses.
 - Reads: loopback `GET /api/review?root=` and the sealed `review_offer` kind
   (`root` in the body, never a query string); no client asks either.

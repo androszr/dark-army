@@ -35,6 +35,10 @@ final class SettingsInventoryPublisher {
         sinks.append(client.$context.sink { [weak self] _ in
             self?.lookSoon(within: Self.minInterval)
         })
+        // A tick moves the list without moving the daemon's picture.
+        sinks.append(actions.state.$packTicks.dropFirst().sink { [weak self] _ in
+            self?.lookSoon(within: Self.minInterval)
+        })
         sinks.append(client.$snapshot.sink { [weak self] _ in
             self?.lookSoon(within: Self.snapshotInterval)
         })

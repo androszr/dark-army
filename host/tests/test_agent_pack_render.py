@@ -81,13 +81,6 @@ def test_fragment_placeholder_resolves_on_second_pass():
     assert "{{REVIEWER_AGENT}}" not in context
 
 
-def test_both_questions_carry_both_branches():
-    mapping = _mapping("both")
-    questions = mapping[".claude/skills/buildidea/templates/questions.md"].decode()
-    assert "### web-next-vercel" in questions
-    assert "### ios-swift-testflight" in questions
-
-
 def test_web_questions_have_no_profile_headings():
     mapping = _mapping("web")
     questions = mapping[".claude/skills/buildidea/templates/questions.md"].decode()
@@ -161,11 +154,6 @@ def test_sandbox_modes():
         assert 'sandbox_mode = "workspace-write"' in toml, name
 
 
-def test_both_renders_at_least_sixty_files():
-    mapping = _mapping("both")
-    assert len(mapping) >= 60
-
-
 def test_pack_carries_the_card_preparer():
     mapping = _mapping("web", prefix="xx")
     key = ".claude/agents/xx-card-preparer.md"
@@ -176,12 +164,6 @@ def test_pack_carries_the_card_preparer():
     assert "name: xx-card-preparer" in text
     assert ".codex/agents/xx-card-preparer.toml" in mapping
     assert ".grok/agents/xx-card-preparer.md" in mapping
-
-
-def test_web_and_ios_are_smaller_than_both():
-    both = len(_mapping("both"))
-    assert len(_mapping("web")) < both
-    assert len(_mapping("ios")) < both
 
 
 def test_executable_keys_are_scripts_and_shell():

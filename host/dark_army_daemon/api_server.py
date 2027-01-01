@@ -7144,7 +7144,11 @@ class ApiServer:
             if action == "review_start" and actions is not self.LAN_ACTIONS:
                 ticked = self._review_ids(payload.get("steps"),
                                           integers=False) or []
-                if set(ticked) & set(self.HOME_ONLY_REVIEW_STEPS):
+                # A mix names a second kind's step `rebuild-<kind>`.
+                home_only = self.HOME_ONLY_REVIEW_STEPS
+                prefixes = tuple(f"{name}-" for name in home_only)
+                if any(step in home_only or step.startswith(prefixes)
+                       for step in ticked):
                     body = json.dumps(
                         {"error": REVIEW_HOME_ONLY_REFUSAL,
                          "detail": REVIEW_HOME_ONLY_REFUSAL}).encode()

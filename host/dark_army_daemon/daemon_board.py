@@ -7178,7 +7178,8 @@ class BoardVerbsMixin:
             return {"ok": False, "detail": "Dark Army could not tell which session asked"}
         root, detail = await self.create_project(
             session_id, str(msg.get("name") or "")[:80],
-            str(msg.get("profile") or "")[:40],
+            # One past the limit, so an over-long mix is refused, not cut.
+            str(msg.get("profile") or "")[:new_project.PROFILE_MAX_CHARS + 1],
             str(msg.get("purpose") or "")[:400],
             github=msg.get("github") is True)
         if not root:

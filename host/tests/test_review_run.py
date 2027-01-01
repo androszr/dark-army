@@ -139,6 +139,10 @@ def test_no_done_line_means_not_done():
     parsed = review_run.parse_steps("STEP commit: done — ok\n")
     assert parsed["done"] is False
     assert review_run.parse_steps("")["lines"] == []
+    # Every step a run may be offered keeps its own line.
+    many = "".join(f"STEP s{n}: done\n" for n in range(review_run.MAX_STEPS))
+    assert len(review_run.parse_steps(many)["lines"]) == review_run.MAX_STEPS
+    assert review_run.MAX_STEPS >= 34
 
 
 def test_steps_for_own_checkout_offers_the_five():

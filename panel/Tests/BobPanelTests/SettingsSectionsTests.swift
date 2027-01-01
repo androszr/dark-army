@@ -247,11 +247,15 @@ final class SettingsSectionsTests: XCTestCase {
         var settings = DaemonClient.Settings()
         settings.agentPack.available = true
         settings.agentPack.projects = [DaemonClient.AgentPackProject(
-            ["root": "/Users/me/proj", "profile": "ios", "last_result": "ok"])]
+            ["root": "/Users/me/proj", "profile": "web+mac",
+             "kinds": ["web", "mac"], "last_result": "ok"])]
         let flat = SettingsMenuModel.flattened(rows(settings: settings, enrollment: enrolledOne()))
-        XCTAssertEqual(flat.filter(\.checked).map(\.id), ["custom:installPack:/Users/me/proj:ios"])
+        XCTAssertEqual(flat.filter(\.checked).map(\.id),
+                       ["custom:packKind:/Users/me/proj:web",
+                        "custom:packKind:/Users/me/proj:mac"])
         // `checked` is a drawing hint, never part of the id.
-        XCTAssertTrue(flat.contains { $0.id == "custom:installPack:/Users/me/proj:web" })
+        XCTAssertTrue(flat.contains { $0.id == "custom:packKind:/Users/me/proj:ios" })
+        XCTAssertTrue(flat.contains { $0.title == "Agent pack: Web and Mac app" })
     }
 
     func testTheIdsAreTheSameWithOrWithoutATickedChoice() throws {

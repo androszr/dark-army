@@ -389,7 +389,8 @@ they did not have:
   the `purpose` knowledge note, and the pack through the optional
   observer `on_pack_request` → the menu-bar app's `_install_agent_pack`
   with `respawn=False` (opens no window, raises no alert), which re-checks
-  profile and enrolment. The new root is put on the board's project list
+  profile and enrolment. A profile may join kinds with `+` (`web+mac`); an
+  over-long mix is refused, never cut. The new root is put on the board's project list
   through `set_board_project_shown` (the strip's + on the person's behalf),
   so it shows on the rail before any session runs there. Starts no
   session, files no card. On

@@ -60,7 +60,9 @@ enum SettingsLocator {
         case .toggle(_, let isOn): kind = "toggle"; on = isOn
         case .pick(_, _, let selected): kind = "pick"; on = selected
         case .send: kind = "send"
-        case .custom: kind = "custom"
+        case .custom(let custom):
+            kind = "custom"
+            if case .packKind = custom { on = entry.row.checked }
         case .submenu: kind = "submenu"
         case .info, .divider: return nil
         }

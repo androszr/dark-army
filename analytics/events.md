@@ -411,6 +411,7 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `terminal_tab_selected` | a terminal tab is chosen in the Terminals view | `unread` | Do people switch to the tabs drawn in bold? | planned |
 | `run_polls_flagged` | a card run's poll count crosses the threshold (diary `card_polls_flagged`) | `count` | How many card runs poll wastefully? | planned |
 | `agent_pack_synced` | the agent pack installs or re-syncs into a project (diary `agent_pack_synced`) | `provider`, `count`, `full` | How many roles run on the lean brief? | planned |
+| `agent_pack_installed` | an install press or a Lead's new project finishes, never a launch resync | `outcome` (installed / clash / failed), `kinds` (number), `web`, `ios`, `mac` (bools), `own` (number of kinds not shipped; never a name) | Do people install mixes, which shipped kinds are in them, and does joining ever get refused? | live |
 | `agent_pack_files_kept` | the list of kept kit files with another kit version changes for a project | `count` (files; 0 when the list empties) | How often do projects change the kit's files, and do they take the newer version? | live |
 | `manual_check_tried` | Review & merge reads its own try of an open check (diary `card_manual_try`) | `status` | How often does the review's try settle an open check? | planned |
 | `run_meter_started` | the first meter line is handed to a card run or pilot (diary `run_meter_started`) | `kind` | How many runs see the meter? | planned |

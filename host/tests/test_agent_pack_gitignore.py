@@ -333,16 +333,6 @@ def test_the_scout_line_is_anchored_at_the_project_root():
     assert lines.index("docs/research/") < lines.index("/scout/")
 
 
-def test_both_profiles_contribute_each_line_once(tmp_path, monkeypatch):
-    root, folder = _project(tmp_path, monkeypatch)
-    ok, detail, _ = pack_install.install_pack(folder, "both", "xx", "sample-app")
-    assert ok, detail
-    lines = (root / ".gitignore").read_text(encoding="utf-8").splitlines()
-    for wanted in (".next/", ".vercel", "coverage/", "xcuserdata/",
-                   "*.xcuserstate", "*.ipa", ".env", "plans/"):
-        assert lines.count(wanted) == 1, wanted
-
-
 def test_own_profile_contributes_its_lines_and_a_link_is_ignored(tmp_path):
     mine = tmp_path / "profiles" / "mine"
     mine.mkdir(parents=True)

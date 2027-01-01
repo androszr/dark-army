@@ -20,6 +20,12 @@ struct SettingsRow: Equatable, Identifiable {
     /// daemon, not on the preference channel.
     var checked: Bool = false
 
+    /// The state of a row drawn with a tick box; nil for every other row.
+    var tick: Bool? {
+        if case .custom(.packKind) = kind { return checked }
+        return nil
+    }
+
     /// True for checkboxes and exclusive pickers (Agents per project).
     /// Action rows, Un-enrol and the rest still close.
     var staysOpen: Bool {
@@ -75,7 +81,11 @@ struct SettingsRow: Equatable, Identifiable {
         /// position from `botAccessModes`; the same mode again restarts
         /// its timer.
         case botAccess(deviceId: String, side: String, mode: String)
-        /// Install (or re-install) the shared agent pack under `root`.
+        /// Tick or untick one kind of app for `root`. Writes no file and
+        /// sends nothing.
+        case packKind(root: String, kind: String)
+        /// Install (or re-install) the shared agent pack under `root`;
+        /// `profile` is the ticked kinds joined with `+`.
         case installPack(root: String, profile: String)
         /// Drop `root` from the pack ledger; leave the files where they are.
         case stopPackSync(root: String)
@@ -446,6 +456,7 @@ enum SettingsMenuModel {
         talkClash: Bool = false,
         talkRegistrationRefusal: String = "",
         githubNotes: [String: String] = [:],
+        packTicks: [String: Set<String>] = [:],
         localModels: [String] = [],
         parallelChoices: [Int] = Board.fallbackParallelChoices,
         routerModels: [String] = [],
@@ -854,7 +865,8 @@ enum SettingsMenuModel {
                                              deployRemotes: s.deployRemotes,
                                              quietRoots: s.quietRoots,
                                              agentIssueRoots: s.agentIssueRoots,
-                                             githubNotes: githubNotes)))
+                                             githubNotes: githubNotes,
+                                             packTicks: packTicks)))
 
         out.append(submenu("Devices", id: "submenu:devices",
                            rows: deviceRows(devices, lanAccess: s.lanAccess,

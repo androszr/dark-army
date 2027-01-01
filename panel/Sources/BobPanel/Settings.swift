@@ -777,8 +777,18 @@ extension DaemonClient {
     }
 
     struct AgentPackProject {
+        /// The kinds installed: `both` is web and iOS.
+        var installedKinds: [String] {
+            if let kinds, !kinds.isEmpty { return kinds }
+            if profile == "both" { return ["web", "ios"] }
+            return profile.split(separator: "+").map(String.init)
+        }
+
         var root = ""
         var profile = ""
+        /// The kinds that id names, in the daemon's order. Nil from an app
+        /// that sends none, where `installedKinds` reads `profile`.
+        var kinds: [String]?
         var lastSyncAt: Double = 0
         var lastResult = ""
 
@@ -787,6 +797,7 @@ extension DaemonClient {
         init(_ raw: [String: Any]) {
             root = raw["root"] as? String ?? ""
             profile = raw["profile"] as? String ?? ""
+            kinds = raw["kinds"] as? [String]
             lastResult = raw["last_result"] as? String ?? ""
             if let value = raw["last_sync_at"] as? Double {
                 lastSyncAt = value

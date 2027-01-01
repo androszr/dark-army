@@ -43,8 +43,10 @@ MAX_PUBLISHED_RUNS = 8
 MAX_FINDINGS = 40
 MAX_LINE_CHARS = 200
 MAX_FIX_CHARS = 400
-MAX_LEDGER_LINES = 24
-MAX_STEPS = 12
+#: Eight mixed kinds offer up to 34 steps, and every offered step must keep
+#: its own ledger line.
+MAX_STEPS = 48
+MAX_LEDGER_LINES = MAX_STEPS
 
 FINDINGS_NAME = "findings.md"
 PICKS_NAME = "picks.json"

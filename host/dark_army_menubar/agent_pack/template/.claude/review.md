@@ -6,7 +6,7 @@ means here, so a review is about *this* codebase rather than generic.
 ```yaml
 reviewer_agent: {{REVIEWER_AGENT}}
 gitnexus_repo: {{GITNEXUS_REPO}}
-```
+```{{ALSO_REVIEWERS}}
 
 **`gitnexus_repo` is the name GitNexus indexed this project under** — the git
 remote's name, which is often not the folder name. A GitNexus call made

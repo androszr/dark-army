@@ -524,6 +524,8 @@ struct SettingsBorderedButton: View {
     let title: String
     var danger = false
     var checked = false
+    /// A tick box's state; nil for a button that is not one.
+    var tick: Bool? = nil
     var disabled = false
     var fullWidth = false
     var alignment: Alignment = .trailing
@@ -534,11 +536,17 @@ struct SettingsBorderedButton: View {
 
     var body: some View {
         Button(action: press) {
-            Text(title)
-                // Never fixed horizontally: a long title (the Hard rules
-                // line) would claim the whole row and squeeze the
-                // explanation beside it to one letter a line.
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 5) {
+                if let tick {
+                    Image(systemName: tick ? "checkmark.square.fill" : "square")
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    // Never fixed horizontally: a long title (the Hard rules
+                    // line) would claim the whole row and squeeze the
+                    // explanation beside it to one letter a line.
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .buttonStyle(.look(danger ? .destructive : (checked ? .outlined : .plain),
                            wide: fullWidth))
@@ -546,6 +554,7 @@ struct SettingsBorderedButton: View {
         .fixedSize(horizontal: false, vertical: true)
         .disabled(disabled)
         .accessibilityAddTraits(checked ? .isSelected : [])
+        .accessibilityValue(tick.map { $0 ? "ticked" : "not ticked" } ?? "")
     }
 }
 
@@ -668,6 +677,7 @@ struct SettingsEntryView: View {
                 title: row.title,
                 danger: SettingsControls.drawsDanger(row),
                 checked: row.checked,
+                tick: row.tick,
                 disabled: row.disabled,
                 alignment: row.tooltip.isEmpty ? .leading : .trailing,
                 press: press)
@@ -767,6 +777,7 @@ struct SettingsLineView: View {
     private func choiceButton(_ entry: SettingsEntry, fullWidth: Bool = false) -> some View {
         SettingsBorderedButton(title: entry.row.title,
                                checked: entry.row.checked,
+                               tick: entry.row.tick,
                                disabled: entry.row.disabled,
                                fullWidth: fullWidth) {
             if case .custom(let custom) = entry.row.kind {

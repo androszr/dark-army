@@ -95,6 +95,9 @@ final class SettingsWindowState: ObservableObject {
     @Published var talkConsent = TalkEngine.consent()
     /// What the last "Make a private GitHub repository" press said, by root.
     @Published var githubNotes: [String: String] = [:]
+    /// The agent pack kinds ticked and not yet installed, by root. Written to
+    /// no file and sent nowhere; gone when the window closes.
+    @Published var packTicks: [String: Set<String>] = [:]
     /// Temporary folders: the last readout, whether a measure or a press is
     /// in flight and what the last press did, in words.
     @Published var scratchSpace: ScratchSpaceReport?
@@ -324,6 +327,7 @@ final class SettingsActions {
             talkRegistrationRefusal: client.context.settings.talkEnabled
                 ? TalkHotKey.shared.registrationRefusal : "",
             githubNotes: state.githubNotes,
+            packTicks: state.packTicks,
             localModels: client.snapshot.board.localModels,
             parallelChoices: client.snapshot.board.parallelChoices,
             routerModels: client.snapshot.board.routerModels,
@@ -515,6 +519,9 @@ final class SettingsActions {
         case .send(let action, let value):
             sendAction(action: action, value: value)
         case .custom(let custom):
+            // A tick goes to `wanted` when given, so pressing it twice the
+            // same way leaves it there.
+            if case .packKind = custom, wanted == row.checked { return true }
             guard SettingsAsks.asks(custom) else {
                 handleCustom(custom)
                 return true
@@ -548,6 +555,7 @@ final class SettingsActions {
         }
         let settings = client.context.settings
         facts.installedPacks = Set(settings.agentPack.projects.map(\.root))
+        facts.packProfiles = settings.agentPack.profiles
         for account in settings.launchAccounts {
             facts.accounts[account.id] = account.label
         }
@@ -708,10 +716,19 @@ final class SettingsActions {
             say("custom:away-off:\(deviceId)") { [client] in
                 await client.setAwayDays(deviceId, days: 0)
             }
+        case .packKind(let root, let kind):
+            var ticks = state.packTicks[root] ?? Set(
+                client.context.settings.agentPack.project(root: root)?.installedKinds ?? [])
+            if ticks.remove(kind) == nil { ticks.insert(kind) }
+            state.packTicks[root] = ticks
+            // An open install question names the old mix: close it.
+            reconcileAsk()
         case .installPack(let root, let profile):
             Panel.send(action: "install_agent_pack",
                        value: ["root": root, "profile": profile])
+            state.packTicks[root] = nil
         case .stopPackSync(let root):
+            state.packTicks[root] = nil
             Panel.send(action: "stop_agent_pack_sync", value: root)
         case .knowledge(let root):
             onKnowledge?(root)

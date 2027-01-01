@@ -38,6 +38,10 @@ NAME_MAX = 40
 #: against the profiles it actually has (`pack_render.valid_profile_id`);
 #: this is the shape check that keeps junk off the wire.
 PROFILE_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
+#: A mix joins kinds with `+`. Past either bound it is refused, never cut:
+#: a cut mix could name a different, valid one.
+PROFILE_MAX_KINDS = 8
+PROFILE_MAX_CHARS = 330
 
 NAME_REFUSAL = ("a project name is 2–40 characters of lower-case letters, "
                 "digits and dashes, starting with a letter (for example "
@@ -72,7 +76,9 @@ def check_profile(profile) -> tuple:
     text = str(profile or "").strip().lower()
     if not text:
         return "", ""
-    if not PROFILE_RE.match(text):
+    parts = text.split("+")
+    if (len(text) > PROFILE_MAX_CHARS or len(parts) > PROFILE_MAX_KINDS
+            or not all(PROFILE_RE.fullmatch(part) for part in parts)):
         return "", PROFILE_REFUSAL
     return text, ""
 
