@@ -2,6 +2,10 @@
  "steps": [
   {
    "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "audit",
    "verdict": "block"
   },
   {
@@ -10,6 +14,10 @@
   },
   {
    "step": "verify",
+   "verdict": "pass"
+  },
+  {
+   "step": "audit",
    "verdict": "block"
   },
   {
@@ -21,7 +29,7 @@
    "verdict": "pass"
   },
   {
-   "step": "audit",
+   "step": "security",
    "verdict": "block"
   },
   {
@@ -33,7 +41,7 @@
    "verdict": "pass"
   },
   {
-   "step": "audit",
+   "step": "security",
    "verdict": "block"
   },
   {
@@ -45,7 +53,7 @@
    "verdict": "pass"
   },
   {
-   "step": "audit",
+   "step": "security",
    "verdict": "block"
   },
   {

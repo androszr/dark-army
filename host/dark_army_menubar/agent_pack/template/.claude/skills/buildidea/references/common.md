@@ -17,7 +17,7 @@ report rather than silently working around it.
 ## Progress and role identity
 
 Announce interview, planning, preflight, attachment, implementation,
-verification, repair, bug audit, conditional integration review, security
+verification, repair, bug audit, security
 review and handoff with their results. Use the canonical role in Codex `agent_type`
 and name the card title or plan slug. State skipped stages and their reasons.
 Helpers report at a gate result and at completion, plus blockers; the coordinator relays
@@ -134,11 +134,11 @@ title or plan slug>"`, `plan_path` and the plan's digest, `context_path`
 current changed-path list and its digest, unresolved scope questions in one
 line each or `none`, and the role's own inputs (`ledger` and `dispatch` for the
 implementer, `iteration` and, from iteration 2, `filed_followups` for the
-auditor, `gaps` — in-scope findings only — on a re-dispatch).
+checker, `gaps` — in-scope findings only — on a re-dispatch).
 
-**The blind verifier's packet omits the implementer's report, every claimed
-pass result and every interpreted summary, entirely.** It reads the files and
-runs the criteria itself. Never fork the whole conversation into the verifier;
+**The checker's packet omits the implementer's report, every claimed pass
+result and every interpreted summary, entirely.** It reads the files and the
+promises table itself. Never fork the whole conversation into the checker;
 on a harness that cannot isolate history, say so in the report and use the
 supported fresh-role route before claiming blindness. Read access inside a
 read-only role is never restricted. **Repairs reuse the implementer** where the
@@ -174,7 +174,9 @@ wins over the row.
 | 5 | The attach tool is absent | Create a card only for a known hand-run planning session; otherwise hand back the plan path and the missing tool. |
 | 5b | `close-out.sh --plan` prints a `close-out:` line | End the turn on that line, verbatim; never `/clear`, and never repeat a refused close. |
 | 6.5 | The implementer reports `partial` with a spent gate budget, or a seventh dispatch would be needed | Ask the person: **continue**, **stop** or **hand back**. |
-| 6f | The verifier returns `FAIL` | Close the shunt exemption window and re-dispatch the implementer with the FAIL list as `gaps`; after two verify cycles, put it to the person. |
+| 6.7 | The checker says `ITERATE` or `FAIL` | Wait for every check, close the shunt exemption window and re-dispatch the implementer with every finding as `gaps`; after two repair rounds, put it to the person. |
+| 6f | `promises.py` exits 2 or 3 | Run it once more, then report the check incomplete. Never skip it. |
+| 6.7 | A fault is `NOT PROVEN` after repair 2 | `STATUS: partial`; the card stays open. No third look. |
 | 6f, 7 | A red test id the change did not touch | `gate.sh classify` names it `YOURS`, `PRE-EXISTING` or `IN-FLIGHT`; the last two are named in the handoff, never fixed in this run. |
-| 6.8 | A domain reviewer returns `BLOCK` in scope | Send it back to the implementer (it counts against the six dispatches), then re-run every reviewer whose regex still matches the delta; a `BLOCK` marked `In scope: no` is escalated, never sent back. |
+| 6.8 | A domain reviewer returns `BLOCK` in scope | Send it back to the implementer (it counts against the six dispatches), then re-run the security reviewer while its row matches, and any other reviewer that stopped the card once (never an `-integration-reviewer` row); a `BLOCK` marked `In scope: no` is escalated, never sent back. |
 | 7b | `manual_check.py` does not print `ok` for the check file | Fix the lines it names and check the file again before calling `dark_army_close_card`. |

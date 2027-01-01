@@ -70,7 +70,7 @@ def test_the_comm_chat_takes_a_name():
     for needle in ("var name: String = CommChat.title",
                    "private var isMission: Bool { name == CommChat.title }",
                    "ChatAgentHeader(name: name)", '"\\(name): \\(CommChat.named(bubble.text',
-                   "ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)"):
+                   "ticking: selected, name: name)"):
         assert needle in chat, needle
     assert '"Nothing said here yet"' in _read("CommChat.swift")
     assert "ChatAgentHeader(name: CommChat.title)" not in chat

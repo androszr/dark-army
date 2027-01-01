@@ -396,6 +396,15 @@ final class CommPlaceKeeper {
     private var reachedEnd = false
     private var lastGap: CGFloat = 0
     private var lastTop: CGFloat = 0
+    /// The reader's own move took them past the bottom slack, since a page
+    /// was last loaded or folded (`CommChat.foldsBack`).
+    var strayed = false
+    /// A finger or a wheel is moving the chat.
+    private(set) var moving = false
+    /// It has just come to rest. A look for folding that found it moving is
+    /// asked again from here, never from a clock.
+    var cameToRest: (() -> Void)?
+    private var liveWatches: [NSObjectProtocol] = []
     private var boundsWatch: NSObjectProtocol?
     private var commitWatch: CFRunLoopObserver?
 
@@ -411,6 +420,16 @@ final class CommPlaceKeeper {
             queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated { self?.scrolled() }
             }
+        liveWatches = [(NSScrollView.willStartLiveScrollNotification, true),
+                       (NSScrollView.didEndLiveScrollNotification, false)].map { name, on in
+            NotificationCenter.default.addObserver(forName: name, object: scroll,
+                                                   queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.moving = on
+                    if !on { self?.cameToRest?() }
+                }
+            }
+        }
         // Just before Core Animation commits (its observer is 2000000): the
         // layout is settled here, and nothing of it is on screen yet.
         let watch = CFRunLoopObserverCreateWithHandler(
@@ -423,6 +442,9 @@ final class CommPlaceKeeper {
 
     func detach() {
         if let boundsWatch { NotificationCenter.default.removeObserver(boundsWatch) }
+        liveWatches.forEach { NotificationCenter.default.removeObserver($0) }
+        liveWatches = []
+        moving = false
         if let commitWatch { CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitWatch, .commonModes) }
         boundsWatch = nil
         commitWatch = nil
@@ -485,8 +507,20 @@ final class CommPlaceKeeper {
         DispatchQueue.main.async {}
     }
 
+    /// Whether words are marked in one of the messages.
+    var hasMarkedWords: Bool {
+        func marked(_ view: NSView) -> Bool {
+            if let text = view as? NSTextView, text.selectedRange().length > 0 { return true }
+            return view.subviews.contains(where: marked)
+        }
+        return scroll?.documentView.map(marked) ?? false
+    }
+
+    /// Notes afresh whether the reader stands away from the end.
+    func noteStrayed() { strayed = Double(gap) > CommChat.bottomSlack }
+
     /// How far the reader is from the end.
-    private var gap: CGFloat {
+    var gap: CGFloat {
         guard let scroll, let document = scroll.documentView else { return 0 }
         return document.frame.height - scroll.contentView.bounds.maxY
     }
@@ -503,6 +537,7 @@ final class CommPlaceKeeper {
         lastGap = gap
         lastTop = at
         guard own else { return }
+        if Double(gap) > CommChat.bottomSlack { strayed = true }
         arrival = nil
         capture()
     }

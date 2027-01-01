@@ -14,7 +14,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 > plain-language abstract. Never writes feature code.
 >
 > **Common failures:** (a) vague acceptance criteria ("the screen looks right")
-> — the verifier marks those FAIL, so make every criterion command-verifiable;
+> — the checker marks those FAIL, so make every criterion command-verifiable;
 > (b) a plan that breaks one of the project's conventions in docs/context.md —
 > preflight BLOCK; (c) jargon in the plain-language zone or a missing
 > plain-zone heading — preflight WARN/BLOCK; (d) more than two MANUAL criteria,
@@ -46,7 +46,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 1. **Read `context_path` in full first.** It is ground truth for architecture,
    gates, conventions and the traps this codebase has already paid for. Its
    **Identity table** names the gates; its **Conventions** section names the
-   rules the preflight and the verifier enforce. Beyond it, read what the idea
+   rules the preflight and the checks enforce. Beyond it, read what the idea
    touches and widen on discovery — an area you did not expect or an
    instruction that conflicts means reading more, never less.
 
@@ -128,12 +128,12 @@ between them — only relocate it.
   person can observe. Mark items only the user can confirm by trying them with
   "(needs you to check)".
 - The technical `## Acceptance criteria` stays fully machine-verifiable — the
-  verifier and preflight depend on it.
+  checks and preflight depend on it.
 
 ## Rules specific to this project
 
 Read them from `docs/context.md` — the `## Conventions` section is the list.
-Each convention there is enforced by a preflight check, a verifier grep, or a
+Each convention there is enforced by a preflight check, a checker's grep, or a
 domain reviewer, so a plan that violates one is a plan that will not pass. Two
 rules hold in every profile:
 
@@ -215,7 +215,7 @@ the wrong check.
 When `objective` states a success criterion, **at least one acceptance
 criterion is tagged `(success criterion)`** and names which sentence of the
 criterion it checks — a command, a grep or a file assertion where one exists,
-a `MANUAL:` shaped by the rules below where none does. The verifier reports
+a `MANUAL:` shaped by the rules below where none does. The checker reports
 that row on its own line, as `MET` / `NOT MET` / `CANNOT TELL`, and it never
 changes the verdict: the person accepts the outcome, not the plan.
 

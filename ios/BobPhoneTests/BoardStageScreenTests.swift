@@ -320,9 +320,17 @@ final class BoardStageScreenTests: XCTestCase {
         return nil
     }
 
-    /// One turn of drawing after a condition has been met.
+    /// Until the choosing page has drawn nothing for two turns, so a slow
+    /// machine's late rows are counted where they belong.
     private func settle() {
-        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        let deadline = Date().addingTimeInterval(10)
+        var quiet = 0
+        while quiet < 2, Date() < deadline {
+            let before = (BoardSelectView.rowsBuilt, BoardSelectView.walks)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            quiet = before == (BoardSelectView.rowsBuilt, BoardSelectView.walks)
+                ? quiet + 1 : 0
+        }
     }
 
     private func choosingSixHundredBuildsOnlyWhatIsDrawn() throws {

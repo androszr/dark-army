@@ -728,6 +728,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `5ae52505c5ca` | The ledger survives delete, Clear Done and archival | `docs/context-board.md` (only moved samples written, 23 Sep 2026) | 89 → 89 |
 | `29a9177fe2b9` | Clearing Done is a bulk destruction | `docs/context-panel.md` (one project's clear pointed at `docs/card-worktrees.md`, 22 Dec 2026) | 124 → 122 |
 | `cc83b1808503` | `?done=review` is the second opt-in | `docs/context-host.md` (the real news slot's name, 22 Sep 2026) | 168 → 168 |
+| `5954c0889294` | Both buildidea entries require a callable roster | `CLAUDE.md` (one checker and a security review on its floor, 31 Dec 2026) | 61 → 67 |
 | `130d1aa9bad7` | Claude Code hooks (the data-flow diagram) | `CLAUDE.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 105 → 105 |
 | `6493eadfcdb8` | The product is called `Dark Army` | `CLAUDE.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 166 → 155 |
 | `09d9af449624` | The build flags table | `docs/context-development.md` (the installed paths moved to Dark Army, 22 Sep 2026) | 55 → 72 |
@@ -1556,6 +1557,41 @@ implementation 91 runs, 49 with history, `(parent)` 1,728 turns.
 **After: not yet measured.** On or after 2026-12-28 re-run `python3
 tools/ship_efficiency.py observed --days 14` and write the figures here. One
 turn is about 5% of a refinement parent, close to the noise in a 14-day window.
+
+## Fewer reviews per card (31 Dec 2026)
+
+A build is checked by a program and one agent instead of three agents.
+`promises.py` runs the plan's acceptance commands and the standing checks;
+`bc-bug-auditor` settles what it could not, hunts for bugs and asks the
+installed-app questions; after a repair it looks once more, and a second repair
+must prove each fault with a command seen red before. `bc-security-reviewer`
+keeps its floor in Dark Army. `bc-verifier` and `bc-integration-reviewer` are
+kept, and no build spawns them. Every project gets the same rules through the
+agent pack.
+
+The page's figures for 226 cards, 27–30 Dec 2026: about 5.9 to 2.3 reviews an
+average card, checking 17 to about 5½ minutes, and 330 of 362 serious faults
+still caught before the merge review. The merge review then found something
+serious on 46 of 186 cards, about 10 in 40.
+
+Where each installed-app question went:
+
+| Question | New home |
+|---|---|
+| The frozen bundle; dependencies; read off disk at runtime; packaged copies | the one checker, from the integration brief when `installed:` names a match or the change does such work |
+| The installed hook path | the same, and hunt item 9 always |
+| The loopback API | the same; the doors stay with `bc-security-reviewer` |
+| Destructive verbs | hunt items 2 and 12 always; the full list on a match |
+| Persisted state | the always-asked list; the full list on a match |
+| Panel launch contract; threads and shell-outs | hunt items 8 and 13 always |
+| Restart, update, installed app, saved data, words typed and not yet sent | the always-asked list, every card |
+
+**Go back** if, over the first 40 merged cards, the merge review found something
+serious on 16 or more, or any door or saved-data fault reached main.
+
+**Undo:** revert this card's merge commit and Rebuild & restart; revert the kit
+commit in model-trains, magpie, recap and stockHODL, and the table row in
+arpg-blood and model-trains. Nothing stored changes.
 
 ## Limitations
 

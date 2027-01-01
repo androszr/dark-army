@@ -167,3 +167,70 @@ schedules and Start when planned all run whatever the count says.
   the Library's (`docs/panel-window-contract.md`, *The Library*).
 - **Measured anonymously**: `hard_rules_opened` (panel; `via`, `prose_only`)
   and `hard_rules_counted` (daemon; counts and `own_checkout`), never a word.
+
+## An ask row that also stops reading
+
+A row under `permissions.ask` wins over every permission already given, so one
+that names a script anywhere (`Bash(*check_loop.py *)`) stops the commands
+that only look at it. `ask_rows.py` holds the matcher and the check (three
+byte copies); `daemon_ask_rule.py` counts and tells.
+
+**How a row matches** (measured 31 Dec 2026, Claude Code 2.1.352;
+`host/tests/fixtures/ask_rows_measured.json`):
+
+- A chain is matched step by step (`;`, `&&`, `||`, `|`, `&`, a new line,
+  `( )`, `{ }`, `if`, `for`, `$( )`, backticks). A row never spans two steps.
+- Comments, here-document bodies and redirects are not matched; quoted words
+  are. `*` is the only wildcard; extra spaces and tabs count as one.
+- `NAME *` needs something after it when the row has a second `*`; with that
+  one `*` the bare command matches too.
+- A row is also matched after `V=1`, `env`, `timeout 5`, `nohup`, `nice`,
+  `stdbuf`, `time`, `command`, `exec`, `xargs` and `!`, and with a program's
+  full path cut to its name. Nothing looks inside `bash -c "..."`.
+- Not measured, so unknown: other wrappers, `:*` after an inner `*`, managed
+  settings, rows passed with `--settings`. Unknown says nothing.
+
+**What counts.** Only a Claude `Bash` ask. A row that starts with `*` guards a
+name (its last piece of three characters or more, never a flag). The
+person's own `~/.claude/settings.json` rows are not counted, and a command
+that feeds an interpreter (`cat x.py | python3`, `| xargs python3`, `| bash`)
+counts nothing. An ask counts for that name
+when the row caught it and every step it caught only looks (`only_reads`, a
+closed list), so a row that stops the real run is never reported. A rule about
+a secret is left alone. Counts are per project (all its card folders
+together) and local day, in memory.
+
+**The notice.** At the third, one `⚠` line to the Chief Agent
+(`chief.ask_rule_line`), work for a Lead and no question for the person; once
+a day per rule, remembered in `chief-lines.json` (`ask_rules_told`). A row is
+quoted only in plain characters, and no command's words are quoted, logged or
+sent. Event: `ask_rule_named`.
+
+**Kinds.** `secret`; `tool` (a device, publishing, deleting or spending word,
+in the row or the found path, or no script of the project); `script` (a `.py` file of the project). Only a
+`script` that is not executable gets narrower rows: the seven that start with
+the program, offered only while each old row by itself stops a plain python
+run, every tried way of running it still asks and no reading or test command
+does.
+
+**The check.** `ask_rows.py check [--before FILE]` tries the settings rows;
+`plan <file>` tries the rows on a plan's `Ask row:` lines (preflight runs it).
+A wide `script` row is a BLOCK where it is new in `settings.json` (a
+`settings.local.json` row only ever warns); a wide `tool` row is a WARN.
+`--before` takes the earlier settings file (`git show <commit>:.claude/settings.json`
+piped to `--before -`): the script starts no program itself, and an empty or
+unreadable text is a BLOCK, never "nothing new".
+Settings ▸ Projects says how many script rows are wide after a pack sync.
+
+**The repair route.** The rule itself is Step 1, changed with Read and Edit,
+which such a row does not stop; it counts from the next command. In a card
+folder first `git update-index --no-skip-worktree .claude/settings.json`.
+Until then no command names the script. Dark Army answers no prompt and
+writes no project's rules.
+
+**Limits.** The narrower rows are proven against a list, not against every way
+of running a file (`uv run`, `perl`, `find -exec`, `/usr/bin/env python3`
+and `sudo` asked under the wide row and would not under the narrower), and a
+command piped into an interpreter other than python, bash, sh, zsh or perl
+still counts as a look; and a script can spend or publish without its name saying so: read
+what it does first. A cut command is judged on the steps seen whole.

@@ -586,8 +586,8 @@ def test_generated_profile_references_resolve_and_are_mirrored(profile):
             assert mapping[mirrored] == mapping[ref], (profile, ref)
     resolved = se.resolve_rendered_workflow(mapping, ".agents/skills/buildidea/SKILL.md")
     assert "{{" not in resolved
-    for phrase in ("Phase 6f: blind verify", "Phase 5b: close out", "Phase 0: preconditions",
-                   "## The handoff packet", "One execution table per verifier pass"):
+    for phrase in ("Phase 6f: the promises", "Phase 5b: close out", "Phase 0: preconditions",
+                   "## The handoff packet", "promises.py run"):
         assert phrase in resolved, (profile, phrase)
 
 
@@ -607,9 +607,9 @@ def test_the_template_references_live_under_an_installer_destination():
 def test_the_template_keeps_its_profile_guards_and_stage_limits():
     template = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea"
     implement = (template / "references/implement.md").read_text(encoding="utf-8")
-    assert "{{P}}-verifier" in implement and "{{P}}-bug-auditor" in implement
-    assert "Max\n2 verify cycles" in implement or "Max 2 verify cycles" in " ".join(implement.split())
-    assert "Max 3 iterations" in " ".join(implement.split())
+    assert "{{P}}-bug-auditor" in implement and "spawn `{{P}}-verifier`" not in implement
+    assert "Max 2 looks by the checker" in " ".join(implement.split())
+    assert "Max 2 repair rounds from the checker" in " ".join(implement.split())
     assert "six implementer dispatches" in implement
     assert "Reviewers** table" in implement or "Reviewers table" in implement
     assert "In scope" in implement and "Follow-ups not filed" in implement

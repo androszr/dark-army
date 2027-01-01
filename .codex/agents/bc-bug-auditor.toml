@@ -1,5 +1,5 @@
 name = "bc-bug-auditor"
-description = "Read-only adversarial Dark Army reviewer that scores functional, requirement, and UX findings."
+description = "Read-only one checker of a Dark Army build: scores bugs, settles the promises, asks the installed-app questions."
 model = "gpt-6-luna"
 sandbox_mode = "read-only"
 model_reasoning_effort = "high"

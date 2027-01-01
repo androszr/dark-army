@@ -739,7 +739,8 @@ class ChiefMixin:
         stricter reading."""
         if self._handoff_holds(sid):
             return False
-        if not sid or sid in self._prompts_by_session():
+        if (not sid or sid in self._prompts_by_session()
+                or self._unheard_shown(sid)):
             return False
         if sid in self.__dict__.get("_rules_reopening", ()):
             # Cleared on old rules: that chat is being replaced.
@@ -991,6 +992,8 @@ class ChiefMixin:
             words = "on your hand-off"
         elif sid and sid in self._prompts_by_session():
             words = "waiting on a permission prompt"
+        elif sid and self._unheard_shown(sid):
+            words = "may be waiting for you"
         elif sid and self._delegate_limit_stopped(sid):
             words = "stopped on its usage limit"
         elif (sid not in self._session_states
@@ -2705,6 +2708,7 @@ class ChiefMixin:
                 "queued": queued,
                 "delivered": dict(state.get("delivered") or {}),
                 "stops_told": dict(state.get("stops_told") or {}),
+                "ask_rules_told": dict(state.get("ask_rules_told") or {}),
                 "told": {sid: list(ds) for sid, ds in
                          (state.get("told") or {}).items() if ds},
                 "coordinating": {cid: dict(rec) for cid, rec in
@@ -2770,6 +2774,7 @@ class ChiefMixin:
         state["delivered"] = got["delivered"]
         state["told"] = got["told"]
         state["stops_told"] = got["stops_told"]
+        state["ask_rules_told"] = got["ask_rules_told"]
         state["coordinating"] = got["coordinating"]
         state["cancelled"] = got["cancelled"]
         state["grants"] = got["grants"]
@@ -4549,7 +4554,8 @@ class ChiefMixin:
                     and not self._turn_parked_over(sid)):
                 continue
             if sid in self._prompts_by_session() or (
-                    self.__dict__.get("_questions") or {}).get(sid):
+                    self.__dict__.get("_questions") or {}).get(sid) \
+                    or self._unheard_shown(sid):
                 continue
             words = str(row.get("last_text") or "")
             turn = chief.report_digest(words)
@@ -6147,7 +6153,8 @@ class ChiefMixin:
                 continue
             if row is None:
                 continue
-            if (sid in self._prompts_by_session() or self._questions.get(sid)):
+            if (sid in self._prompts_by_session() or self._questions.get(sid)
+                    or self._unheard_shown(sid)):
                 # Stopped mid-turn on a prompt or a dialog: what it has written
                 # so far is not its report.
                 d["seen_working"] = True
@@ -6405,7 +6412,8 @@ class ChiefMixin:
                 row, bucket = self._chief_row(sid)
                 if row is None or self._turn_snagged(sid) or (
                         bucket == "running"
-                        and not self._turn_parked_over(sid)):
+                        and not self._turn_parked_over(sid)) \
+                        or self._unheard_shown(sid):
                     continue
                 words = str(row.get("last_text") or "")
                 if words == state["asked"].get(sid):

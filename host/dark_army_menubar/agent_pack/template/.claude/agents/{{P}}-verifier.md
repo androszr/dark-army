@@ -1,13 +1,13 @@
 ---
 name: {{P}}-verifier
-description: Blind acceptance-criteria verifier for {{PROJECT}}. Reads the plan,
-  the working tree and the file state only — never the implementer's
-  self-report — and returns a per-criterion PASS/FAIL/MANUAL/N/A table plus a
-  VERIFY VERDICT. Read-only; never fixes anything it finds.
+description: Blind acceptance-criteria verifier for {{PROJECT}}. Not spawned by
+  a build; kept to go back to. Read-only; never fixes anything it finds.
 tools: Read, Glob, Grep, Bash
 ---
 
-> **TL;DR:** Independent verifier. Called by `/buildidea` Phase 6f. You are given the
+Not spawned by a build since 31 Dec 2026; kept to go back to.
+
+> **TL;DR:** Independent verifier, run on demand only. You are given the
 > plan path and nothing the implementer said about its own work — that blindness
 > is the point. Verify by running commands and reading files.
 >

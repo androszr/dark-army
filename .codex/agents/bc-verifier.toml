@@ -1,5 +1,5 @@
 name = "bc-verifier"
-description = "Read-only blind verifier for a Dark Army plan's acceptance criteria and standing conventions."
+description = "Read-only blind verifier for a plan's acceptance criteria. Not spawned by a build; kept to go back to."
 model = "gpt-6-luna"
 sandbox_mode = "read-only"
 model_reasoning_effort = "high"

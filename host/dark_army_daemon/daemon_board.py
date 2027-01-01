@@ -4673,8 +4673,9 @@ class BoardVerbsMixin:
         was_late, rec["late"], rec["typed"] = rec["late"], False, True
         if was_late:
             await self._publish_board()
-        stopped = self._reconciled_categories().get(sid) in ("waiting",
-                                                             "sleeping")
+        stopped = (not self._unheard_shown(sid)
+                   and self._reconciled_categories().get(sid)
+                   in ("waiting", "sleeping"))
         has_channel = self._channel_for_session(sid) is not None
         sent_at = time.monotonic()
         try:
@@ -10206,6 +10207,8 @@ class BoardVerbsMixin:
         pid = self._typing_pid(sid)
         if not pid:
             return False, _D.CARD_MESSAGE_NO_PID_REFUSAL, "", False, ""
+        if self._unheard_shown(sid):
+            return False, _D.UNHEARD_ASK_REFUSAL, "", False, ""
         dropped: list = []
 
         def still_clear() -> bool:
@@ -10297,6 +10300,8 @@ class BoardVerbsMixin:
             return False, _D.CARD_MESSAGE_CODEX_REFUSAL
         if sid in self._prompts_by_session():
             return False, _D.PROMPT_BLOCKED_REFUSAL
+        if self._unheard_shown(sid):
+            return False, _D.UNHEARD_ASK_REFUSAL
         # The prompt gate's twin, and not a widening of it. An
         # `AskUserQuestion` dialog never reaches `_prompts_by_session()` — the
         # hook broker refuses to hold one, because the question flow owns that
@@ -17188,6 +17193,7 @@ class BoardVerbsMixin:
             if (self._reconciled_categories().get(session_id)
                     not in ("waiting", "sleeping")
                     or session_id in self._prompts_by_session()
+                    or self._unheard_shown(session_id)
                     or self._questions.get(session_id)
                     or self._pending_questions.get(session_id)):
                 return "busy"
@@ -17205,6 +17211,8 @@ class BoardVerbsMixin:
             ok, detail = await self._steer(
                 "goal_wake", session_id, {},
                 work=lambda: self._goal_wake_now(session_id, text))
+            if not ok and self._unheard_shown(session_id):
+                return "busy"                  # it showed while in the lane
             if not ok and detail == _D.TERMINAL_DRAFT_REFUSAL:
                 await self._goal_draft_waits(session_id, goal)
                 return "busy"
@@ -17304,6 +17312,7 @@ class BoardVerbsMixin:
             if (self._reconciled_categories().get(session_id)
                     not in ("waiting", "sleeping")
                     or session_id in self._prompts_by_session()
+                    or self._unheard_shown(session_id)
                     # Closing the tab would lose the person's unsent words.
                     or self._input_draft(session_id)):
                 return "busy"
@@ -17639,6 +17648,31 @@ class BoardVerbsMixin:
             return []
         return [n for n in names if n.endswith(suffixes)][:cap]
 
+    def _settings_texts(self, root: str) -> list:
+        """`[(file, settings)]` of the two settings files inside `root` and
+        the person's own, parsed; one that is missing, linked out of the root
+        or not an object is left out. Executor only."""
+        out = []
+        for label, path, base in (
+                (".claude/settings.json",
+                 os.path.join(root, ".claude", "settings.json"), root),
+                (".claude/settings.local.json",
+                 os.path.join(root, ".claude", "settings.local.json"), root),
+                ("~/.claude/settings.json",
+                 os.path.join(os.path.expanduser("~"), ".claude",
+                              "settings.json"), None)):
+            raw = self._hard_rules_read(path, base,
+                                        self._HARD_RULES_FILE_BYTES)
+            if raw is None:
+                continue
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                out.append((label, data))
+        return out
+
     def _measure_hard_rules(self, root: str) -> tuple:
         """`(summary, rows)` for one root's hard rules
         (`docs/goal-readiness.md`). **Blocking; executor only; never
@@ -17667,24 +17701,7 @@ class BoardVerbsMixin:
             ask: list = []
             hooks: list = []
             bypass = False
-            home = os.path.expanduser("~")
-            for label, path, base in (
-                    (".claude/settings.json",
-                     os.path.join(root, ".claude", "settings.json"), root),
-                    (".claude/settings.local.json",
-                     os.path.join(root, ".claude", "settings.local.json"),
-                     root),
-                    ("~/.claude/settings.json",
-                     os.path.join(home, ".claude", "settings.json"), None)):
-                raw = read(path, base, cap)
-                if raw is None:
-                    continue
-                try:
-                    data = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(data, dict):
-                    continue
+            for label, data in self._settings_texts(root):
                 perms = data.get("permissions")
                 perms = perms if isinstance(perms, dict) else {}
                 for key, into in (("deny", deny), ("ask", ask)):

@@ -2,7 +2,7 @@
  "steps": [
   {
    "step": "verify",
-   "verdict": "block"
+   "verdict": "pass"
   },
   {
    "step": "audit",
@@ -14,7 +14,7 @@
   },
   {
    "step": "verify",
-   "verdict": "block"
+   "verdict": "pass"
   },
   {
    "step": "audit",
@@ -26,15 +26,11 @@
   },
   {
    "step": "verify",
-   "verdict": "block"
+   "verdict": "pass"
   },
   {
    "step": "audit",
-   "verdict": "block"
-  },
-  {
-   "step": "repair",
-   "round": 3
+   "verdict": "pass"
   }
  ]
 }

@@ -104,7 +104,7 @@ def test_the_three_templates_carry_the_same_rule_and_example_lines():
     forms = {name: _form(name) for name in TEMPLATES}
     paragraphs = {paragraph for paragraph, _ in forms.values()}
     assert len(paragraphs) == 1
-    assert "the verifier judges `after` alone" in _folded(paragraphs.pop())
+    assert "`after` alone is judged" in _folded(paragraphs.pop())
     placeholders = {tuple(examples[1:]) for _, examples in forms.values()}
     assert placeholders == {(
         "- [ ] <`command`> — now: <what it prints today>; after: <what it must print>",

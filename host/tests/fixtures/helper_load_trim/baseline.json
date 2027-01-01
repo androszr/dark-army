@@ -1344,23 +1344,23 @@
   },
   "62676e5f6109": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "verify the plan blindly. Window open first (`exempt.py on`).",
-   "why": "the exemption-window sentence takes its short form"
+   "anchor": "spawn `bc-bug-auditor` (Phase 6.7), whatever it found",
+   "why": "31 Dec 2026, fewer reviews per card: the blind verifier is not spawned; the one checker is"
   },
   "19b73f2bbd57": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "then re-dispatch `bc-implementer` once every checker has answered, the FAIL list first in its `gaps`",
-   "why": "26 Dec 2026: one repair takes every checker's findings"
+   "anchor": "the one repair takes the **in-scope findings only** and the FAIL rows into its `gaps`",
+   "why": "31 Dec 2026, fewer reviews per card: a FAIL joins the one repair"
   },
   "3456c3e73ef8": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "`.claude/agents/bc-bug-auditor.md`. Window open first (`exempt.py on`).",
-   "why": "the exemption-window sentence takes its short form"
+   "anchor": "It must read `.claude/agents/bc-bug-auditor.md`, remain read-only, and verify the plan blindly.",
+   "why": "31 Dec 2026, fewer reviews per card: the one checker's spawn"
   },
   "c4f6ede25063": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "then the one repair takes the **in-scope findings only** into its `gaps`",
-   "why": "26 Dec 2026: one repair takes every checker's findings"
+   "anchor": "then the one repair takes the **in-scope findings only** and the FAIL rows into its `gaps`",
+   "why": "31 Dec 2026, fewer reviews per card: one repair takes every finding"
   },
   "c92daf598536": {
    "home": ".claude/skills/buildidea/references/implement-questions.md",
@@ -1369,13 +1369,13 @@
   },
   "e85e1d6b34e2": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "spawn `bc-integration-reviewer`. Window open first (`exempt.py on`).",
-   "why": "the exemption-window sentence takes its short form"
+   "anchor": "Nobody is spawned. `gate.sh lane` printed `integration:`",
+   "why": "31 Dec 2026, fewer reviews per card: no integration reviewer is spawned"
   },
   "f3773f0cb765": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "A `BLOCK` returns to `bc-implementer` from either door review; rerun affected verification and the blocking review after repair",
-   "why": "the BLOCK tail is one Door verdicts paragraph under Phases 6.7-6.9"
+   "anchor": "A `BLOCK` returns to `bc-implementer` from the door review; rerun affected verification and the blocking review after repair",
+   "why": "31 Dec 2026, fewer reviews per card: one door review"
   },
   "a0d687024909": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1384,8 +1384,8 @@
   },
   "99c07b3a4286": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "A `BLOCK` returns to `bc-implementer` from either door review; rerun affected verification and the blocking review after repair",
-   "why": "the BLOCK tail is one Door verdicts paragraph under Phases 6.7-6.9"
+   "anchor": "**This path grep is a floor, not a ceiling.** Both greps are mechanical",
+   "why": "31 Dec 2026, fewer reviews per card: unchanged but for the neighbours' names"
   },
   "98acba243427": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1448,8 +1448,8 @@
   },
   "458c1d0afd82": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "disk as a check file that passes the checker (`references/implement-check-file.md`)",
-   "why": "the dangling 'checker (below)' now names the on-demand file that holds the checker"
+   "anchor": "either `VERIFY VERDICT` was `PASS` or `PASS-WITH-MANUAL` and the checker",
+   "why": "31 Dec 2026, fewer reviews per card: the checker's verdict"
   },
   "9dd0b62a4d65": {
    "home": ".claude/skills/buildidea/references/common.md",
@@ -1468,8 +1468,8 @@
   },
   "3640b195c010": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "Then apply the `ITERATE` / `BLOCK` / out-of-scope filing rules already written on those phases, in the one repair",
-   "why": "26 Dec 2026: one repair takes every checker's findings"
+   "anchor": "**Wait for all, then one repair.** Every FAIL, in-scope finding and in-scope `BLOCK`",
+   "why": "31 Dec 2026, fewer reviews per card: one repair takes every finding"
   },
   "0e085271a616": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1513,18 +1513,18 @@
   },
   "1b35c0a47aa7": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "**One execution table per verifier pass, and no report crosses a role.** The rule is its brief's: one execution per identical command",
-   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the table rules live in bc-verifier.md; the reuse rule and the two passes stay here"
+   "anchor": "It runs the plan's acceptance commands and the standing checks",
+   "why": "31 Dec 2026, fewer reviews per card: promises.py is the execution table; nothing is reused across roles by hand"
   },
   "9ee2b7d85059": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10 once the verifier passes",
-   "why": "26 Dec 2026: the lane is read before the verifier is spawned"
+   "anchor": "**fast** → skips Phase 6.9 only; the checker always runs",
+   "why": "31 Dec 2026, fewer reviews per card: the fast lane skips only security"
   },
   "90798bc621d2": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "consume the door reviewers' results from the same panel (already spawned), or Phase 6.10 when neither door review ran",
-   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: a shipped panel now goes through the full run"
+   "anchor": "`SHIP` → consume the door's result, then Phase 6.10.",
+   "why": "31 Dec 2026, fewer reviews per card: one door reviewer"
   },
   "e4653bf1c6b4": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1558,13 +1558,13 @@
   },
   "d5c840abd7ae": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "each reads its own `.claude/agents/<role>.md` brief and all are read-only on a stable delta",
-   "why": "said once, on the panel; the triggers are the two phases' own"
+   "anchor": "Each reads its own `.claude/agents/<role>.md` brief and is read-only on a stable delta.",
+   "why": "31 Dec 2026, fewer reviews per card: said once, on the checker and the door"
   },
   "80fdebf23106": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "Three triggers, over this run's baseline delta: packaging (installing, hooks and the agent pack), saved data",
-   "why": "The path list moved to gate.sh alone; the section names the three triggers and the two floors."
+   "anchor": "that line is the checker's `installed`. When the diff does such work",
+   "why": "31 Dec 2026, fewer reviews per card: the integration floors feed the checker"
   },
   "de7f5f6e69be": {
    "home": ".claude/agents/bc-implementer.md",
@@ -1593,18 +1593,18 @@
   },
   "ee49030d0db0": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "Phases 6.7, 6.8 and 6.9 **together**, beside the verifier, next heading.",
-   "why": "26 Dec 2026: the panel opens beside the verifier"
+   "anchor": "**full** → Phase 6.9 too, beside the program.",
+   "why": "31 Dec 2026, fewer reviews per card: there is one door reviewer beside the program"
   },
   "f1e5a3d0abda": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "same message as the verifier, every reviewer that applies",
-   "why": "26 Dec 2026: the panel opens beside the verifier"
+   "anchor": "then start the program in the background and, when `security:` matches, spawn `bc-security-reviewer`",
+   "why": "31 Dec 2026, fewer reviews per card: security opens beside the program"
   },
   "71bfc7ffcf9d": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "**not every phone file**: a phone screen that draws a card is the verifier's to check",
-   "why": "the September history left, the rule stayed"
+   "anchor": "Two floors, both printed by `gate.sh lane` on its `security:` line",
+   "why": "31 Dec 2026, fewer reviews per card: there is no integration review to be independent of"
   },
   "6384b2e4388c": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1650,6 +1650,111 @@
    "home": "AGENTS.md",
    "anchor": "report a red test you did not cause, never work around it",
    "why": "shortened to make room for the pointer to the page on what a good test is"
+  },
+  "86c3cdd6b288": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "At every implementer spawn — the first, a repair, a security `BLOCK` repair",
+   "why": "31 Dec 2026, fewer reviews per card: repairs replace verify cycles and audit iterations"
+  },
+  "7900d728afc0": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "`PASS` / `PASS-WITH-MANUAL` → surface MANUAL items to the user as a checklist",
+   "why": "31 Dec 2026, fewer reviews per card: the promises' verdict no longer leads to a panel"
+  },
+  "ca8961a412b1": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "criterion `(success criterion)` — the person's own test of the work, carried in from the card's `Objective:` block — the checker adds one row",
+   "why": "31 Dec 2026, fewer reviews per card: the checker reports the row"
+  },
+  "58852f42cb0e": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "The implementer's test execution is not independent verification.",
+   "why": "31 Dec 2026, fewer reviews per card: independence comes from the program and the one checker"
+  },
+  "71d1887b6a59": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "Show the **bc-bug-auditor** banner (`banners/bugauditor.txt`), then spawn",
+   "why": "31 Dec 2026, fewer reviews per card: the checker is spawned by its own phase"
+  },
+  "a2802129344c": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "Nobody is spawned. `gate.sh lane` printed `integration:`",
+   "why": "31 Dec 2026, fewer reviews per card: no integration reviewer is spawned"
+  },
+  "6b4ee8c8aa12": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "spawn `bc-security-reviewer`. Window open first (`exempt.py on`).",
+   "why": "31 Dec 2026, fewer reviews per card: security is stated in Phase 6.9"
+  },
+  "9d38945037b8": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "the checker in particular exists to have never seen the implementer's account",
+   "why": "31 Dec 2026, fewer reviews per card: the checker is the blind role"
+  },
+  "b07879f4d228": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "verification, repair, bug audit, security review and handoff with their results.",
+   "why": "31 Dec 2026, fewer reviews per card: integration review is no longer a stage"
+  },
+  "87ead5412444": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "Implement mode requires `bc-implementer` and `bc-bug-auditor`, plus `bc-security-reviewer` whenever the accepted plan reaches its floor.",
+   "why": "31 Dec 2026, fewer reviews per card: two required roles"
+  },
+  "c198f5954f2d": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "`iteration` and, from iteration 2, `filed_followups` for the checker",
+   "why": "31 Dec 2026, fewer reviews per card: the checker is named"
+  },
+  "59eb9bdf37a5": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "**The checker's packet omits the implementer's report, every claimed pass result and every interpreted summary, entirely.**",
+   "why": "31 Dec 2026, fewer reviews per card: blindness moves with the job"
+  },
+  "7ddb3d24200a": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "checker's iteration 2 delta mode still includes plausible regressions",
+   "why": "31 Dec 2026, fewer reviews per card: the checker is named"
+  },
+  "03b11eb23179": {
+   "home": ".agents/skills/buildidea/SKILL.md",
+   "anchor": "Plan, implement, check, and audit a non-trivial Dark Army change",
+   "why": "31 Dec 2026, fewer reviews per card: no verify agent"
+  },
+  "b86cbbe81775": {
+   "home": ".agents/skills/buildidea/SKILL.md",
+   "anchor": "| `bc-bug-auditor` | — | `bugauditor.txt` | Phase 6.7 |",
+   "why": "31 Dec 2026, fewer reviews per card: the two unused banner rows left"
+  },
+  "e01e7ab0824f": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "reviewer `BLOCK`, a `FAIL` or an `ITERATE` runs",
+   "why": "31 Dec 2026, fewer reviews per card: the verdicts have new names"
+  },
+  "22ce8413dc07": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "- plan path and the checker's verdicts; never rewrite the accepted acceptance criteria",
+   "why": "31 Dec 2026, fewer reviews per card: the checker is named"
+  },
+  "ae11ecf53ec9": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "- any WARN or NOTE the security reviewer left",
+   "why": "31 Dec 2026, fewer reviews per card: one door reviewer"
+  },
+  "f4b0ba28cd8e": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "the checker's `Success criterion` row, in one plain sentence",
+   "why": "31 Dec 2026, fewer reviews per card: the checker reports the row"
+  },
+  "935aa0a897ee": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "returned `SHIP`, or every fault of repair 2 is `PROVEN` with no new `FAIL`",
+   "why": "31 Dec 2026, fewer reviews per card: no known fault closes as Done"
+  },
+  "192ea9cca342": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "- no security reviewer returned `BLOCK`\n- no required capability or review remains incomplete",
+   "why": "31 Dec 2026, fewer reviews per card: one door reviewer"
   }
  }
 }

@@ -211,6 +211,14 @@ def test_waiting_escalates_with_the_hours(idle, expected):
     assert got == expected
 
 
+def test_a_guessed_wait_says_may_be():
+    found = sg.evaluate_agent(
+        entry(idle_seconds=31 * 60, maybe_waiting=True), "waiting")
+    signal = by_rule(found, "waiting")
+    assert "may be waiting for you for 31m" in signal.text
+    assert signal.severity == sg.WARN
+
+
 def test_a_long_session_with_no_statusline_says_so_once():
     found = sg.evaluate_agent(
         entry(stats={"duration_seconds": 1200}), "running")

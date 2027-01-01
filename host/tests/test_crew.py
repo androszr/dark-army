@@ -30,7 +30,8 @@ def test_the_seventh_agent_exists_and_writes_nothing():
 def test_the_skill_spawn_table_names_only_the_chief_of_staff_face():
     text = SKILL.read_text()
     rows = re.findall(r"^\| `(bc-[a-z-]+)` \| ([^|]+?) \|", text, re.M)
-    assert {r for r, _ in rows} == set(crew.ROLES) - {"bc-card-preparer"}
+    assert {r for r, _ in rows} == set(crew.ROLES) - {
+        "bc-card-preparer", "bc-verifier", "bc-integration-reviewer"}
     for role, face in rows:
         if role == "bc-planner":
             assert "Overwatch" in face and "chief of staff" in face

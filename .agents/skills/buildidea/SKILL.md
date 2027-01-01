@@ -1,7 +1,7 @@
 ---
 name: buildidea
 description: >-
-  Plan, implement, verify, and audit a non-trivial Dark Army change with a
+  Plan, implement, check, and audit a non-trivial Dark Army change with a
   board handoff between planning and implementation. An existing Plan path or
   /buildidea implement enters implement mode directly. Skip explanation-only work,
   tiny edits, releases, and installation alone.
@@ -65,9 +65,7 @@ A card's leftover idea is not a brief to re-plan. If the prompt names an existin
    | — (skill start) | — | `intro.txt` | Phase 0 |
    | `bc-planner` | Overwatch (Cipher's alter ego — chief of staff) | `planner.txt` | Phase 3 |
    | `bc-implementer` | — | `implementer.txt` | Phase 6 |
-   | `bc-verifier` | — | `verifier.txt` | Phase 6f |
    | `bc-bug-auditor` | — | `bugauditor.txt` | Phase 6.7 |
-   | `bc-integration-reviewer` | — | `integration.txt` | Phase 6.8 |
    | `bc-security-reviewer` | — | `security.txt` | Phase 6.9 |
 
 3. Re-dispatches announce the role and repair. Cache an unchanged banner after

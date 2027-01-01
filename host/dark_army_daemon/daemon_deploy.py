@@ -1186,6 +1186,7 @@ class DeployVerbsMixin:
             # own answer, its prompt hook not yet in).
             if (self._chief_row(sid)[1] != "waiting"
                     or self._reconciled_categories().get(sid) != "waiting"
+                    or self._unheard_shown(sid)
                     or sid in self._typed_unconfirmed):
                 return "", "", DEPLOY_NOT_ASKING_REFUSAL
             return handle, sid, ""

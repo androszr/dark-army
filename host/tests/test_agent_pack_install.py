@@ -118,7 +118,7 @@ def test_handwritten_context_is_left_whole(tmp_path, monkeypatch):
     root.mkdir()
     (root / "docs").mkdir()
     (root / "docs" / "context.md").write_text(
-        "# Architecture\nkeep this paragraph\n", encoding="utf-8")
+        "# Architecture\nkeep this paragraph\n**Only these paths:** `bc-security-reviewer`\n", encoding="utf-8")
     monkeypatch.setattr(
         "dark_army_daemon.paths.AGENT_PACK_PATH",
         tmp_path / "agent-pack.json",
@@ -129,7 +129,7 @@ def test_handwritten_context_is_left_whole(tmp_path, monkeypatch):
     assert ok, detail
     text = (root / "docs" / "context.md").read_text(encoding="utf-8")
     # A context with no markers is the project's own page: never spliced.
-    assert text == "# Architecture\nkeep this paragraph\n"
+    assert text == "# Architecture\nkeep this paragraph\n**Only these paths:** `bc-security-reviewer`\n"
 
 
 def test_dotdot_and_absolute_keys_are_refused():
@@ -633,7 +633,8 @@ def test_a_resync_adds_the_guard_rows_once_and_keeps_the_projects_deny(
     root = tmp_path / "proj"
     (root / ".claude").mkdir(parents=True)
     (root / ".claude" / "settings.json").write_text(json.dumps({
-        "permissions": {"allow": [], "deny": ["Bash(git push:*)"]},
+        "permissions": {"allow": [], "deny": ["Bash(git push:*)"],
+                        "ask": ["Bash(*tests_first.py *)"]},
     }))
     monkeypatch.setattr("dark_army_daemon.paths.AGENT_PACK_PATH",
                         tmp_path / "agent-pack.json")
@@ -644,6 +645,8 @@ def test_a_resync_adds_the_guard_rows_once_and_keeps_the_projects_deny(
         assert ok, detail
     deny = json.loads(
         (root / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+    assert ("1 permission rule also stops reading: tests_first.py"
+            in pack_ledger.entry(folder)["last_result"])
     assert deny[0] == "Bash(git push:*)"
     assert deny.count("Read(**/.dark-army/key)") == 1
     assert deny.count("Read(~/.dark-army/api-token)") == 1

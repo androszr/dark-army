@@ -780,7 +780,7 @@ on Chat, is one value for both places and is never written to disk.
 
 ## The chat holds still under a reader (22 Dec 2026)
 
-Scrolled up, the window is held at the first drawn bubble (`CommChat.firstShown(bubbles:shown:heldFrom:)`) and `CommPlaceKeeper` keeps the topmost visible
+The window is the last hour or so, or what **Load more** asked for (`docs/comm-composer.md`, *Load more*). Scrolled up, it is held at the first drawn bubble (`CommChat.firstShown(bubbles:shown:heldFrom:)`) and `CommPlaceKeeper` keeps the topmost visible
 message at its height on screen through any layout change, a bar or a queued question above included, by moving the chat's own scroll just before the frame is
 committed. Where the end comes to them (room opening below), the scroll view may take its new size after the geometry has reported it, so the arrival waits for
 those sizes (`CommPlaceKeeper.whenSettled`) and is dropped when the end is still out of reach at them, when they scroll, or on a release. That arrival is only

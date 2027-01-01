@@ -69,7 +69,7 @@ reads as no note; a person's or launch turn drops it. A card's review session (`
 
 **The rule is the inbox's**, in three copies (`needs_you.entries`, `Inbox.items`, `PhoneInbox.items`) held equal by one table, `host/tests/fixtures/needs_you_cases.json`. A new kind of entry starts there. In order:
 
-1. A **session row** in `running`, `waiting` or `sleeping` is an entry when it is in `waiting`, holds an open permission prompt or has a *published* notification card (`admits`). A question decides the kind and admits nothing by itself, so a row whose question is with a Lead (`with_who`) is not counted; a finished or abandoned row never is. A row with open permission prompts is **one `permission` entry per prompt**, not one per row: two questions are two entries, ordered by kind, title, the time each was asked (`asked_at`) and id.
+1. A **session row** in `running`, `waiting` or `sleeping` is an entry when it is in `waiting`, holds an open permission prompt or has a *published* notification card (`admits`). A question decides the kind and admits nothing by itself, so a row whose question is with a Lead (`with_who`) is not counted; a finished or abandoned row never is. A row with a guessed question (*A question Dark Army never heard of*, below) is in `waiting`, so it counts like any other. A row with open permission prompts is **one `permission` entry per prompt**, not one per row: two questions are two entries, ordered by kind, title, the time each was asked (`asked_at`) and id.
 2. A **staff row** (the Chief Agent, a Lead, the Delivery Agent, the Scout Agent, Support: `origin_by == "mission"` or a Lead tab's session) needs an open prompt, a question on screen or in its last words, or a failed turn (`live_activity.asked`). A question in words raises no card and no sound (*Lead Agents' every reply is quiet*, below), but `_staff_asks` files its row under `waiting` with the reason `question`, so every surface counts it, and it is not evicted, until somebody types. Only an outright question does it (`session_stats.asks_outright`: a marker, a question mark or a sentence that opens by asking for an answer, such as "Tell me which one"), never an asking phrase ("needs you", "please") or an order alone, never another language alone. A block headed for the Chief Agent in either form (`Question for the Chief Agent:`, `For the Chief Agent to settle:`) raises none: it and what follows are not read, and a question standing before it is still the person's. A chat that has only finished talking blocks nobody. Its entry has no project: it is not work on Dark Army's own checkout.
 3. A **permission whose agent has no row** is an entry, one per prompt: each still blocks that agent.
 4. A review run in `picks` or `done` stands for its own stopped terminal.
@@ -79,6 +79,18 @@ reads as no note; a person's or launch turn drops it. A card's review session (`
 A proposed setting is on the Mac alone: it is in `count` and in `mac_only`, and the phone's page says "1 more waits on your Mac". Questions in the Chief Agent's queue are not counted; they have their own number.
 
 **The section holds numbers and project names only**: `available`, `count`, `mac_only`, `projects` (`name`, `count`). `available` is false until the first agents push. While counting fails it is false again (logged once): each app then counts its own list and the menu bar shows the waiting agents, never an old number. `_notify_observers` books one count after a burst of agents, notification, board or activity pushes (`_needs_you_moved`), and an observer hears it only when it moved. The window's list drops an entry the moment it is answered or dismissed and the number follows with the next frame. When the number is back at zero, `needs_you_cleared` says for how long and what held it (`test_needs_you.py`, `test_phone_inbox.py`, `NeedsYouTests`).
+
+## A question Dark Army never heard of
+
+A permission question whose hook never reached Dark Army leaves the session looking busy for hours. `unheard_ask.py` (pure) and `BobDaemon` (`_tag_unheard_asks` on the executor, `_apply_unheard_asks` on the loop) guess it and word it as a guess: *may be waiting for you*. It is a net under the other cards, never a second way to list a question.
+
+**A row is looked at only where** it is Claude's and not in the background or finished; Claude Code's record (`~/.claude/sessions/<pid>.json`) says `status: waiting` and `waitingFor: "permission prompt"` for the row's own pid; its state is not `waiting` or `error`; and it has no card, permission row or question. No other word of `waitingFor` counts. Then the harness must be older than the record's `statusUpdatedAt`, the open calls of its transcript and of each helper's (at most 64) are read, and its direct children.
+
+**A thread is judged whole.** The commands of one message run in turn, so a thread with any program is working: a child holding one of its commands, or one tied to no open command and at least 10 s old. A child that started before the thread's oldest open call, `caffeinate`, a `dark-army-` helper and a child running another thread's command say nothing. `Agent`, `AskUserQuestion` and background calls are no step.
+
+**Shown** once the command and the record have stood 180 s, at two looks at least 10 s apart. The row is then in `waiting` with `maybe_waiting`, `waiting_reason: question`, no `reply_options` and the sentence in `last_summary` (both apps draw that first; no change to either). `_question_open` is true, so Dark Army types nothing into the terminal and offers no close or line; `_held_ask` stays empty, so nothing is ever answered through it. No restart waits for it. The half-hour `waiting` signal says "may be".
+
+**It leaves** at the first look that finds a program, a result, a listed question or a record that moved on, and when the session ends; a look that cannot read keeps it 30 s. Any doubt shows nothing. Memory only: state, wait log and `sessions.json` are untouched, and a restart works it out again. Each departure is one `unheard_ask_ended`.
 
 ## Special events
 
@@ -182,7 +194,8 @@ The transcript's own endings (`session_stats._ask_ending`: the result, an error 
 **A finished card's agent that asks nothing is quiet** (`_done_and_unasked`):
 a Claude `card-start` session whose card is in Done, with no unfinished bound
 card, error, open prompt or question, no `turn_asked` or `ask` closing, and a
-standing closing message that reads, and `asks_person` false with
+standing closing message that reads (a notice that woke nobody is walked past,
+`docs/chief-agent.md`, *How the last message is found*), and `asks_person` false with
 `closing_match` empty or `risky`. Unreadable words, or a released held turn
 whose helper or command never reported (`_held_cause`), call the person.
 

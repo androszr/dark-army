@@ -99,7 +99,7 @@ any of this.
 | Skill | What it does | Ends with |
 |---|---|---|
 | `/buildidea <idea>` | interview → plan → preflight → Backlog card → `--plan` close-out | a card, no question |
-| `/buildidea implement <plan>` | implement → blind verify → bug scan → domain review → handoff | the `## Work done` report |
+| `/buildidea implement <plan>` | implement → the promises → one checker → domain review → handoff | the `## Work done` report |
 | `/review [sha \| #pr \| branch]` | graph-aware graded review in plain language | a verdict, offered cards |
 | `/security-audit [scope]` | Cloudflare's audit — guidance by default, six phases on an explicit full-audit request; Dark Army's rules in the skill's `SKILL.md` | findings, offered cards |
 | `/analytics [audit \| check \| pull]` | the event catalogue, its check against the code, and real usage numbers from PostHog | a catalogue, `OK`, or a table |
@@ -113,13 +113,13 @@ and `.grok/agents/` hold generated shims that point at them.
 
 ## The agents
 
-Five roles, prefixed `{{P}}-`, each a markdown brief under `.claude/agents/`:
-planner, implementer, verifier, bug-auditor, and one or more domain reviewers
+Roles, prefixed `{{P}}-`, each a markdown brief under `.claude/agents/`:
+planner, implementer, bug-auditor (the one checker of a build), and the domain
+reviewers
 named in the Reviewers table of `docs/context.md`. A brief carries a `model:`
 line where Dark Army's Agent models setting names one; otherwise it inherits
-the session's default. The verifier is **blind** — it is never
-shown the implementer's report — and the read-only roles (verifier, auditor,
-reviewers) never edit a file.
+the session's default. The checker is **blind** — it is never shown the
+implementer's report — and the read-only roles (checker, reviewers) never edit a file.
 
 ## Non-negotiables
 

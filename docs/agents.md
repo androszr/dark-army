@@ -19,14 +19,13 @@ In the order they take their turn.
 | `bc-card-preparer` | — | Drafts a board card — title, summary, goal and instructions — from a sentence you type. | When somebody presses Prepare on the board. | No |
 | `bc-planner` | Overwatch (Cipher's alter ego — chief of staff) | Turns an idea into a written plan a person can read and approve. | First, before anything is built (`/buildidea` Phase 3), and again on `iterate` (Phase 5). | One new file under `plans/`, and nothing else |
 | `bc-implementer` | — | Builds an approved plan, then runs the tests and the lint. | When somebody presses Start (`/buildidea` Phase 6). | Yes — source, tests and docs. Never commits or pushes |
-| `bc-verifier` | — | Answers *did it do what the plan said*, one promise at a time, without reading the builder's own account of it. | Straight after the build (`/buildidea` Phase 6f). | No |
-| `bc-bug-auditor` | — | Answers *is it broken in a way the plan never mentioned*, in the code that just changed, and says of each finding whether it is inside the plan's scope. | Beside the promises check (`/buildidea` Phase 6.7). | No |
-| `bc-integration-reviewer` | — | Answers *does it survive being installed* — as a real app, not only in the test suite. | Before release (`/buildidea` Phase 6.8), when packaging, saved data or a press that ends or deletes something changed, and on demand via `/integration-pass`. | No |
+| `bc-verifier` | — | Answers *did it do what the plan said*, one promise at a time. Kept to go back to: no build spawns it. | On demand only. | No |
+| `bc-bug-auditor` | — | The one checker: settles what the promises program could not, looks for bugs the plan never mentioned, and asks whether it survives being installed. | After `promises.py` (`/buildidea` Phase 6.7), and once more after a repair it stopped. | No |
+| `bc-integration-reviewer` | — | Answers *does it survive being installed* — as a real app, not only in the test suite. | No build spawns it: the one checker reads its brief. On demand via `/integration-pass`. | No |
 | `bc-security-reviewer` | — | Answers *can something outside get in* — the phone, pairing, enrolment, and the secrets the app must never hand out. | Before release (`/buildidea` Phase 6.9) when the change touches a door into the app, and on demand. | No |
 
-The four checkers each answer a **different** question, and the four questions
-are what separates them. A finding that belongs to one of the others is that
-one's to report.
+A build has one checker, and a security reviewer on its floor. A program,
+`promises.py`, runs the plan's acceptance commands and the standing checks.
 
 ## Findings outside the plan
 
@@ -67,7 +66,7 @@ in Dark Army's own checkout and in every project with the agent pack (the same
   skill, brief, hook or helper gets in its way (`docs/agent-issues.md`,
   *Papercuts*).
 - **Findings become rules.** A bug-auditor FUNC blocker marked `In scope: yes`,
-  or an in-scope integration or security `BLOCK`, ends with the test that
+  or an in-scope security `BLOCK`, ends with the test that
   would have caught it, reported `RULE: <#> => <test id | path:line>`. Only
   agent behaviour no test can observe may take a brief or doc line instead,
   offset in the same file because brief bytes are budgeted. `loop.py close
@@ -86,7 +85,7 @@ included), `project` (the project's main checkout; the retrospective reads only
 its own project's rows), `card`, `plan`, `dispatches`
 (count per reason), `gate_attempts`, `gate_seconds`
 (`{gate: {cpu, wall, runs}}`), `pre_existing`, `in_flight`, `verify`,
-`audit`, `integration`, `security`, `closed`, `check_file`, `friction`
+`audit`, `integration` (older cards only), `security`, `closed`, `check_file`, `friction`
 (`title`, `status`), `rules` (`finding`, `rule`, `ok`), `failed_tests`
 (`{gate: [ids]}`, every id seen red in the run's attempt ledger, at most 200
 a gate and 300 characters an id, with `failed_tests_dropped` when ids were
@@ -111,8 +110,8 @@ machine-wide.
 `.claude/skills/buildidea/step-map.json`: four modes (`plan`, `plan-batch`,
 `implement`, `implement-batch`), each a list of steps of one of four kinds
 (`script`, `judgment`, `review`, `person`), every outcome naming the step it
-leads to and the prose phrase it transcribes, and the caps (two verify
-cycles, three audit iterations, six implementer dispatches, two preflight
+leads to and the prose phrase it transcribes, and the caps (two looks by
+the checker, two repair rounds, six implementer dispatches, two preflight
 rounds). An implement run has one full test run (`full_run`) between its last
 review and the handoff. It is **advisory**: the references stay in charge, no run is told to
 obey the map, and where the two disagree the prose wins and
@@ -128,9 +127,8 @@ coverage, so a branch written as an ordinary sentence is caught only through
 its cap or table row), `check --path <file>` (a run's recorded path is a legal
 walk, with `inferred:` lines where a person step the run passed through is not
 recorded) and `next --mode <mode> [--path <file>]` (what comes next; says
-`unstated` where the instructions name no next step, as after the third audit
-round). The six recorded step ids (`preflight`, `verify`, `audit`,
-`integration`, `security`, `repair`) and the verdicts (`pass`, `warn`,
+`unstated` where the instructions name no next step). The five recorded step ids (`preflight`, `verify`, `audit`,
+`security`, `repair`; `integration` only on older cards) and the verdicts (`pass`, `warn`,
 `block`, `skipped`) are the vocabulary of the run path the board records for
 a card.
 
@@ -149,14 +147,14 @@ which saves a record in the run's scratch (`tests-first.json`): the tests and,
 where the runner prints names, which failed, which were already green and which
 never ran. A collection, import or compile error is *never ran*, not red. `check`
 says `CHANGED SINCE` when a test was edited after the record. A plan with nothing
-testable says so with `none`. The verifier runs `check`, re-runs the tests
-itself and reports one line,
+testable says so with `none`. `promises.py` runs `check` and the checker
+quotes one line,
 `Tests first: RED BEFORE / NEVER RAN / NOT FIRST / NOT RECORDED / NONE / INHERITED`,
 that never fails the run. It is the author's report, never a gate. `INHERITED`: the card was started again and an earlier run had
 left its product files, so no test can be shown to have failed before them. A finished card lists its tests first.
 
 **Test proof.** The standard is `.claude/skills/buildidea/references/good-tests.md`
-(shipped with the pack). The author of a test never proves it: the verifier does,
+(shipped with the pack). The author of a test never proves it: the checker does,
 with `.claude/skills/buildidea/proof.py`, in throwaway copies holding only what
 git lists. A Python test whose only change is rows taken out of its table (how
 the test budget is paid) is not one of them. `before` runs the card's test files against the code as it was;
@@ -168,16 +166,37 @@ A test that reads source text is never proven by a red before: it needs one
 mistake that turns it red and one harmless change that leaves it green. A
 repaired or removed weak test stays counted (`first_weak`, and every planted
 mistake in `mistakes`, `caught` and `survived`). A
-`WEAK` test fails the first verify pass once; after that it is left to the
+`WEAK` test fails the first check once; after that it is left to the
 review, which reads new tests first. `NOT PROVEN` fails nothing.
 
+**It starts only test commands it knows** (`known_command`), judged by the last
+part of the program's path: `pytest`, `python -m pytest` or `-m unittest`,
+`swift test` or `swift build`, `cargo test`, `blood test`, `xcodebuild test`,
+`node --test` (with no code on the command line), `vitest`, and `npm`, `pnpm`
+or `yarn test`. A shell, a script or anything with a launcher in front is
+`REFUSED` and nothing runs: name the runner itself. A project whose gate is a
+shell script names the runner inside it.
+
 The copy is sealed with `sandbox-exec`: it writes only inside itself, talks only
-to this Mac, and reads no key: not the person's private folders and not the
-checkout's own `.dark-army`, `.bob-companion` or `.env*` files. Dark Army's
-checkout uses `tools/fault_box.py` (the helper adds the checkout's own refusals
-to its profile) while that file is unchanged; a card that changed it gets
-`no_build`, never a weaker seal. A project without one gets a shorter profile
-with the same refusals. The helper proves only the checkout it sits in. It sits under the
+to this Mac, and reads neither the project's data folder in the home folder
+(`~/.<folder name>`) nor the checkout's own `.dark-army`, `.bob-companion` or
+`.env*` files. Which of the person's private folders it is refused depends on
+the seal. The helper's own shorter profile refuses a list (`PRIVATE_HOME`).
+Dark Army's `tools/fault_box.py` refuses only the folders it names itself (Dark
+Army's, the agents', SSH, the keychains and `~/.claude*`), so there `~/.config/gh`
+or `~/.fly`, say, can still be read. It opens no USB
+device or serial port, reaches no phone-tool server and starts no flashing tool
+(`adb`, `fastboot`, `mtk` and their kin). The USB doors are refused by Apple's
+class names, and an unknown name refuses nothing, so a new macOS needs them
+checked (`ioclasscount`). `CLAUDECODE` is passed on, so a tool can still tell an
+assistant started it. Dark Army's checkout uses `tools/fault_box.py` (the helper
+adds these refusals to its profile) while that file and `tools/suite_lock.py`
+are what `main` holds; a card that changed them gets `no_build`, never a weaker
+seal. A compiled run waits in the queue unsealed, so there a card that changed
+anything the queue can load or start gets `no_build` too: anything under
+`tools/`, `host/dark_army_daemon/machine_link.py` and `machine_projects.py`, and
+`gate.sh`. A project without a fault box gets the shorter profile. The helper
+proves only the checkout it sits in. It sits under the
 run's scratch folder when that path is short enough for a test's socket, else in
 the system's short temporary folder, and is removed after each run. Blood's cache
 is put beside the copied tree, because Blood refuses one inside it. **The Mac
@@ -187,8 +206,27 @@ figure for them is claimed. The iPhone simulator cannot be sealed: only an
 `xcodebuild test` of a fixed shape runs, in the copy, through the copy's own
 `gate.sh simulator`, never planted in code that sends, deletes, stops, signs or
 pairs, only in an app `.swift` source, and not at all on a card that changed the
-project file, a scheme or a package manifest. That run builds and runs the
-card's own code unsealed. Fast tracks and the Delivery Agent's repairs have no second agent and no
+project file, a scheme or a package manifest, or changed `gate.sh`, each
+measured from where the card left `main`. The copy's own `gate.sh` and build
+files are compared with it again before the copy first runs, so a patch of the
+caller's cannot change or add one. A build file is every file inside a
+`*.xcodeproj` or `*.xcworkspace` folder, anything else of such a name, and `.pbxproj`, `.xcscheme`,
+`.xcconfig`, `.xctestplan`, `Package.swift` and `Package.resolved` wherever they
+sit, in any case of letters. A linked folder refuses the run, except the copy's
+own link to the checkout's installed `.venv` or `node_modules`, and the run
+folder, the project and the workspace must be folders of the copy's own, not
+reached through a link or inside an installed one. That run builds and runs the card's own code
+unsealed.
+
+**Accepted limits.** An edited `proof.py` or `tests_first.py` still runs under
+the same permission row, without a question. Code committed straight onto
+`main`, or a `main` moved by hand, counts as reviewed. A renamed flashing tool,
+or one run as `python …/mtk.py`, passes the name rule; the USB rule is what
+stops it. No real device has been refused: the rule's form is tried on a
+harmless part of the Mac. Any accepted test may itself start programs, so the
+seal is the wall, not the list of runners.
+
+Fast tracks and the Delivery Agent's repairs have no second agent and no
 proof.
 
 ## Area leads and banners

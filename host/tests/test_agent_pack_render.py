@@ -720,6 +720,7 @@ def test_the_tests_first_helper_renders_mirrors_and_is_allowed(profile):
     originals = {
         "tests_first.py": (_REPO / "host/dark_army_daemon/tests_first.py").read_bytes(),
         "proof.py": (_REPO / own / "proof.py").read_bytes(),
+        "ask_rows.py": (_REPO / "host/dark_army_daemon/ask_rows.py").read_bytes(),
         "references/good-tests.md":
             (_REPO / own / "references/good-tests.md").read_bytes()}
     keys = {tree + name: name for name in originals
@@ -729,7 +730,8 @@ def test_the_tests_first_helper_renders_mirrors_and_is_allowed(profile):
     assert not set(keys) & set(pack_render.executable_keys(mapping))
     rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
     assert {"Bash(python3 .claude/skills/buildidea/tests_first.py:*)",
-            "Bash(python3 .claude/skills/buildidea/proof.py:*)"} <= set(rows)
+            "Bash(python3 .claude/skills/buildidea/proof.py:*)",
+            "Bash(python3 .claude/skills/buildidea/ask_rows.py:*)"} <= set(rows)
     assert len(originals["references/good-tests.md"]) <= 2000
 
 
@@ -902,10 +904,11 @@ def test_effort_pin_toml_effort_replaces_inserts_and_removes():
 
 def test_template_loop_is_the_repo_helper():
     template = (_REPO / "host" / "dark_army_menubar" / "agent_pack" / "template"
-                / ".claude" / "skills" / "buildidea" / "loop.py")
-    repo = _REPO / ".claude" / "skills" / "buildidea" / "loop.py"
-    assert template.read_bytes() == repo.read_bytes(), (
-        "copy .claude/skills/buildidea/loop.py over the template's loop.py")
+                / ".claude" / "skills" / "buildidea")
+    repo = _REPO / ".claude" / "skills" / "buildidea"
+    for name in ("loop.py", "promises.py"):
+        assert (template / name).read_bytes() == (repo / name).read_bytes(), (
+            "copy .claude/skills/buildidea/%s over the template's" % name)
 
 
 @pytest.mark.parametrize("profile", pack_render.PROFILES)
@@ -920,6 +923,12 @@ def test_the_loop_helper_renders_mirrors_and_is_allowed(profile):
         assert key not in pack_render.executable_keys(mapping), key
     rows = pack_render.settings_allow_rows(mapping[pack_render.SETTINGS_KEY])
     assert "Bash(python3 .claude/skills/buildidea/loop.py:*)" in rows
+    # The promises runner ships the same way, with no allow row (like gate.sh run).
+    for key in (".claude/skills/buildidea/promises.py",
+                ".agents/skills/buildidea/promises.py"):
+        assert mapping[key] == (_REPO / ".claude/skills/buildidea/promises.py"
+                                ).read_bytes(), key
+        assert key not in pack_render.executable_keys(mapping), key
 
 
 def test_shipped_manifest_lists_the_real_pack_by_name(tmp_path):

@@ -262,9 +262,7 @@ def test_a_hand_off_with_no_numbering_has_a_body_alone():
     assert got["tasks"] == [] and got["body"] == "Look at v1.2 please"
     many = " ".join(f"{i}. step {i}." for i in range(1, 30))
     assert len(shape("user", chief.delegation_text("mission", many))["tasks"]) == 12
-
-
-def test_a_hand_off_title_is_clipped():
+    # A long title is clipped.
     got = shape("user", chief.delegation_text("mission", "x" * 400))
     assert len(got["title"]) <= 120
 

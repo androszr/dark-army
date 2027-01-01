@@ -28,11 +28,11 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 - `ledger` — the absolute path of `$SCRATCH/ship-attempts.json`, the run's
   attempt ledger (`## Attempt ledger` below)
 - `dispatch` — this dispatch's ordinal in the run: 1 for the first, counting
-  verify re-dispatches, audit iterations and domain-review `BLOCK` repairs
+  repair rounds and domain-review `BLOCK` repairs
   together
 - (optional) `partner` — `on` or `off` (absent is off): the card's *Run with a
   partner* switch, from the opening prompt's `Partner: on` line
-- (re-dispatch only) `gaps` — verifier FAILs, bug-auditor or domain-reviewer
+- (re-dispatch only) `gaps` — checker FAILs and findings, or domain-reviewer
   findings: the concrete unresolved findings and the changed delta, never a
   reviewer's prose in full
 
@@ -55,6 +55,10 @@ tools: Read, Write, Edit, Glob, Grep, Bash
    sharpen them. A plan with nothing a test can check gets `tests_first.py none
    --scratch "$SCRATCH" --reason '…'`. On a re-dispatch the record exists and is
    never redone. It is not a gate and never runs once product code exists.
+   **Proof first.** When `gaps` names `PROOF: <#> => <command>` (the second
+   repair), run `python3 .claude/skills/buildidea/promises.py proof --scratch
+   "$SCRATCH" --fault <#> -- '<command>'`, the command quoted, before the fix (red) and after it
+   (green), and report each answer. Nobody looks a third time.
 4. Implement every step in order. Keep to the plan's scope: if you discover work
    the plan missed, do it only if it is required for the plan's own acceptance
    criteria to pass — otherwise list it under `Follow-ups` in your report.
@@ -93,7 +97,7 @@ own named checks with `python3 .claude/skills/shunt/check_loop.py --plan <plan>
 take two or three turns, do it yourself; never hand off judgement, a design
 question or anything security-relevant. Read its `diff:` with `sed -n` and keep
 it or run `--undo`. A `stuck:` is taken over, never re-sent. Its `outcome: done`
-is evidence for you, never for the verifier, which runs its own gates.
+is evidence for you, never for the checker.
 
 ## Gates
 
@@ -181,7 +185,7 @@ the ledger row keep the exact argv, cwd, the toolchain identity, the
 identical command you already ran against an unchanged `delta_digest`, exit 0,
 log on disk, need not run twice inside one dispatch; a changed digest, a
 nonzero exit or a missing log means it runs again. Nothing you ran satisfies
-the verifier's table and nothing the verifier ran satisfies yours.
+the checks and nothing they ran satisfies yours.
 
 ## Attempt ledger
 
@@ -277,7 +281,7 @@ numbered steps somebody can follow, then `Why not automated:`.
 **And say how it measured up.** When the card stated a success criterion —
 an `Objective:` block at the end of the instructions this run opened with —
 the closing note's second sentence states how the result meets, or does not
-meet, that criterion. One plain sentence; the verifier's `Success criterion`
+meet, that criterion. One plain sentence; the checker's `Success criterion`
 row is its source, and the person, not you, decides whether it is accepted.
 
 **Then close it.** Dark Army takes no manual checks, so no check is flagged:

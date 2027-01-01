@@ -21,7 +21,7 @@ on means reverting those too.
 
 Before an agent writes a check for a person it drives the check itself, with
 the tool for that kind of screen. A check no tool can make is the only chore
-left. The independent verifier holds the builder to it: a `MANUAL:` criterion
+left. The independent checker holds the builder to it: a `MANUAL:` criterion
 whose observation a driver below could make here is `FAIL` against the plan.
 
 | Surface | Driver |

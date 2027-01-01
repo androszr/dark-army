@@ -157,7 +157,7 @@ after a confirmed press per project.
   at Prepare and never a brief or shim (`ARGV_ONLY_EFFORT_ROLES`). The
   lines are written; the CLIs document reading them, and a real spawn
   confirms each (the model-per-role card's post-rebuild check records the
-  outcome). The verifier is pinned now and every Claude brief carries
+  outcome). Every role is pinned now and every Claude brief carries
   `effort:` after `model:`, from `agent_models.ROLE_TABLE`.
 - The master tree ships as `dark_army_menubar/agent_pack` through
   `setup.py` `resources`.
@@ -171,8 +171,8 @@ after a confirmed press per project.
   beside the adapter, and `.claude/skills/` / `.agents/skills/` are already
   in `PACK_DESTINATIONS`, so the installer needed no widening. The profile
   overlays (`PREFLIGHT-*.md`, the Reviewers table, the questions) are
-  untouched; both local and generic workflows require an independent verifier,
-  including command-only criteria. Codex starts each role with `fork_turns="none"`. `test_agent_pack_render.py` and
+  untouched; both local and generic workflows require one independent checker after
+  `promises.py`, including command-only criteria. Codex starts each role with `fork_turns="none"`. `test_agent_pack_render.py` and
   `test_ship_context.py` pin that every rendered profile carries all four
   files and that the resolved text still names every stage.
 
@@ -261,7 +261,8 @@ after a confirmed press per project.
   write:** no `hooks` key — the guard is machine-wide through
   `~/.claude/settings.json`, `~/.grok/hooks/` and `~/.codex/hooks.json`
   like every Dark Army hook, and arms itself per project on the skill file's
-  presence — and no `env` key: a project's own `env.BOB_SHUNT_MIN_LINES` is
+  presence (a project's own `ask` rows are kept and tried,
+  `docs/goal-readiness.md`, *An ask row that also stops reading*) — and no `env` key: a project's own `env.BOB_SHUNT_MIN_LINES` is
   a foreign key `merge_settings` keeps. Dark Army's own checkout keeps its
   copies in step through `tools/sync_shunt_skill.py` (`--check`), pinned by
   `test_shunt_skill.py`; the settings window's **Worker** row is drawn only
@@ -416,6 +417,12 @@ after a confirmed press per project.
   pack-owned `gate.sh` at the next resync, and its own launcher is never
   edited.
 
+- **One checker a build** (31 Dec 2026): the pack ships `promises.py` and the
+  same flow as Dark Army's own. A Reviewers row whose agent ends in
+  `-integration-reviewer` spawns nobody; its match is the checker's
+  `installed`. A line `**Only these paths:** <name>-security-reviewer` under the
+  table limits that reviewer's judgment spawns to keys, publishing and usage
+  counting, and lives in the project's `docs/context.md`, which a resync keeps.
 - **Every profile ships the whole crew, profiles are folders, and a profile
   picks its areas** (22 Sep 2026): the template carries generic
   `{{P}}-integration-reviewer` and `{{P}}-security-reviewer` briefs, so a
@@ -553,7 +560,8 @@ after a confirmed press per project.
   pinned by `test_tests_first.py`, allow row
   `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). Two more files
   ship: `skills/buildidea/proof.py` (byte copy of Dark Army's, allow row
-  `Bash(python3 .claude/skills/buildidea/proof.py:*)`) and the page
+  `Bash(python3 .claude/skills/buildidea/proof.py:*)`; it starts only known
+  test commands, `docs/agents.md`, *Test proof*) and the page
   `skills/buildidea/references/good-tests.md`, at most 2,000 bytes; the
   template's `AGENTS.md` sends writers to it. A project without the page gets
   the rule in Dark Army's words at Start (`dispatch.GOOD_TESTS_ORDERS`), and

@@ -197,7 +197,7 @@ class AnswerEndingMixin:
             return True
         if entry.kind == "answer":
             # The question itself, never the session's label.
-            if not self._question_open(sid):
+            if not self._held_ask(sid):
                 return False
             asked = str(payload.get("question_id") or "")
             now = str(self._held_ask(sid).get("id") or "")

@@ -479,6 +479,9 @@ Army asks **Bob**, not the person: one `⚠ … tried … without holding it` li
 once per tab and card until a hand-off reaches the tab, only for a tab that
 has been handed work. The ask grants nothing.
 
+A permission rule that keeps asking is another `⚠` line that is his to
+settle: `docs/goal-readiness.md`, *An ask row that also stops reading*.
+
 | Action | The person's press it is |
 |---|---|
 | `start` / `start_new_tab` | Start / Start in a new tab: `dispatch_card` (`dispatch.guard` under `_dispatch_lock`, the kill switch, the parallel limit, the plan gate) |
@@ -772,10 +775,25 @@ when a new turn started since the press.
 
 **Work for a stopped agent** is refused on: a prompt, pop-up or parked
 question; a closing message that cannot be read, was cut or is not the
-standing stop's (`session_stats.standing_closing`, which walks past what a
-compaction or a local command writes); a closing that leaves something open
+standing stop's (`session_stats.standing_closing`, below); a closing that leaves something open
 (`lead_route.closing_match`); a usage limit or service error; and an earlier
 question still open (`state["open_ask"]`).
+
+**How the last message is found** (`session_stats.read_standing`). The record is
+read from its newest line back to the last assistant record, which must hold
+text and nothing but text and thinking. On the way only this is passed: another
+agent's lines (`isSidechain`); a task notice that woke nobody; a compaction's
+summary and a local command's records; a queue entry that is settled; and a
+kind of record on the closed list `_QUIET_KINDS`. A notice woke nobody only
+with all four marks at once: `origin.kind` is `task-notification`,
+`promptSource` is `system`, `queueTranscriptOnly` is true and the words open
+with `<task-notification>`. Settled means a task notice removed from the
+queue, an `enqueue` of exactly those words, or a `dequeue` that has a notice or
+a local record of its own. Everything else refuses: a record with `turnOrigin`
+or `turnPromptId` (a compaction's summary carrying one refuses until the agent
+writes again), any other `user` record, a tool call or a bare thought, a
+message still waiting in the queue, a kind not on the list, a line that does not
+parse, and anything more than 1 MiB back (`CLOSING_REACH_BYTES`).
 
 **What leaves something open** is a sentence that asks the person or says it
 is held for them, never a topic word: a report that says work was *merged into
@@ -2160,7 +2178,8 @@ are not in the queue, so the sentence names them beside it ("Also 1 question on
 screen: answer it on the Mac or phone.", `open_asks_for_person`). He never
 states a number himself. One wait is told once: a session still waiting is a
 new `⏳ NEEDS YOU` line only when what it is stopped on changed
-(`chief.ask_ids`). A permission wait's words are `asks permission for <tool>:
+(`chief.ask_ids`). A *may be waiting* line is a guess, not a listed question.
+A permission wait's words are `asks permission for <tool>:
 <command>` (the command on one line, clipped to 110 characters; on a
 channel-relayed ask it is read from `input_preview`, clipped or not, since that
 `description` is the model's own words, used only where no command can be

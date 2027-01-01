@@ -288,6 +288,9 @@ PANEL_EVENTS: dict = {
                             "kind": _set(("plain", "new", "needs_ok")),
                             "distance": _set(("near", "far")),
                             "via": _set(("button", "key"))},
+    # **Load more** over a chat (`plans/2026-12-31-chief-chat-stays-quick.md`);
+    # `page` is which press since the chat was last at its first window.
+    "comm_earlier_pressed": {"surface": _set(("mac",)), "page": (1, 20)},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
     # The Delivery Agent's row pressed open (`docs/delivery-lead.md`).

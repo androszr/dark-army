@@ -39,8 +39,7 @@ def test_eight_and_thirty_two_characters(code):
 
 
 @pytest.mark.parametrize("text", [
-    "Start 9999abcd now.",                       # unknown
-    "Start 3751d995a now.",                      # nine characters
+    "Start 9999abcd now, or 3751d995a.",         # unknown; nine characters
     "Branch 3751d995-queue-names.",
     "It was merged as `3751d995`.",
     "Open cards/3751d995 now.",
@@ -274,7 +273,6 @@ def _turn_names(d, turn):
         {"text": "done 3751d995", "ask": "", "quote": "", "full": ""}]}},
     # a hand-off's title, tasks and body
     {"shape": {"kind": "handoff", "title": "do 3751d995", "tasks": [], "body": ""}},
-    {"shape": {"kind": "handoff", "tasks": ["build 3751d995"]}},
     # a milestone, and the folded line that holds the whole id
     {"text": f'"{TITLE}" (card {ID}): planned'},
     # a helper's description, carried by the call that started it

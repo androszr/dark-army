@@ -857,6 +857,6 @@ The question above the field, the one microphone, messages not sent: `docs/comm-
 A sent picture draws above its words and opens large over the
 panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
 down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.
-Copy (hover row, code header), earlier messages at the top, day dividers,
+Copy (hover row, code header), earlier messages behind **Load more**, day dividers,
 selecting across messages: *Reading and history* there; event
 `comm_copy_pressed {surface, what}`.

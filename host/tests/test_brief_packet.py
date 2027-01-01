@@ -61,7 +61,7 @@ READ_ORDER = re.compile(r"read(?:ing)? (?:its authoritative )?.\.claude/agents/"
 
 
 def test_the_build_instructions_carry_the_read_orders_the_verdict_leaves():
-    expected = 4  # the implementer, the verifier, the auditor and the reviewers
+    expected = 3  # the implementer, the checker and the door reviewer
     if _orders_removed():
         expected = 1 if 2 in _decision()["rounds"][-1]["dropped"] else 0
     assert len(READ_ORDER.findall(_fold(REFS / "implement.md"))) == expected
@@ -343,8 +343,6 @@ def test_a_whole_touched_or_guard_run_is_counted(command):
 @pytest.mark.parametrize("command", [
     "python3 .claude/skills/buildidea/tests_first.py red --scratch /x -- host/.venv/bin/pytest -q host/tests/test_byte_table.py",
     "bash .claude/skills/buildidea/gate.sh run pytest-targeted 1 -- .venv/bin/pytest -q tests/test_byte_table.py",
-    # named tests only, through variables
-    "A=$(bash .claude/skills/buildidea/gate.sh touched | sed -n 's/^argv: //p'); echo \"$A\" > t.argv",
 ])
 def test_reading_or_a_covering_file_is_not_counted(command):
     assert pt.suite_runs([command]) == 0

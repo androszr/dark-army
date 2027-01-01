@@ -1,5 +1,5 @@
 name = "bc-integration-reviewer"
-description = "Read-only Dark Army integration reviewer for bundle, hooks, API, persistence, dependencies, and launch behavior."
+description = "Read-only Dark Army integration reviewer for /integration-pass; not spawned by a build."
 model = "gpt-6-luna"
 sandbox_mode = "read-only"
 model_reasoning_effort = "high"

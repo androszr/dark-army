@@ -45,8 +45,7 @@ experimental:
 - `ledger` — the absolute path of `$SCRATCH/ship-attempts.json`, the run's
   attempt ledger (`## Attempt ledger` below)
 - `dispatch` — this dispatch's ordinal in the run: 1 for the first, counting
-  verify re-dispatches, audit iterations and integration/security `BLOCK`
-  repairs together
+  repair rounds and security `BLOCK` repairs together
 - (optional) `partner` — `on` or `off` (absent is off): the card's *Run with a
   partner* switch, from the opening prompt's `Partner: on` line
 - (re-dispatch only) `gaps` — every checker's findings in one numbered list;
@@ -76,6 +75,11 @@ experimental:
    (`docs/test-budget.md`): `python3 tools/suite_budget.py card` says what you
    owe, `suite_budget.py suggest` what could go, never protected ones. No
    raise: take tests out.
+   **Proof first.** When `gaps` names `PROOF: <#> => <command>` (the second
+   repair), run `python3 .claude/skills/buildidea/promises.py proof --scratch
+   "$SCRATCH" --fault <#> -- '<command>'`, the command quoted, before the fix (red) and after it
+   (green), and report each answer. A fault with no honest command is left
+   said so: nobody looks a third time.
 4. Implement every step in order. Keep to the plan's scope: if you discover work
    the plan missed, do it only if it is required for the plan's own acceptance
    criteria to pass — otherwise list it under `Follow-ups` in your report.
@@ -112,7 +116,7 @@ own named checks with `python3 .claude/skills/shunt/check_loop.py --plan <plan>
 take two or three turns, do it yourself; never hand off judgement, a design
 question or anything security-relevant. Read its `diff:` with `sed -n` and keep
 it or run `--undo`. A `stuck:` is taken over, never re-sent. Its `outcome: done`
-is evidence for you, never for the verifier, which runs its own gates.
+is evidence for you, never for the checker.
 
 ## Gates
 
@@ -140,7 +144,7 @@ gates in `panel/`. Their commands below carry no `cd`. Run without
 | Panel, whole (`swift`) | `python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'` | **never of your own**: the coordinator's, once, after the reviews |
 | Bundle (`bundle`) | `./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
 | Phone, affected (`phone-targeted`) | `gate.sh run phone-targeted <dispatch> -- <Class>…` | when `gate.sh phone` prints `PHONE: run` (`gate.sh phone && gate.sh run phone-targeted …`), in dispatch 1 as soon as the targeted tests are green: the test classes you edited or added, and those naming a type you changed; `skipped — CI's phone job` on a `PHONE: skip` |
-| Phone, whole (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | **never of your own**: the coordinator's, once, after the reviews. For both rows: the iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`; never boot or shut one down (the helper starts it once and leaves it on); `gate.sh run` takes the suite lock. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. `SIMULATOR LOOPING` (exit 75): that phone kept crashing and nothing was proved; run again on the one `simulator-pick` names. A phone of your own, never `simctl create` nor `run phone`: `gate.sh simulator-own -- sh -c '<command>'`, the command naming it `-destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"` (the one `id=`). The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter. The destination is `name=` only, never `id=` (refused before building, not an attempt). The verifier proves the whole run with `gate.sh reuse phone` |
+| Phone, whole (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | **never of your own**: the coordinator's, once, after the reviews. For both rows: the iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`; never boot or shut one down (the helper starts it once and leaves it on); `gate.sh run` takes the suite lock. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. `SIMULATOR LOOPING` (exit 75): that phone kept crashing and nothing was proved; run again on the one `simulator-pick` names. A phone of your own, never `simctl create` nor `run phone`: `gate.sh simulator-own -- sh -c '<command>'`, the command naming it `-destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"` (the one `id=`). The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter. The destination is `name=` only, never `id=` (refused before building, not an attempt). `promises.py` proves the whole run with `gate.sh reuse phone` |
 
 **Phone tests that cannot start** are `STATUS: blocked` with the reason; never
 an app build in their place. On `CARD RUNS USED` or `STUCK TWICE ON THIS CARD`
@@ -173,9 +177,9 @@ An identical command you already ran against an unchanged `delta_digest`,
 exit 0, log on disk, need not run twice inside one dispatch; a plan line
 naming the full suite is the coordinator's run (`AT THE FULL RUN`); a changed digest, a nonzero exit
 or a missing log means it runs again. Nothing you ran satisfies the
-verifier's table and nothing the verifier ran satisfies yours. Your last
-green `pytest-touched` log can spare the verifier a second run, but only if its
-own `gate.sh reuse` re-proves it: edit nothing after the touched run.
+checks and nothing they ran satisfies yours. Your last
+green `pytest-touched` log can spare a second run, but only if
+`gate.sh reuse` re-proves it: edit nothing after the touched run.
 
 **A red test is not automatically yours.** On `main` other runs build in the same
 tree; an earlier run's work in a card folder is the card's.
@@ -299,7 +303,7 @@ numbered steps somebody can follow, then `Why not automated:`.
 **And say how it measured up.** When the card stated a success criterion —
 an `Objective:` block at the end of the instructions this run opened with —
 the closing note's second sentence states how the result meets, or does not
-meet, that criterion. One plain sentence; the verifier's `Success criterion`
+meet, that criterion. One plain sentence; the checker's `Success criterion`
 row is its source, and the person, not you, decides whether it is accepted.
 
 **Then close it.** Dark Army takes no manual checks, so no check is flagged:
