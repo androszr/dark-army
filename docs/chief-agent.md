@@ -775,10 +775,25 @@ when a new turn started since the press.
 
 **Work for a stopped agent** is refused on: a prompt, pop-up or parked
 question; a closing message that cannot be read, was cut or is not the
-standing stop's (`session_stats.standing_closing`, which walks past what a
-compaction or a local command writes); a closing that leaves something open
+standing stop's (`session_stats.standing_closing`, below); a closing that leaves something open
 (`lead_route.closing_match`); a usage limit or service error; and an earlier
 question still open (`state["open_ask"]`).
+
+**How the last message is found** (`session_stats.read_standing`). The record is
+read from its newest line back to the last assistant record, which must hold
+text and nothing but text and thinking. On the way only this is passed: another
+agent's lines (`isSidechain`); a task notice that woke nobody; a compaction's
+summary and a local command's records; a queue entry that is settled; and a
+kind of record on the closed list `_QUIET_KINDS`. A notice woke nobody only
+with all four marks at once: `origin.kind` is `task-notification`,
+`promptSource` is `system`, `queueTranscriptOnly` is true and the words open
+with `<task-notification>`. Settled means a task notice removed from the
+queue, an `enqueue` of exactly those words, or a `dequeue` that has a notice or
+a local record of its own. Everything else refuses: a record with `turnOrigin`
+or `turnPromptId` (a compaction's summary carrying one refuses until the agent
+writes again), any other `user` record, a tool call or a bare thought, a
+message still waiting in the queue, a kind not on the list, a line that does not
+parse, and anything more than 1 MiB back (`CLOSING_REACH_BYTES`).
 
 **What leaves something open** is a sentence that asks the person or says it
 is held for them, never a topic word: a report that says work was *merged into
