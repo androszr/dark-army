@@ -4214,8 +4214,12 @@ class BoardVerbsMixin:
             cid = str(shown.get("id") or "")
             claimed = False
             try:
-                self._answer_wait(shown)
+                rec = self._answer_wait(shown)
                 if self._quiet_resting(shown.get("session_id")):
+                    # Kept on purpose, not late: its time starts at the end.
+                    rec["since"] = time.monotonic()
+                    reply = (False, self._quiet_words()
+                             + " — the answer goes when it ends")
                     continue
                 if not self._decision_alive(shown):
                     reply = (False, decision_delivery.UNSEEN_WAITING)

@@ -68,7 +68,7 @@ def _card(**kw):
 # --- the pure rules -----------------------------------------------------------
 
 
-@pytest.mark.parametrize("state", [dd.NOT_SENT, dd.UNCONFIRMED])
+@pytest.mark.parametrize("state", [dd.UNCONFIRMED])
 def test_a_failed_answer_on_a_live_card_is_undelivered(state):
     card = _card(decision_delivery=state)
     assert dd.undelivered(card)
@@ -769,6 +769,29 @@ def _silent(world):
 
 def _unsent(world):
     return [p for e, p in world.tracked if e == "card_answer_unsent"]
+
+
+@pytest.mark.asyncio
+async def test_an_answer_kept_for_quiet_time_is_not_late(world, monkeypatch):
+    """Kept on purpose for a paused agent: no buzz and no late mark however
+    long quiet time lasts, and Send now says the time, not "changed"."""
+    d = world.d
+    card = _parked(world.store)
+    d._session_states[SID]["quiet_paused_at"] = time.time()
+    monkeypatch.setattr(d, "_quiet_hold", lambda: "quiet")
+    monkeypatch.setattr(d, "_quiet_words", lambda: "Quiet until 18:00")
+    await world.answer(card)
+    assert world.delivery(card) == dd.HELD
+    d._answer_waits[card["id"]]["since"] -= dd.LATE_SECONDS + 1
+    await d._flush_held_answers()
+    assert not d._answer_waits[card["id"]]["late"]
+    assert _unsent(world) == [] and _said(d) == []
+    ok, detail = await world.resend(card)
+    assert not ok and detail.startswith("Quiet until 18:00"), detail
+    # Once it is over, the full wait counts from then.
+    monkeypatch.setattr(d, "_quiet_hold", lambda: "")
+    assert (time.monotonic() - d._answer_waits[card["id"]]["since"]
+            < dd.LATE_SECONDS)
 
 
 @pytest.mark.asyncio

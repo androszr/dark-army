@@ -312,7 +312,11 @@ class QuietTimeMixin:
             entry.pop("quiet_tries", None)
             return True
         moved = (msg.get("event") == "session_start"
-                 or msg.get("hook") == "UserPromptSubmit"
+                 # A background result or another session's message is not
+                 # the work going on: the agent is still owed its carry-on.
+                 or (msg.get("hook") == "UserPromptSubmit"
+                     and not (msg.get("machine_prompt")
+                              or msg.get("peer_prompt")))
                  or (msg.get("event") == "tool_use"
                      and not msg.get("agent_id")))
         if moved and entry.pop("quiet_paused_at", None):

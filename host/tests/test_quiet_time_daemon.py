@@ -184,6 +184,13 @@ async def test_a_paused_agent_sleeps_is_kept_and_raises_nothing(monkeypatch):
     entry["last_event_monotonic"] -= 3600
     d._evict_stale_sessions()
     assert "s1" in d._session_states
+    # A background result or a peer's message is not the work going on: the
+    # agent is still owed its carry-on line. A person's prompt is.
+    for nobody in ("machine_prompt", "peer_prompt"):
+        await d._handle_message(
+            {"event": "dismiss", "hook": "UserPromptSubmit",
+             "session_id": "s1", "provider": "claude", nobody: True})
+    assert d._session_states["s1"].get("quiet_paused_at")
     await d._handle_message(
         {"event": "dismiss", "hook": "UserPromptSubmit", "session_id": "s1",
          "provider": "claude"})

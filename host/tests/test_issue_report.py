@@ -221,16 +221,29 @@ def test_a_bare_key_and_exact_placeholders_are_left_alone():
 
 
 def test_a_long_dashed_run_redacts_in_linear_time():
+    """Twice the text costs about twice the work (a pattern that backtracks
+    costs three times and more). The quickest of three runs, in this thread's
+    own processor time, so a slow or busy machine changes neither side."""
     import time
-    start = time.monotonic()
-    out, n = _r("a-" * 4000 + " token=x " + "a-" * 4000
-                + " Basic " + "A" * 20000 + " basic" * 4000
-                + " curl -" + "v" * 20000 + " curl -u $A" * 4000
-                + " token_" * 4000 + "token_" * 4000 + "aToken_" * 4000
-                + " " + "aB" * 20000 + " " + "A" * 20000
-                + " " + "a1" * 9000 + " " + "token:" * 4000
-                + " token_a_b_c_d_e_f_g_h " * 2000)
-    assert time.monotonic() - start < 0.25 and n == 2
+
+    def quickest(k):
+        text = ("a-" * 4000 * k + " token=x " + "a-" * 4000 * k
+                + " Basic " + "A" * 20000 * k + " basic" * 4000 * k
+                + " curl -" + "v" * 20000 * k + " curl -u $A" * 4000 * k
+                + " token_" * 4000 * k + "token_" * 4000 * k
+                + "aToken_" * 4000 * k + " " + "aB" * 20000 * k
+                + " " + "A" * 20000 * k + " " + "a1" * 9000 * k
+                + " " + "token:" * 4000 * k
+                + " token_a_b_c_d_e_f_g_h " * 2000 * k)
+        runs = []
+        for _ in range(3):
+            start = time.thread_time()
+            _out, n = _r(text)
+            runs.append(time.thread_time() - start)
+            assert n == 2
+        return min(runs)
+
+    assert quickest(2) < 2.8 * quickest(1)
 
 
 def test_a_placeholder_value_is_not_counted_again():
