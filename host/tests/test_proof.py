@@ -350,24 +350,6 @@ def test_a_seal_the_card_committed_itself_never_runs(project, tmp_path):
     never("-scheme", "-xcconfig")
     never("-scheme", "App")  # none named: Xcode would pick, a plugged-in phone too
 
-    def patched(name, content):
-        """The caller's patch brings `name`; the checkout never keeps it."""
-        path = root / name
-        held = path.read_bytes() if path.is_file() else None
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(content, Path):
-            path.symlink_to(content)
-        else:
-            path.write_text(content)
-        _git(root, "add", name)
-        patches.write_bytes(own_work + _git(root, "diff", "--cached", "--", name))
-        if held is None:
-            _git(root, "rm", "-q", "-f", "--cached", name)
-            path.unlink()
-        else:
-            _git(root, "reset", "-q", "--", name)
-            path.write_bytes(held)
-
     # What main holds, and only that, reaches the gate, told no settings file.
     said = phone(env={"XCODE_XCCONFIG_FILE": "/elsewhere.xcconfig"})
     assert reached.exists() and reached.read_text() == "none\n", said
@@ -377,19 +359,31 @@ def test_a_seal_the_card_committed_itself_never_runs(project, tmp_path):
         assert "NOT PROVEN no_build" in said and name in said, said
         assert not reached.exists() and not ran.exists(), said
 
-    patched(".claude/skills/buildidea/gate.sh", "touch '%s'\n" % ran)
+    # The caller's patch brings a gate of its own; the checkout never keeps it.
+    held = gate.read_bytes()
+    gate.write_text("touch '%s'\n" % ran)
+    patches.write_bytes(own_work + _git(root, "diff", "--", str(gate)))
+    gate.write_bytes(held)
     refused(phone(), "gate.sh")
-    patched("Evil.xcworkspace/contents.xcworkspacedata", "<Workspace/>\n")
-    refused(phone(), "contents.xcworkspacedata")
-    patched("Evil.xcodeproj/project.PBXPROJ", "{}\n")
-    refused(phone(), "project.PBXPROJ")
-    patched("sub/Package.resolved", "{}\n")
-    refused(phone(), "Package.resolved")
-    patched("Later.xcodeproj", tmp_path / "not-there-yet")
-    refused(phone(), "Later.xcodeproj")
-    patched("x/node_modules", tmp_path)
-    refused(phone(), "x/node_modules")
     patches.write_bytes(own_work)
+    # Every other build file a patch can add, tried on one copy of the tree.
+    copy, base = tmp_path / "copy", proof._reviewed(str(root))
+    shutil.copytree(root, copy, ignore=shutil.ignore_patterns(".git"))
+
+    def unlike_main():
+        return proof._unreviewed_copy(str(root), str(copy), base)
+
+    assert unlike_main() == ""
+    for name, link in (("Evil.xcworkspace/contents.xcworkspacedata", None),
+                       ("Evil.XCODEPROJ/project.PBXPROJ", None),
+                       ("sub/Package.resolved", None),
+                       ("Later.xcodeproj", tmp_path / "not-there-yet"),
+                       ("x/node_modules", tmp_path)):
+        path = copy / name
+        path.parent.mkdir(exist_ok=True)
+        path.symlink_to(link) if link else path.write_text("{}\n")
+        assert unlike_main() == name
+        path.unlink()
     # Installed folders are linked into the copy, never compared.
     hidden = root / "host" / ".venv" / "Evil.xcodeproj"
     hidden.mkdir(parents=True)
@@ -411,9 +405,9 @@ def test_a_seal_the_card_committed_itself_never_runs(project, tmp_path):
     loaded.parent.mkdir(parents=True)
     loaded.write_text(fake)
     commit("host")
-    outside = _cli(root, scratch, "before", argv=["swift", "test"])
-    assert "machine_link.py" in outside.stdout, outside.stdout
-    assert "NOT PROVEN no_build" in outside.stdout and not ran.exists()
+    with pytest.raises(proof.NoSeal, match="machine_link.py"):
+        proof._fault_box(str(root), proof._head(str(scratch)), compiled=True)
+    assert not ran.exists()
     seal_as("# the card's own\n")
     own = _cli(root, scratch, "before", argv=PYTEST)
     assert "NOT PROVEN no_build" in own.stdout, own.stdout + own.stderr

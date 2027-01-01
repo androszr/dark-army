@@ -165,6 +165,10 @@ def test_compile_errors_are_recorded_without_colour_codes(gate, helper):
     assert any("cannot convert value of type" in i for i in ids), ids
     assert all(": error: " in i for i in ids), ids
     assert "all_failing_ids" not in gate.rows()[0], "a compile error is no test"
+    # A huge line is cut short.
+    gate(helper, "long", "/a.swift:1:2: error: " + "x" * 5000 + "\n")
+    (ident,) = gate.rows()[1]["failing_ids"]
+    assert len(ident) == 500 and ident.startswith("/a.swift:1:2: error: x")
 
 
 @pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
@@ -176,16 +180,17 @@ def test_two_different_compile_errors_do_not_stop(gate, helper):
 
 
 CAREFUL = {
-    "eslint-rows-not-the-total": (
+    # Two tools in one log: each error line is named, eslint's total is not.
+    "eslint-and-typescript": (
         "/work/app/a.js\n"
         "  3:5  error  'x' is defined but never used  no-unused-vars\n"
         "\n"
-        "✖ 1 problem (1 error, 0 warnings)\n",
-        ["3:5  error  'x' is defined but never used  no-unused-vars"]),
-    "typescript": (
+        "✖ 1 problem (1 error, 0 warnings)\n"
         "> tsc --noEmit\n"
         "src/a.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n",
-        ["src/a.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'."]),
+        ["3:5  error  'x' is defined but never used  no-unused-vars",
+         "src/a.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'."]),
+    # Read only where no tool named an error of its own.
     "python-traceback": (
         "Traceback (most recent call last):\n"
         '  File "tool.py", line 3, in <module>\n'
@@ -261,6 +266,10 @@ def test_the_projects_own_pattern_still_works(gate, helper):
     gate(helper, "smoke", "BROKEN jar-lid\nerror: something\n",
          env={"SHIP_FAIL_REGEX": r"^BROKEN (\S+)"})
     assert gate.rows()[0]["failing_ids"] == ["jar-lid"]
+    # Without a group it names the whole line.
+    gate(helper, "whole", "BROKEN jar-lid\n\u2716 lid stays shut (1.5ms)\n",
+         env={"SHIP_FAIL_REGEX": r"^BROKEN \S+"})
+    assert gate.rows()[1]["failing_ids"] == ["BROKEN jar-lid", "lid stays shut"]
 
 
 #: Each mark with a word of its own, so that a red row says which one broke.
@@ -278,13 +287,6 @@ def test_an_unbracketed_duration_is_no_part_of_the_name(gate, helper):
     assert second.returncode == 4, second.stdout
     assert [row["failing_ids"] for row in gate.rows()] == [
         [f"{word} adds numbers" for word in MARKS]] * 2
-
-
-@pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
-def test_a_pattern_without_a_group_names_the_whole_line(gate, helper):
-    gate(helper, "smoke", "BROKEN jar-lid\n\u2716 lid stays shut (1.5ms)\n",
-         env={"SHIP_FAIL_REGEX": r"^BROKEN \S+"})
-    assert gate.rows()[0]["failing_ids"] == ["BROKEN jar-lid", "lid stays shut"]
 
 
 @pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
@@ -317,13 +319,6 @@ def test_a_constant_match_does_not_make_two_tests_equal(gate, helper):
     assert third.returncode == 4, third.stdout
     assert [row["failing_ids"] for row in gate.rows()] == [
         ["--- FAIL: TestA"], ["--- FAIL: TestB"], ["--- FAIL: TestB"]]
-
-
-@pytest.mark.parametrize("helper", [LOCAL_GATE, KIT_GATE], ids=["local", "kit"])
-def test_a_huge_line_is_cut_short(gate, helper):
-    gate(helper, "swift", "/a.swift:1:2: error: " + "x" * 5000 + "\n")
-    (ident,) = gate.rows()[0]["failing_ids"]
-    assert len(ident) == 500 and ident.startswith("/a.swift:1:2: error: x")
 
 
 def test_a_pytest_parameter_with_spaces_is_named_whole(gate):
