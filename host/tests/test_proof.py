@@ -348,6 +348,7 @@ def test_a_seal_the_card_committed_itself_never_runs(project, tmp_path):
     never("-destination", "platform=macOS,name=Simulator")
     never("-destination", "platform=iOS Simulator,platform=macOS")
     never("-scheme", "-xcconfig")
+    never("-scheme", "App")  # none named: Xcode would pick, a plugged-in phone too
 
     def patched(name, content):
         """The caller's patch brings `name`; the checkout never keeps it."""

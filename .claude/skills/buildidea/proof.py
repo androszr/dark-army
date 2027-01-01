@@ -134,7 +134,8 @@ USB_CLIENTS = (
     "AppleUSBHostDeviceUserClient", "AppleUSBHostInterfaceUserClient",
     "AppleUSBHostUserClient", "AppleUSBHostFrameworkClient",
     "AppleUSBHostFrameworkDeviceClient",
-    "AppleUSBHostFrameworkInterfaceClient", "IOUSBDeviceUserClientV2",
+    "AppleUSBHostFrameworkInterfaceClient", "IOUSBDeviceUserClient",
+    "IOUSBDeviceUserClientV2", "IOUSBInterfaceUserClient",
     "IOUSBInterfaceUserClientV2", "IOUSBInterfaceUserClientV3",
     "AppleUSBSerialUserClient")
 #: Flashing tools, by the last part of their path.
@@ -924,6 +925,9 @@ def _phone_command(argv):
             i += 1
         else:
             raise Refused("an iPhone run takes no %r" % word[:40])
+    if "-destination" not in out:
+        # Xcode would choose, and a phone on the cable is one it may choose.
+        raise Refused("an iPhone run names its simulator with -destination")
     return out
 
 
