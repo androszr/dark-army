@@ -88,16 +88,14 @@ def test_300_seconds_raises_with_the_moment_it_started():
     assert verdict["line"].endswith(".")
 
 
-@pytest.mark.parametrize("state,status,reason", [
-    ("failing", 401, "refused"),
-    ("failing", 503, "error"), ("no-pass", 0, "no_pass"),
-    ("unconfigured", 0, "unconfigured"), ("bad-address", 0, "bad_address"),
-])
-def test_each_reason_has_its_own_sentence(state, status, reason):
-    health = {**_failing(600, status), "state": state}
-    verdict = away_outage.judge(health, 1000.0)
-    assert verdict["reason"] == reason
-    assert verdict["line"].endswith(".")
+def test_each_reason_has_its_own_sentence():
+    healths = [{**_failing(600, status), "state": state} for state, status in (
+        ("failing", 401), ("failing", 503), ("no-pass", 0),
+        ("unconfigured", 0), ("bad-address", 0))]
+    verdicts = [away_outage.judge(health, 1000.0) for health in healths]
+    assert [v["reason"] for v in verdicts] == [
+        "refused", "error", "no_pass", "unconfigured", "bad_address"]
+    assert all(v["line"].endswith(".") for v in verdicts)
 
 
 def test_a_live_socket_lane_means_only_the_notifications_are_lost():
