@@ -1058,6 +1058,14 @@ def _says(world, words):
         "content": [{"type": "text", "text": words}]}}))
 
 
+def _told(world):
+    """A notice written to the record alone: it woke nobody."""
+    world.say(json.dumps({
+        "type": "user", "origin": {"kind": "task-notification"},
+        "promptSource": "system", "queueTranscriptOnly": True,
+        "message": {"content": "<task-notification>done</task-notification>"}}))
+
+
 def _done_card(world, column="done"):
     d = _daemon(world, origin=origin.stamp("card-start", "c1", "bc-implementer"))
     d._board_state = {"cards": [{
@@ -1073,6 +1081,7 @@ def test_a_done_cards_agent_that_asks_nothing_is_quiet(world, caplog):
         _send(d, _msg(), _msg("add", "Notification"))
         assert not _raised(d)
         _says(world, _IS_FINISHED)
+        _told(world)
         _send(d, _msg(), _msg("add", "Notification"))
         assert not _raised(d)
     assert "its card is in Done and it asked nothing" in caplog.text
@@ -1087,6 +1096,7 @@ def test_a_done_cards_agent_still_calls(world, why):
                  why, _CLOSE_OUT)
     if why != "unreadable":
         _says(world, words)
+        _told(world)
     _send(d, _msg(hook="StopFailure" if why == "failed turn" else "Stop"))
     assert _raised(d)
 

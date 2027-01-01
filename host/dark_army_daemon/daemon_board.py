@@ -4673,8 +4673,9 @@ class BoardVerbsMixin:
         was_late, rec["late"], rec["typed"] = rec["late"], False, True
         if was_late:
             await self._publish_board()
-        stopped = self._reconciled_categories().get(sid) in ("waiting",
-                                                             "sleeping")
+        stopped = (not self._unheard_shown(sid)
+                   and self._reconciled_categories().get(sid)
+                   in ("waiting", "sleeping"))
         has_channel = self._channel_for_session(sid) is not None
         sent_at = time.monotonic()
         try:
@@ -7688,8 +7689,7 @@ class BoardVerbsMixin:
                 # One agent per folder, read before anything below touches
                 # it: a refused start leaves the folder as the other session
                 # sees it.
-                occupant = await loop.run_in_executor(
-                    None, self._folder_occupant_sync,
+                occupant = await self._folder_occupant(
                     str(head.get("id") or ""), reuse)
                 if occupant:
                     logger.info(
@@ -10206,6 +10206,8 @@ class BoardVerbsMixin:
         pid = self._typing_pid(sid)
         if not pid:
             return False, _D.CARD_MESSAGE_NO_PID_REFUSAL, "", False, ""
+        if self._unheard_shown(sid):
+            return False, _D.UNHEARD_ASK_REFUSAL, "", False, ""
         dropped: list = []
 
         def still_clear() -> bool:
@@ -10297,6 +10299,8 @@ class BoardVerbsMixin:
             return False, _D.CARD_MESSAGE_CODEX_REFUSAL
         if sid in self._prompts_by_session():
             return False, _D.PROMPT_BLOCKED_REFUSAL
+        if self._unheard_shown(sid):
+            return False, _D.UNHEARD_ASK_REFUSAL
         # The prompt gate's twin, and not a widening of it. An
         # `AskUserQuestion` dialog never reaches `_prompts_by_session()` — the
         # hook broker refuses to hold one, because the question flow owns that
@@ -17188,6 +17192,7 @@ class BoardVerbsMixin:
             if (self._reconciled_categories().get(session_id)
                     not in ("waiting", "sleeping")
                     or session_id in self._prompts_by_session()
+                    or self._unheard_shown(session_id)
                     or self._questions.get(session_id)
                     or self._pending_questions.get(session_id)):
                 return "busy"
@@ -17205,6 +17210,8 @@ class BoardVerbsMixin:
             ok, detail = await self._steer(
                 "goal_wake", session_id, {},
                 work=lambda: self._goal_wake_now(session_id, text))
+            if not ok and self._unheard_shown(session_id):
+                return "busy"                  # it showed while in the lane
             if not ok and detail == _D.TERMINAL_DRAFT_REFUSAL:
                 await self._goal_draft_waits(session_id, goal)
                 return "busy"
@@ -17304,6 +17311,7 @@ class BoardVerbsMixin:
             if (self._reconciled_categories().get(session_id)
                     not in ("waiting", "sleeping")
                     or session_id in self._prompts_by_session()
+                    or self._unheard_shown(session_id)
                     # Closing the tab would lose the person's unsent words.
                     or self._input_draft(session_id)):
                 return "busy"
@@ -17639,6 +17647,31 @@ class BoardVerbsMixin:
             return []
         return [n for n in names if n.endswith(suffixes)][:cap]
 
+    def _settings_texts(self, root: str) -> list:
+        """`[(file, settings)]` of the two settings files inside `root` and
+        the person's own, parsed; one that is missing, linked out of the root
+        or not an object is left out. Executor only."""
+        out = []
+        for label, path, base in (
+                (".claude/settings.json",
+                 os.path.join(root, ".claude", "settings.json"), root),
+                (".claude/settings.local.json",
+                 os.path.join(root, ".claude", "settings.local.json"), root),
+                ("~/.claude/settings.json",
+                 os.path.join(os.path.expanduser("~"), ".claude",
+                              "settings.json"), None)):
+            raw = self._hard_rules_read(path, base,
+                                        self._HARD_RULES_FILE_BYTES)
+            if raw is None:
+                continue
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                out.append((label, data))
+        return out
+
     def _measure_hard_rules(self, root: str) -> tuple:
         """`(summary, rows)` for one root's hard rules
         (`docs/goal-readiness.md`). **Blocking; executor only; never
@@ -17667,24 +17700,7 @@ class BoardVerbsMixin:
             ask: list = []
             hooks: list = []
             bypass = False
-            home = os.path.expanduser("~")
-            for label, path, base in (
-                    (".claude/settings.json",
-                     os.path.join(root, ".claude", "settings.json"), root),
-                    (".claude/settings.local.json",
-                     os.path.join(root, ".claude", "settings.local.json"),
-                     root),
-                    ("~/.claude/settings.json",
-                     os.path.join(home, ".claude", "settings.json"), None)):
-                raw = read(path, base, cap)
-                if raw is None:
-                    continue
-                try:
-                    data = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(data, dict):
-                    continue
+            for label, data in self._settings_texts(root):
                 perms = data.get("permissions")
                 perms = perms if isinstance(perms, dict) else {}
                 for key, into in (("deny", deny), ("ask", ask)):
@@ -20181,26 +20197,150 @@ class BoardVerbsMixin:
                     found.append(row)
         return found
 
+    def _standing_tabs(self) -> dict:
+        """Session id to name for every open standing chat: the Chief, Delivery
+        and Scout Agents and the Lead Agents tabs (a Support Agents tab is not
+        one). Memory only; any thread."""
+        out: dict = {}
+        for _tab, entry, _term, sid in self._open_lead_tabs():
+            if not sid or entry.get("support"):
+                continue
+            if entry.get("chief"):
+                name = "the Chief Agent"
+            elif entry.get("delivery"):
+                name = "the Delivery Agent"
+            elif entry.get("scout"):
+                name = "the Scout Agent"
+            else:
+                face = self._delegate_name(sid, "", "")
+                name = f"{face} (Lead Agents)" if face else "Lead Agents"
+            out[sid] = name
+        return out
+
+    def _standing_at_rest(self, sid: str) -> bool:
+        """Whether a standing chat's turn is over, with nothing of its own
+        still running and nobody asked. Anything unread is not at rest."""
+        try:
+            state = self._session_states.get(sid)
+            return bool(
+                state and state.get("state") == "idle"
+                and not state.get("turn_parked_at")
+                and not state.get("with_who")
+                and not self._parked_reason(state)
+                and sid not in self._prompts_by_session())
+        except Exception:
+            logger.debug("standing chat state unread", exc_info=True)
+            return False
+
+    def _folder_holder_sync(self, path: str) -> tuple:
+        """`(row, resting)`: the first live session in `path` or below it that
+        holds a merge (every one but a standing chat at rest), else None; and
+        whether a chat at rest was passed over. Blocking; executor."""
+        rows = self._rows_inside(path)
+        standing = self._standing_tabs() if rows else {}
+        resting = False
+        for row in rows:
+            sid = str(row.get("session_id") or "")
+            if sid in standing and self._standing_at_rest(sid):
+                resting = True
+                continue
+            return row, resting
+        return None, resting
+
+    def _merge_holder_sync(self, card: dict, refusal: str, path: str,
+                           reviewer: str) -> tuple:
+        """`(kind, name)` of who keeps a reviewed card's merge waiting
+        (`merges.MERGE_HOLDER_WORDS`). Blocking; executor."""
+        cid = str(card.get("id") or "")
+        own = str(card.get("session_id") or "")
+        if refusal == merges.CARD_LIVE_REFUSAL:
+            snapshot = getattr(self, "_agents_snapshot_cache", None) or {}
+            name = next((str(r.get("nickname") or "")
+                         for group in snapshot.values()
+                         if isinstance(group, list) for r in group
+                         if isinstance(r, dict) and own
+                         and r.get("session_id") == own), "")
+            return "builder", name
+        if refusal == merges.REVIEW_RUNNING_REFUSAL:
+            return "reviewer", ""
+        if refusal == merges.PROJECT_MERGING_REFUSAL:
+            return "project", ""
+        row = self._folder_holder_sync(path)[0] \
+            if refusal == merges.SESSION_INSIDE_REFUSAL and path else None
+        if row is None:
+            return "folder", ""
+        sid = str(row.get("session_id") or "")
+        stamp = str(row.get("origin_by") or "") \
+            if str(row.get("origin_card") or "") == cid else ""
+        name = str(row.get("nickname") or "")
+        if (reviewer and sid == reviewer) \
+                or stamp in ("card-review", "card-review-merge"):
+            return "reviewer", ""
+        if stamp == "card-merge-fix":
+            return "fixer", name
+        if sid == own:
+            return "builder", name
+        standing = self._standing_tabs()
+        if sid in standing:
+            return "chat", standing[sid]
+        return "agent", name
+
+    def _note_merge_holder(self, cid: str, holder: tuple) -> bool:
+        """Keep who a waiting merge waits for, for the card's line; True when
+        it changed. Loop; replaced, never mutated."""
+        held = getattr(self, "_merge_holders", None) or {}
+        if held.get(cid) == holder:
+            return False
+        self._merge_holders = {**held, cid: holder}
+        return True
+
+    def _forget_merge_holder(self, cid: str) -> bool:
+        """Drop the noted holder; True when there was one."""
+        held = getattr(self, "_merge_holders", None) or {}
+        if cid not in held:
+            return False
+        self._merge_holders = {k: v for k, v in held.items() if k != cid}
+        return True
+
+    def _session_ids_inside(self, path: str) -> list:
+        """Every live session working in `path` or below it, each once, in
+        snapshot order. Blocking; executor."""
+        ids: list = []
+        for row in self._rows_inside(path):
+            sid = str(row.get("session_id") or "") or "?"
+            if sid not in ids:
+                ids.append(sid)
+        return ids
+
     def _session_id_inside(self, path: str) -> str:
         """The first live session working in `path` or below it, or `""`.
         Names the session so a caller can point at its terminal.
         Blocking; executor."""
-        rows = self._rows_inside(path)
-        if not rows:
-            return ""
-        return str(rows[0].get("session_id") or "") or "?"
+        ids = self._session_ids_inside(path)
+        return ids[0] if ids else ""
 
-    def _folder_occupant_sync(self, card_id: str, path: str) -> str:
-        """The start's reading of "somebody already works here": the session
-        working in the card's folder or below it, else `"helper"` while Dark
-        Army's own helper receipt for the card is in its bind window, else
-        `""`. The merge gate's busy rung for one folder. Blocking (realpaths);
-        executor."""
-        sid = self._session_id_inside(path)
-        if sid:
-            return sid
+    async def _folder_occupant(self, card_id: str, path: str) -> str:
+        """The start's reading of "somebody already works here": the first
+        session in the card's folder or below it that is not a running goal's
+        pilot at rest (a pilot plans and never builds), else `"helper"` while
+        Dark Army's own helper receipt for the card is in its bind window,
+        else `""`. Every session is asked, so a pilot hides nobody behind it.
+        The loop; the walk over the rows runs on the executor."""
+        inside = await asyncio.get_running_loop().run_in_executor(
+            None, self._session_ids_inside, path)
+        resting: list = []
+        for sid in inside:
+            if not await self._goal_pilot_at_rest(sid):
+                return sid
+            resting.append(sid)
         entry = (getattr(self, "_merge_helpers", None) or {}).get(card_id)
-        return "helper" if self._helper_receipt_holds(entry) else ""
+        if self._helper_receipt_holds(entry):
+            return "helper"
+        for sid in resting:
+            logger.info("card %s: the goal's resting pilot %s is in its "
+                        "folder; starting all the same", card_id[:8], sid[:8])
+            self.track_event("resting_pilot_passed", {})
+        return ""
 
     def _merge_fixer(self, card_id: str, path: str) -> tuple:
         """`(at_work, session_id)`: whether Dark Army's own Fix helper for
@@ -20793,10 +20933,11 @@ class BoardVerbsMixin:
 
     def _bind_merge_helpers(self, cards) -> None:
         """Mark each helper receipt whose card's folder now has a live
-        session in it as `bound`. A helper is only ever started with nobody
-        in the folder, so the first session seen there after the receipt is
-        the helper. Start keeps the same promise now
-        (`_folder_occupant_sync`). **Executor** (realpaths); replaced, never mutated."""
+        session in it (never a standing chat) as `bound`. A helper is only
+        ever started with nobody else in the folder, so the first other
+        session seen there after the receipt is the helper. Start refuses every session there but a running goal's
+        resting pilot (`_folder_occupant`). **Executor** (realpaths);
+        replaced, never mutated."""
         held = getattr(self, "_merge_helpers", None) or {}
         if not held:
             return
@@ -20810,6 +20951,9 @@ class BoardVerbsMixin:
                 if not self._helper_receipt_holds(entry) or not path:
                     continue
                 rows = self._rows_inside(path)
+                standing = self._standing_tabs() if rows else {}
+                rows = [r for r in rows
+                        if str(r.get("session_id") or "") not in standing]
                 if rows:
                     want = "card-review" if entry.get("kind") == "review" \
                         else "card-merge-fix"
@@ -20967,12 +21111,14 @@ class BoardVerbsMixin:
             if cid in self._consults:
                 return (merges.REVIEW_RUNNING_REFUSAL,) + out
             helper = (getattr(self, "_merge_helpers", None) or {}).get(cid)
-            if self._helper_receipt_holds(helper) \
-                    or (path and self._session_inside(path)):
+            holder, resting = self._folder_holder_sync(path) \
+                if path else (None, False)
+            if self._helper_receipt_holds(helper) or holder is not None:
                 return (merges.SESSION_INSIDE_REFUSAL,) + out
-            if cid in (getattr(self, "_worktree_release_queue", None) or []) \
-                    or cid in (getattr(self, "_worktree_releasing", None)
-                               or set()):
+            # A queued release cannot run while a resting chat is inside.
+            if cid in (getattr(self, "_worktree_releasing", None) or set()) \
+                    or (not resting and cid in (getattr(
+                        self, "_worktree_release_queue", None) or [])):
                 return (merges.RELEASE_PENDING_REFUSAL,) + out
         refusal = self._merging_refusal(cid, root)
         if refusal == merges.PROJECT_MERGING_REFUSAL and landing_ok \
@@ -21389,6 +21535,9 @@ class BoardVerbsMixin:
         refusal = self._merging_refusal(cid, root)
         if refusal:
             return False, refusal, "", ""
+        # A release begun since the gate read would remove the folder.
+        if cid in (getattr(self, "_worktree_releasing", None) or set()):
+            return False, merges.RELEASE_PENDING_REFUSAL, "", ""
         token = secrets.token_hex(8)
         merging = dict(getattr(self, "_merging", None) or {})
         merging[cid] = {"root": root, "since": time.time(), "token": token}
@@ -22654,6 +22803,9 @@ class BoardVerbsMixin:
         refusal, root, branch, path = await loop.run_in_executor(
             None, functools.partial(self._merge_gate_sync, card,
                                     open_ok=open_ok, landing_ok=True))
+        if not refusal and str(card_id or "") in (
+                getattr(self, "_worktree_releasing", None) or set()):
+            refusal = merges.RELEASE_PENDING_REFUSAL
         if refusal:
             return refusal, card, root, branch, path
         if fix and merges.fix_state(card.get("merge_state"),
@@ -23243,6 +23395,7 @@ class BoardVerbsMixin:
         path = str(card.get("worktree_path") or "")
         base = os.path.realpath(path).rstrip(os.sep) if path else ""
         found: list = []
+        standing = self._standing_tabs()
         for bucket, group in snapshot.items():
             if not isinstance(group, list):
                 continue
@@ -23258,6 +23411,11 @@ class BoardVerbsMixin:
                     where == base or where.startswith(base + os.sep)))
                 if sid != own and not inside:
                     continue
+                if sid in standing:
+                    # A standing chat is never closed as the card's assistant.
+                    if self._standing_at_rest(sid):
+                        continue
+                    return []
                 if bucket not in ("sleeping", "finished") and (
                         sid != own
                         or self._own_agent_open_sync(card, row, bucket)):
@@ -23290,21 +23448,7 @@ class BoardVerbsMixin:
         if own and own in live:
             return False
         path = str(card.get("worktree_path") or "")
-        base = os.path.realpath(path).rstrip(os.sep) if path else ""
-        if not base:
-            return True
-        for group in snapshot.values():
-            for row in group if isinstance(group, list) else []:
-                if not isinstance(row, dict):
-                    continue
-                sid = str(row.get("session_id") or "")
-                cwd = str(row.get("cwd") or "")
-                if not sid or sid not in live or not cwd:
-                    continue
-                where = os.path.realpath(cwd)
-                if where == base or where.startswith(base + os.sep):
-                    return False
-        return True
+        return not path or self._folder_holder_sync(path)[0] is None
 
     async def _close_finished_then_wait(self, card_id: str, verb: str,
                                         tip: str, why: str = ""):
@@ -23634,7 +23778,7 @@ class BoardVerbsMixin:
     async def _close_ready_merge_fixers(self) -> None:
         """Close a Fix helper's terminal once it has said `## Merge ready`,
         from the agents push (no thread of its own). Its open terminal was
-        the only thing keeping the card on FIXING… (`_session_inside`): once
+        the only thing keeping the card on FIXING… (`_merge_fixer`): once
         it has gone, `_consider_settled_fixes` sees the main line inside the
         branch, clears the stop and the card offers Review & merge / MERGE
         again. The merge itself stays the person's press. Each session is
@@ -24385,6 +24529,7 @@ class BoardVerbsMixin:
         if card_id in pending:
             self._review_merge_pending = {
                 k: v for k, v in pending.items() if k != card_id}
+        self._forget_merge_holder(card_id)
 
     async def _review_merge_stop(self, card_id: str, note: str) -> None:
         self._drop_review_merge_pending(card_id)
@@ -24412,6 +24557,7 @@ class BoardVerbsMixin:
 
     def _lane_unhold_pending(self, cid: str, entry: dict) -> dict:
         """Forget when a pending SHIP's own blocker was first seen."""
+        self._forget_merge_holder(cid)
         if "held_since" not in entry:
             return entry
         entry = {k: v for k, v in entry.items() if k != "held_since"}
@@ -24461,7 +24607,7 @@ class BoardVerbsMixin:
             if bname and broot:
                 now_tip = await self._merge_tip(
                     broot, f"refs/heads/{bname}")
-            refusal, root, branch, _path = await loop.run_in_executor(
+            refusal, root, branch, path = await loop.run_in_executor(
                 None, functools.partial(self._merge_gate_sync, card,
                                         expected_tip=tip))
             if not now_tip:
@@ -24494,6 +24640,7 @@ class BoardVerbsMixin:
                 continue
             if lanes and refusal in ("", merges.PROJECT_MERGING_REFUSAL):
                 # No blocker of its own: a later one is timed from new.
+                changed |= self._forget_merge_holder(cid)
                 entry = self._lane_unhold_pending(cid, entry)
             if refusal in waiting:
                 began = entry.get("since")
@@ -24504,10 +24651,16 @@ class BoardVerbsMixin:
                         continue
                     began = entry.get("held_since") \
                         or self._lane_hold_pending(cid, entry)
+                holder = await loop.run_in_executor(
+                    None, self._merge_holder_sync, card, refusal, path,
+                    str(entry.get("session_id") or ""))
+                changed |= self._note_merge_holder(cid, holder)
                 if time.time() - float(began or 0.0) \
                         > merges.REVIEW_MERGE_WAIT_SECONDS:
                     await self._review_merge_stop(
-                        cid, merges.REVIEW_MERGE_TIMEOUT_NOTE)
+                        cid, merges.review_merge_timeout_note(holder))
+                    self.analytics().track("merge_wait_timed_out", {
+                        "holder": holder[0], "joined": False})
                     changed = True
                 continue
             if refusal:
@@ -24546,8 +24699,10 @@ class BoardVerbsMixin:
                 self._review_merge_auto = {
                     k: v for k, v in (getattr(self, "_review_merge_auto", None)
                                       or {}).items() if k != cid}
-            if not ok and lanes and detail == merges.PROJECT_MERGING_REFUSAL:
-                # Another merge slipped in: the SHIP keeps its place.
+            if not ok and (detail == merges.RELEASE_PENDING_REFUSAL or (
+                    lanes and detail == merges.PROJECT_MERGING_REFUSAL)):
+                # Another merge, or the folder's release, slipped in: the
+                # SHIP keeps its place.
                 self._review_merge_pending = {
                     **(getattr(self, "_review_merge_pending", None) or {}),
                     cid: entry}
@@ -24856,7 +25011,9 @@ class BoardVerbsMixin:
         if lane:
             return lane
         if cid in (getattr(self, "_review_merge_pending", None) or {}):
-            return merges.REVIEW_MERGE_WAITING_LINE
+            holder = (getattr(self, "_merge_holders", None) or {}).get(cid)
+            return merges.REVIEW_MERGE_HELD_LINE.format(
+                merges.merge_holder_words(holder)[0])
         held = (getattr(self, "_card_press_waiting", None) or {}).get(cid)
         if held:
             if held.get("why") in ("restart", "quiet"):
@@ -24882,7 +25039,7 @@ class BoardVerbsMixin:
             if at_work:
                 note += merges.HELPER_AT_WORK_SUFFIX
             elif self._merge_hold(cid) or bool(
-                    path and self._session_inside(path)):
+                    path and self._folder_holder_sync(path)[0]):
                 note += merges.SESSION_OPEN_SUFFIX
             elif fixable == merges.SNAPSHOT_UNSAVED:
                 note += merges.PRESS_FIX_UNSAVED_SUFFIX
@@ -25211,7 +25368,7 @@ class BoardVerbsMixin:
                 branch = str(card.get("worktree_branch") or "")
                 path = str(card.get("worktree_path") or "")
                 if not branch or self._merge_hold(cid) or (
-                        path and self._session_inside(path)):
+                        path and self._folder_holder_sync(path)[0] is not None):
                     continue
                 if now - looked.get(key, -MERGE_PENDING_RECHECK_SECONDS
                                     - 1.0) < MERGE_PENDING_RECHECK_SECONDS:

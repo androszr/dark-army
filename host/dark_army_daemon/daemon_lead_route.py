@@ -421,6 +421,12 @@ class LeadRouteMixin:
             return why
         return "unreadable"
 
+    def _lead_plain_pilot(self, sid: str) -> bool:
+        """Whether this is a running goal's pilot with no decision parked on
+        the goal or a step: its closing words are read as a report."""
+        return (self._goal_pilot_idle(sid)
+                and not any(self._lead_steps_pending(sid)))
+
     def _lead_question_open(self, sid: str, state: dict, card,
                             parked: bool = False) -> str:
         """R4a: why words for a stopped agent, or a parked one, are
@@ -442,7 +448,8 @@ class LeadRouteMixin:
                            or (notification or {}).get("hook")
                            == "StopFailure"),
                 "open_ask": state.get("open_ask"),
-                "answered": self._lead_ask_answered(state)}, parked=parked)
+                "answered": self._lead_ask_answered(state),
+                "pilot": self._lead_plain_pilot(sid)}, parked=parked)
 
     def _lead_refusal_match(self, act, why: str, card=None) -> lr.Match:
         """What the refusal `why` found, for the one reading it: the reply of
@@ -491,9 +498,9 @@ class LeadRouteMixin:
             if route is not None and route.ask:
                 return lr.Match("asks", lr.clip_match(route.ask))
             words = standing_closing(str(state.get("transcript_path") or ""))
-            read = (lr.person_match if state.get("turn_parked_at")
-                    else lr.closing_match)
-            return read(words)
+            if state.get("turn_parked_at"):
+                return lr.person_match(words)
+            return lr.closing_match(words, self._lead_plain_pilot(sid))
         except Exception:
             logger.debug("a refusal's match could not be read", exc_info=True)
             return lr.Match()
@@ -684,7 +691,8 @@ class LeadRouteMixin:
         before = tuple(state.get(key) for key in _STOP_KEYS)
         self._lead_stops[session_id] = (state.get("turn_no"), before, pending,
                                         steps)
-        if self._lead_read_stop(state, pending, steps):
+        if self._lead_read_stop(state, pending, steps,
+                                self._lead_plain_pilot(session_id)):
             return
         state["open_ask"], state["asked_since"] = True, True
         state.pop("open_ask_words", None)     # these words were never read
@@ -733,19 +741,22 @@ class LeadRouteMixin:
             self._lead_reread_stop(session_id, *stop)
 
     def _lead_read_stop(self, state: dict, pending: list,
-                        steps: tuple = ((), ())) -> bool:
+                        steps: tuple = ((), ()),
+                        pilot: bool = False) -> bool:
         words = standing_closing(str(state.get("transcript_path") or ""))
         if words is None:
             return False
         # A turn parked on background work says its progress; only a real
         # question in it leaves one open.
         parked = state.get("turn_parked_at")
-        if (lr.asks_person if parked else lr.closing_asks)(words):
+        if (lr.asks_person(words) if parked
+                else lr.closing_asks(words, pilot)):
             was = state.get("open_ask")
             prior = state.get("asked_on") or {}
             same = prior.get("words") == state.get("open_ask_words")
             state["open_ask"] = True
-            match = (lr.person_match if parked else lr.closing_match)(words)
+            match = (lr.person_match(words) if parked
+                     else lr.closing_match(words, pilot))
             state["open_ask_words"] = match.words
             state["open_ask_rule"] = match.rule
             # A pilot repeating one step's question ends with that answer,
@@ -784,7 +795,8 @@ class LeadRouteMixin:
                 or "open_ask_words" in state):
             return
         fresh = dict(state, **dict(zip(_STOP_KEYS, before)))
-        if not self._lead_read_stop(fresh, pending, steps):
+        if not self._lead_read_stop(fresh, pending, steps,
+                                    self._lead_plain_pilot(session_id)):
             if nth is not None and nth + 1 < len(STOP_REREAD_SECONDS):
                 self._lead_reread_later(session_id, turn, before, pending,
                                         steps, nth + 1)

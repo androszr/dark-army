@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import string
 import sys
 import time
 from pathlib import Path
@@ -85,10 +86,10 @@ def test_a_changed_method_used_in_the_others_file(daemon, code, monkeypatch):
     changed = PY.replace("return 'a'", "return 'b'")
     verdict, asked = _related(
         daemon[0], code, monkeypatch, {"mod.py": changed},
-        {"use.py": "x = 2\n"},
-        answer=[("mod.py", "greeting_words", "use.py")])
+        {"{{P}}-use.py": "x = 2\n"},
+        answer=[("mod.py", "greeting_words", "{{P}}-use.py")])
     assert verdict == (True, merge_overlap.USES)
-    assert "'greeting_words'" in asked[0] and "'use.py'" in asked[0]
+    assert "'greeting_words'" in asked[0] and "'{{P}}-use.py'" in asked[0]
 
 
 def test_the_hunk_heading_names_the_function_changed_inside(
@@ -191,6 +192,10 @@ def test_a_name_with_a_trailing_newline_is_never_asked():
                            names=frozenset({("a.py", "run\n")}))
     b = merge_overlap.Work(files=frozenset({"b.py"}), names=frozenset())
     assert merge_overlap.map_queries(a, b) == ([], merge_overlap.UNREAD)
+    named = frozenset({("a.py", "run")})
+    assert {c for c in map(chr, range(256)) if merge_overlap.map_queries(
+        merge_overlap.Work(frozenset({f"a{c}b.py"}), named), b)[0]
+    } == set(string.ascii_letters + string.digits + "_./+ -{}")
 
 
 BIG = "".join(f"word_{n:06d} = {n}\n" for n in range(20000))

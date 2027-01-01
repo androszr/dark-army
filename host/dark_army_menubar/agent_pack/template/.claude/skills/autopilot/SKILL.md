@@ -161,6 +161,11 @@ see a dependency you leave out, and would start that step too early.
 
 ## Never
 
+- Never `cd` into a card's folder, not even to look: Dark Army takes the
+  folder you stand in for the one you work in, and a card whose folder is
+  taken cannot start. Read it from the project folder with
+  `git -C <the card's folder> status` or `diff`, or by a file's full path.
+  Write `progress.md` and every other goal file by its full path.
 - Never ask the person a question in words; this session is unattended.
   A two-way choice (cheap to reverse) is yours: decide, and note it in
   `progress.md`. A one-way choice (expensive to undo: a stored data shape,

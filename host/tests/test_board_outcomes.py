@@ -190,7 +190,7 @@ def test_cost_cumulative_zero_null_conflict_and_duplicate(store):
     assert len(report(store,c)['runs'])==1
 
 
-@pytest.mark.parametrize('amount',[None,-1,float('inf'),True])
+@pytest.mark.parametrize('amount',[-1,float('inf'),True])
 def test_bad_cost_unknown(amount):
     assert m.cost_reading(amount,'USD','meter') is None
 

@@ -633,7 +633,8 @@ def test_a_resync_adds_the_guard_rows_once_and_keeps_the_projects_deny(
     root = tmp_path / "proj"
     (root / ".claude").mkdir(parents=True)
     (root / ".claude" / "settings.json").write_text(json.dumps({
-        "permissions": {"allow": [], "deny": ["Bash(git push:*)"]},
+        "permissions": {"allow": [], "deny": ["Bash(git push:*)"],
+                        "ask": ["Bash(*tests_first.py *)"]},
     }))
     monkeypatch.setattr("dark_army_daemon.paths.AGENT_PACK_PATH",
                         tmp_path / "agent-pack.json")
@@ -644,6 +645,8 @@ def test_a_resync_adds_the_guard_rows_once_and_keeps_the_projects_deny(
         assert ok, detail
     deny = json.loads(
         (root / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+    assert ("1 permission rule also stops reading: tests_first.py"
+            in pack_ledger.entry(folder)["last_result"])
     assert deny[0] == "Bash(git push:*)"
     assert deny.count("Read(**/.dark-army/key)") == 1
     assert deny.count("Read(~/.dark-army/api-token)") == 1

@@ -12,6 +12,7 @@ from dark_army_daemon import merges
 from tests.test_merge_card import (  # noqa: F401 — fixtures
     _done_card, _inside_row, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_merge_card import _fixer_row
+from tests.test_review_merge import _lead_tab
 
 
 def _stop(store, cid, kind):
@@ -109,13 +110,17 @@ async def test_a_fix_receipt_reads_fixing_before_the_helper_is_seen(
 
 @pytest.mark.asyncio
 async def test_an_unstamped_helper_binds_and_holds_after_the_window(
-        daemon, repo):
+        daemon, repo, monkeypatch):
     d, store = daemon
     card = await _done_card(d, store, repo)
     cid = card["id"]
     _stop(store, cid, "folder_dirty")
     path = store.get(cid)["worktree_path"]
     d._hold_folder(cid, repo, "p", "fix")
+    # A Lead's tab in the folder is not the helper Dark Army waits for.
+    _lead_tab(d, path, monkeypatch)
+    d._bind_merge_helpers(store.cards())
+    assert not d._merge_helpers[cid].get("bound")
     d._agents_snapshot_cache = _inside_row(path, "s-h")
     d._bind_merge_helpers(store.cards())
     entry = d._merge_helpers[cid]

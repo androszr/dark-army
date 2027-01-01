@@ -786,7 +786,8 @@ committed. Where the end comes to them (room opening below), the scroll view may
 those sizes (`CommPlaceKeeper.whenSettled`) and is dropped when the end is still out of reach at them, when they scroll, or on a release. That arrival is only
 the quick way: **where the chat rests decides**. After each settle a reader who rests within reach of the end, or whose own last move reached it
 (`CommChat.reachedEnd`, `CommChat.restsAtEnd`, `CommPlaceKeeper.confirmRest`), counts as at the bottom, so the button and its count go and, where the end has
-moved on since, the chat follows. macOS 14 keeps the foot row's signal. A button on the line above the message field (`↓ Newest` / `↓ n new`,
+moved on since, the chat follows. While a follow is still owed and the view has not moved, a second report of the same growth is not
+taken for the reader leaving (`CommPlaceKeeper.owesEndUnmoved`). macOS 14 keeps the foot row's signal. A button on the line above the message field (`↓ Newest` / `↓ n new`,
 `comm_newest_pressed`) or ⌘↓ takes them to the newest; their own send and a session change go there too (`ChatHoldsStillTests`).
 
 ## The Queue column

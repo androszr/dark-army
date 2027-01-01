@@ -98,6 +98,8 @@ PLAN="$(cd "$(dirname -- "$1")" && pwd)/$(basename -- "$1")"
 export PLAN
 
 here="$(cd "$(dirname -- "$0")" && pwd)"
+PREFLIGHT_DIR="$here"
+export PREFLIGHT_DIR
 run_list "$here/PREFLIGHT-CHECKLIST.md"
 # The other lists cannot stand in for the main one.
 [ $((checks + blocks)) -gt 0 ] || block "no check ran from PREFLIGHT-CHECKLIST.md"

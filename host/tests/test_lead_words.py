@@ -111,6 +111,29 @@ class Words(World):
         return self.names("lead_words_dropped")
 
 
+_TOLD = "<task-notification>done</task-notification>"
+_NOTICE = {"type": "user", "origin": {"kind": "task-notification"},
+           "promptSource": "system", "queueTranscriptOnly": True,
+           "message": {"content": _TOLD}}
+
+
+def _append(w, *records):
+    with open(w.transcript, "a") as handle:
+        handle.write("".join(json.dumps(r) + "\n" for r in records))
+
+
+def _notices(w, count=3):
+    """Notices that woke nobody, each queued and taken off again."""
+    _append(w, *[
+        {"type": "queue-operation", "operation": "enqueue", "content": _TOLD},
+        {"type": "queue-operation", "operation": "dequeue"},
+        _NOTICE] * count)
+
+
+def _woke(w):
+    _append(w, {**_NOTICE, "turnOrigin": "task-notification"})
+
+
 @pytest.fixture
 def words(daemon, monkeypatch):
     d, _ = daemon
@@ -433,6 +456,7 @@ async def test_the_persons_answer_to_a_parked_question_is_handed_on(words):
 @pytest.mark.asyncio
 async def test_the_persons_answer_to_a_stop_is_handed_on(words):
     words.stopped("Which colour? Say one.")
+    _notices(words)
     words.state["open_ask"] = True
     ok, detail = await words.press("message", **QUOTE)
     assert ok, detail
@@ -445,6 +469,7 @@ async def test_the_persons_answer_to_a_stop_is_handed_on(words):
 @pytest.mark.asyncio
 async def test_a_quote_for_a_question_no_longer_asked(words):
     words.stopped("Which font should the header use?")
+    _notices(words)
     ok, detail = await words.press("message", **QUOTE)
     assert not ok and detail == lr.refusal_words("quote")
     assert not words.typed
@@ -557,9 +582,45 @@ def _failed(w):
 async def test_parked_note_refused(words, arrange, why):
     _waiting(words)
     arrange(words)
+    _notices(words)
     assert words.d._lead_may_deliver(words.record()) == why
     ok, detail = await words.send()
     assert not ok and detail.startswith(lr.refusal_words(why))
+    assert not words.typed
+
+
+@pytest.mark.asyncio
+async def test_record_only_notices_do_not_stop_a_note(words):
+    _waiting(words)
+    _append(words, *[{"type": "data-flow-records",
+                      "records": ["x" * 400]}] * 700)
+    _notices(words, 17)
+    ok, detail = await words.send("The person said to wait longer.")
+    assert ok, detail
+    assert "A note from Bravo, not an answer." in words.typed[0]
+
+
+@pytest.mark.asyncio
+async def test_record_only_notices_hide_no_question(words):
+    words.stopped("Shall I delete the old table?")
+    _notices(words)
+    ok, detail = await words.send()
+    assert not ok and detail.startswith(lr.refusal_words("question_open"))
+
+    words.stopped("The suite is queued.")
+    _notices(words, 1)
+    _woke(words)
+    _notices(words, 1)
+    ok, detail = await words.send()
+    assert not ok and detail.startswith(lr.refusal_words("unreadable"))
+
+    # It wakes after the first judging, while the note is being typed.
+    words.stopped("The suite is queued.")
+    _notices(words)
+    assert words.d._lead_may_deliver(words.record()) == ""
+    words.on_type = lambda: _woke(words)
+    ok, detail = await words.send()
+    assert not ok and detail == lr.refusal_words("unreadable")
     assert not words.typed
 
 
@@ -588,6 +649,7 @@ async def test_parked_note_dropped_when_a_new_turn_started(words):
 async def test_parked_note_after_a_stop_hook(words):
     words.d._lead_note_started("s-card", "launch")
     words.says("The security check is running.")
+    _notices(words)
     words.state.update(subagents={"helper": 9999999999.0})
     words.d._parked_reason = lambda state: "1 background task(s)"
     await words.d._handle_message({
@@ -1032,6 +1094,7 @@ def _old_mark(w, *closings, **kw):
 @pytest.mark.asyncio
 async def test_recheck_open_clears_a_clean_transcript_and_types(words):
     _old_mark(words, "Built it.", _PILOT)
+    _notices(words)
     await words.d._lead_recheck_open_asks()
     assert words.state["open_ask"] is False
     assert "open_ask_words" not in words.state
@@ -1044,6 +1107,7 @@ async def test_recheck_open_clears_a_clean_transcript_and_types(words):
 async def test_recheck_open_keeps_one_real_question_and_names_it(words,
                                                                  caplog):
     _old_mark(words, "Shall I delete the old table?", _PILOT)
+    _notices(words)
     with caplog.at_level("INFO"):
         await words.d._lead_recheck_open_asks()
     assert words.state["open_ask"] is True
@@ -1388,6 +1452,91 @@ async def test_a_pilots_other_question_still_refuses(words):
     ok, detail = await words.send()
     assert not ok and detail.startswith(lr.refusal_words("asked_earlier"))
     assert not words.typed
+
+
+# --- a running goal's pilot that only reports ---------------------------------
+
+_STUCK = ("The goal is stuck until the harbour card is started again. Likely "
+          "reason it stopped: the window closed early. Don't discard that "
+          "folder.\n\n<!-- bob-tldr: The goal is stuck until the harbour card "
+          "is started again. -->")
+_NONE_WAITS = "None has failed or is waiting for your decision."
+
+
+def _resting_pilot(w):
+    """`s-card` pilots the running goal `c1`, which has a step `c2`."""
+    _pilot(w, "goal").update(goal_on=True, link_state="live")
+
+
+@pytest.mark.asyncio
+async def test_plain_pilot_statement_lets_the_note_in(words):
+    _resting_pilot(words)
+    for n, closing in enumerate((
+            _STUCK, "Two cards are at work. " + _NONE_WAITS
+            + "\n\n<!-- bob-tldr: Two cards are at work. -->")):
+        _turn(words, closing, "launch")
+        assert words.state["open_ask"] is False
+        ok, detail = await words.send("Step out of the harbour folder.")
+        assert ok, detail
+        assert len(words.typed) == n + 1
+
+
+@pytest.mark.asyncio
+async def test_plain_pilot_question_keeps_the_note_out(words):
+    _resting_pilot(words)
+    goal, step = words.d._board_state["cards"]
+
+    async def refused(closing, quoted):
+        _turn(words, closing, "launch")
+        ok, detail = await words.send()
+        assert not ok and quoted in detail, detail
+        assert words.typed == []
+
+    await refused("Parked.\n\n<!-- bob-tldr: Shall I drop the old step? -->",
+                  "Shall I drop the old step?")
+    await refused("Parked.\n\n<!-- bob-tldr: pick the storage format -->",
+                  "pick the storage format")
+    await refused("Parked.\n\n<!-- bob-actions: Keep it | Drop it -->",
+                  "Keep it | Drop it")
+    await refused(_NONE_WAITS[:-1] + " except step 3.", "except step 3")
+    await refused(_NONE_WAITS[:-1] + "\nexcept step 3.",
+                  "waiting for your decision")
+    await refused(_NONE_WAITS[:-1] + "\n(except step 3).",
+                  "waiting for your decision")
+    await refused(_NONE_WAITS[:-1] + ". Except step 3.",
+                  "waiting for your decision")
+
+    async def order(said):
+        await refused(f"Parked.\n\n<!-- bob-tldr: {said} -->", said)
+
+    await order("Approve the release")
+    await order("Pick a format")
+    await order("Choose a format")
+    await order("Decide on the format")
+    await order("Sign off the release")
+    await order("Give me the API key")
+    await order("Authorise the upload")
+    await order("Permission to delete the bucket")
+    await order("Answer the format question")
+    await order("Select a format")
+    await order("Allow the upload")
+    await order("Grant access to the bucket")
+    await order("Provide the API key")
+    await order("Send me the API key")
+    await order("Go ahead with the release")
+    await order("Okay the release")
+    _turn(words, "Done.\n\n<!-- bob-tldr: Approved the release. -->", "launch")
+    assert words.state["open_ask"] is False
+    step.update(decision_question="Which format?", decision_answer="")
+    await refused(_STUCK, "stuck until the harbour card")
+    step.update(decision_question="")
+    goal["goal_on"] = False
+    await refused(_STUCK, "stuck until the harbour card")
+    goal["goal_on"] = True
+    _waiting(words, _STUCK)
+    ok, detail = await words.send()
+    assert not ok and "stuck until the harbour card" in detail, detail
+    assert words.typed == []
 
 
 @pytest.mark.asyncio

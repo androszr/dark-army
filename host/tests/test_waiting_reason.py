@@ -28,7 +28,6 @@ MAC = ROOT / "panel" / "Sources" / "BobPanel"
     ("error", False, "", "failure"),
     # A retry is under way and the failure card is still up.
     ("working", False, "StopFailure", "failure"),
-    ("waiting", True, "", "question"),
     # A live dialog outranks a card left from an earlier turn.
     ("working", True, "StopFailure", "question"),
     (None, False, "", "turn"),

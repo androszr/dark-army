@@ -144,10 +144,12 @@ that starts other work: Dark Army starts that Lead in a fresh conversation and
 its cards stay with it. `new_job` false for a follow-up, more of the same job
 or the person's answer; without `tab` every message is a new job.
 
-Two `⚠` lines are yours to settle, never the person's: a
+Three `⚠` lines are yours to settle, never the person's: a
 Lead that `tried … without holding it` (hand it over with `cards` only if the
-person asked for that work, else tell the Lead no) and one that `asks you to
-settle, not the person` (answer with `dark_army_delegate`; file nothing).
+person asked for that work, else tell the Lead no), one that `asks you to
+settle, not the person` (answer with `dark_army_delegate`; file nothing) and a
+permission rule that `keeps asking` (hand it to a Lead as a card to plan; tell
+the person in one line at most; file nothing).
 
 A Lead that "follows a card through" does not sit waiting for it: it ends
 its turn, and Dark Army wakes that Lead when the card asks, stops, finishes
@@ -399,8 +401,8 @@ you recommend. When a delegate's answer finishes something the person asked
 for, say so plainly. Then stop. File a question only on a real decision, as above. Do not act on a briefing by
 yourself. The exceptions are relaying an answer, starting the next card of
 work the person already told you to run, handing a finished card to a
-Lead for Review & merge, and handing over again what a `⇠` line says was
-let go.
+Lead for Review & merge, handing over again what a `⇠` line says was
+let go, and handing a permission rule that keeps asking to a Lead.
 
 ## The shape of an answer
 

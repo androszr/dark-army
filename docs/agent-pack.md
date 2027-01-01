@@ -261,7 +261,8 @@ after a confirmed press per project.
   write:** no `hooks` key — the guard is machine-wide through
   `~/.claude/settings.json`, `~/.grok/hooks/` and `~/.codex/hooks.json`
   like every Dark Army hook, and arms itself per project on the skill file's
-  presence — and no `env` key: a project's own `env.BOB_SHUNT_MIN_LINES` is
+  presence (a project's own `ask` rows are kept and tried,
+  `docs/goal-readiness.md`, *An ask row that also stops reading*) — and no `env` key: a project's own `env.BOB_SHUNT_MIN_LINES` is
   a foreign key `merge_settings` keeps. Dark Army's own checkout keeps its
   copies in step through `tools/sync_shunt_skill.py` (`--check`), pinned by
   `test_shunt_skill.py`; the settings window's **Worker** row is drawn only
@@ -530,7 +531,8 @@ after a confirmed press per project.
   pinned by `test_tests_first.py`, allow row
   `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). Two more files
   ship: `skills/buildidea/proof.py` (byte copy of Dark Army's, allow row
-  `Bash(python3 .claude/skills/buildidea/proof.py:*)`) and the page
+  `Bash(python3 .claude/skills/buildidea/proof.py:*)`; it starts only known
+  test commands, `docs/agents.md`, *Test proof*) and the page
   `skills/buildidea/references/good-tests.md`, at most 2,000 bytes; the
   template's `AGENTS.md` sends writers to it. A project without the page gets
   the rule in Dark Army's words at Start (`dispatch.GOOD_TESTS_ORDERS`), and

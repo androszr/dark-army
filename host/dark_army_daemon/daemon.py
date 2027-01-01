@@ -41,6 +41,8 @@ from . import chief
 from . import delivery
 from . import scout_agent
 from . import typed_line
+from . import unheard_ask
+from . import process_table
 from . import work_report
 from .ai_title import first_user_prompt, session_display_name
 from .socket_server import SocketServer, HOOK_IPC_PORT
@@ -109,6 +111,7 @@ from . import relay
 from . import rebuild_state
 from .daemon_rebuild import StandingRebuildMixin
 from .daemon_broker_stop import BrokerStopMixin
+from .daemon_ask_rule import AskRuleMixin
 from . import relay_client
 from . import relay_ws
 from . import review_run
@@ -510,6 +513,11 @@ TERMINAL_CLOSED_REASON = "terminal closed"
 # because the third compares the second's answer against it.
 PROMPT_BLOCKED_REFUSAL = ("That session is waiting on a permission prompt — "
                          "answer it first.")
+#: Typing while a guessed question stands (`unheard_ask`).
+UNHEARD_ASK_REFUSAL = ("That session may be waiting for you in its "
+                       "terminal — look there first.")
+#: Helpers' records read for one guess.
+UNHEARD_HELPERS_MAX = 64
 #: The one fact four refusals share: Dark Army did not start this session's
 #: terminal (a hand-started session is view-only). Written once, so the two
 #: verbs it ends — typing and closing — can never drift into two different
@@ -2342,7 +2350,7 @@ API_BLOCKED_WORDS = ("Another program holds Dark Army's port, usually Dark "
 
 
 class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
-                ReviewVerbsMixin,
+                ReviewVerbsMixin, AskRuleMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
                 SteeringMixin, AnswerEndingMixin, FlagsMixin, HandoffMixin, ScoutAgentMixin,
@@ -3848,6 +3856,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for row in rows or ():
             if (not isinstance(row, dict)
                     or row.get("waiting_reason") != "question"
+                    or row.get("maybe_waiting")
                     or row.get("with_who")
                     or str(row.get("session_id") or "")
                     in prompted | {chief_sid}):
@@ -6269,6 +6278,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         goal card (`goals.KIND_GOAL`) on the last published board, bound to
         this session by an active link, with `goal_on` set
         (`_decorate_goal`). Pure over `self._board_state`; reads no file.
+        It does not look at the turn, so "idle" here says nothing about
+        whether the pilot is at work (`_goal_pilot_at_rest` does).
         Like `_mission_reply` it only *withholds* a card."""
         from . import goals
         if not session_id:
@@ -6281,6 +6292,33 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     and card.get("goal_on")):
                 return True
         return False
+
+    async def _goal_pilot_at_rest(self, session_id: str) -> bool:
+        """Whether this is a running goal's pilot whose turn has ended, with
+        nothing of its own still out: no parked turn, permission prompt,
+        question, helper or background command. Any doubt is False. The files
+        are read on the executor over a copy of the state, so the rest is
+        asked again after the reading."""
+
+        def resting() -> bool:
+            state = self._session_states.get(session_id) or {}
+            return (self._goal_pilot_idle(session_id)
+                    and state.get("state") == "idle"
+                    and not state.get("turn_parked_at")
+                    and session_id not in self._prompts_by_session()
+                    and not self._question_open(session_id))
+
+        try:
+            if not resting():
+                return False
+            look = {key: copy.copy(value) for key, value
+                    in self._session_states[session_id].items()}
+            _mark, held = await asyncio.get_running_loop().run_in_executor(
+                None, self._released_look, session_id, look, None)
+            return not held and resting()
+        except Exception:
+            logger.debug("could not tell whether a pilot rests", exc_info=True)
+            return False
 
     def _finished_quietly(self, session_id: str,
                           msg: Optional[dict] = None) -> bool:
@@ -7055,6 +7093,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """The prompt and question checks `_reply_by_typing` makes before
         typing, asked again right before its Enter."""
         return (session_id not in self._prompts_by_session()
+                and not self._unheard_shown(session_id)
                 and not self._questions.get(session_id)
                 # The hook's own record: `_questions` trails it by a snapshot
                 # refresh, and a dialog can open during the drain.
@@ -7119,6 +7158,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                            "run as a command rather than send as words.")
         if session_id in self._prompts_by_session():
             return False, PROMPT_BLOCKED_REFUSAL
+        if self._unheard_shown(session_id):
+            return False, UNHEARD_ASK_REFUSAL
         if (self._questions.get(session_id)
                 or self._pending_questions.get(session_id)):
             return False, ("That session is waiting on a question — "
@@ -7218,6 +7259,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # must never approve a tool call on the way past.
             return False, PROMPT_BLOCKED_REFUSAL
 
+        if self._unheard_shown(session_id):
+            return False, UNHEARD_ASK_REFUSAL
         pid = None
         st = self._session_states.get(session_id)
         if st:
@@ -7859,8 +7902,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # `running`; it is the one running session allowed through.
                 check_stopped = False
             if (check_stopped and terminal_tty
-                    and self._reconciled_categories().get(session_id)
-                    not in ("waiting", "sleeping")):
+                    and (self._unheard_shown(session_id)
+                         or self._reconciled_categories().get(session_id)
+                         not in ("waiting", "sleeping"))):
                 # A session with no category at all is refused like a running
                 # one: nothing says it has stopped.
                 return False, terminal_app.TERMINAL_APP_WINDOW_BUSY_REFUSAL
@@ -8807,6 +8851,177 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     # can be open at once, nothing another helper does takes one away, and it
     # ends only on proof about itself (`_end_helper_ask`).
 
+    # --- A question Dark Army never heard of -------------------------------
+    # `unheard_ask.py` holds the rule; the executor looks and tags, the loop
+    # applies. Memory only: after a restart it is worked out again.
+
+    def _unheard_now(self) -> "tuple[float, float]":
+        """`(wall, monotonic)`; a seam for the tests' clock."""
+        return time.time(), time.monotonic()
+
+    def _unheard_shown(self, session_id: str) -> bool:
+        entry = (self.__dict__.get("_unheard_asks") or {}).get(session_id)
+        return bool(entry and entry["shown"])
+
+    def _unheard_listed(self, sid: str, state: dict) -> bool:
+        """Whether the session already waits for something Dark Army knows."""
+        return (state.get("state") in ("waiting", "error")
+                or sid in self._active_notifications
+                or sid in self._prompts_by_session()
+                or bool(self._held_ask(sid)))
+
+    def _tag_unheard_asks(self, snapshot: dict) -> None:
+        """Executor: whether a permission question may be up that nothing
+        lists, tagged on the row for `_apply_unheard_asks`."""
+        registry = self._registry_cached()
+        table: dict = {}
+
+        def rows() -> dict:
+            if "rows" not in table:
+                table["rows"] = process_table.rows()
+            return table["rows"]
+
+        for category, bucket in snapshot.items():
+            if not isinstance(bucket, list):
+                continue
+            for entry in bucket:
+                sid = str(entry.get("session_id") or "")
+                if not sid:
+                    continue
+                try:
+                    look = (None if category in ("finished", "abandoned")
+                            else self._look_unheard(sid, entry, registry,
+                                                    rows))
+                except Exception:  # a reader must never cost a snapshot
+                    logger.debug("unheard question unread", exc_info=True)
+                    look = "unread"
+                if look:
+                    entry["_unheard_look"] = look
+
+    def _look_unheard(self, sid: str, entry: dict, registry: dict, rows):
+        """One row's look: None or `("clear", how)`, `"unread"`, or the guess.
+        Cheapest first; the files and the process table are read only for a
+        session whose record says it waits on a permission prompt."""
+        state = self._session_states.get(sid)
+        if (state is None or entry.get("provider") != "claude"
+                or entry.get("kind") == "background"):
+            return None
+        record = registry.get(sid)
+        if record is None:
+            return "unread"
+        if (record.status != "waiting"
+                or record.waiting_for != unheard_ask.PROMPT
+                or record.pid is None or record.pid != entry.get("pid")):
+            return None
+        if self._unheard_listed(sid, state):
+            return ("clear", "listed")
+        table = rows()
+        harness = table.get(record.pid)
+        if (harness is None or harness.zombie
+                or not harness.started < record.status_at):
+            return "unread"
+        path = str(self._claude_transcript(sid) or "")
+        with open(path, "rb") as handle:        # OSError reads as "unread"
+            if not handle.read(1):
+                return "unread"
+        threads = [unheard_ask.steps(
+            background_watch._open_calls(path, helper=False))]
+        helpers = list(dict.fromkeys(
+            [str(a) for a in entry.get("subagent_ids") or ()]
+            + self._spawn_reader().pending(path)))
+        for agent_id in helpers[:UNHEARD_HELPERS_MAX]:
+            child = subagent_watch.transcript_for(path, agent_id)
+            calls = (None if child is None else
+                     background_watch._open_calls(str(child), helper=True))
+            if calls is not None:
+                threads.append(unheard_ask.steps(calls))
+        if not any(threads):
+            return ("clear", "moved_on")
+        children = []
+        for row in table.values():
+            if row.ppid != record.pid or row.zombie:
+                continue
+            try:
+                argv = list(psutil.Process(row.pid).cmdline())
+            except Exception:
+                argv = None                      # counts as tied to nothing
+            children.append((row.started, argv))
+        found = unheard_ask.blocked(threads, children,
+                                    self._unheard_now()[0])
+        if not found:
+            return ("clear", "program")
+        since = max(record.status_at,
+                    min(step.at for thread in found for step in thread))
+        return {"since": since,
+                "text": unheard_ask.sentence(found, since),
+                "helper": any(thread is not threads[0] for thread in found),
+                "several": sum(len(thread) for thread in found) > 1}
+
+    def _apply_unheard_asks(self, snapshot: dict) -> None:
+        """Loop, and the only writer of `_unheard_asks`: a guess shows once it
+        is old enough at a second look, and leaves at the first look that
+        finds it gone. Every row's private tag is popped."""
+        looks: dict = {}
+        for bucket in snapshot.values():
+            if not isinstance(bucket, list):
+                continue
+            for entry in bucket:
+                if "_unheard_look" in entry:
+                    looks[str(entry.get("session_id") or "")] = entry.pop(
+                        "_unheard_look")
+        entries = self.__dict__.setdefault("_unheard_asks", {})
+        wall, mono = self._unheard_now()
+        for sid in list(dict.fromkeys([*entries, *looks])):
+            look = looks.get(sid, ("clear", "moved_on"))
+            state = self._session_states.get(sid)
+            # The look trails the loop: a question listed since then wins.
+            if state is None or self._unheard_listed(sid, state):
+                look = ("clear", "listed")
+            if isinstance(look, tuple):
+                self._drop_unheard_ask(sid, look[1], wake=True)
+                continue
+            held = entries.get(sid)
+            if look == "unread":
+                if held is None:
+                    continue
+                if held["unread_since"] is None:
+                    held["unread_since"] = mono
+                if (not held["shown"] or mono - held["unread_since"]
+                        >= unheard_ask.UNREAD_KEEP_SECONDS):
+                    self._drop_unheard_ask(sid, "unread", wake=True)
+                continue
+            if held is None:
+                held = entries[sid] = {"first_look": mono, "shown": False}
+            held.update(look, unread_since=None)
+            if (not held["shown"]
+                    and wall - held["since"] >= unheard_ask.SHOW_AFTER_SECONDS
+                    and mono - held["first_look"]
+                    >= unheard_ask.TWO_LOOKS_SECONDS):
+                held["shown"] = True
+                self._wake_unheard()
+
+    def _wake_unheard(self) -> None:
+        """The bucket and the counts moved. No diary, wait log or save."""
+        self._notify_activity()
+        self._schedule_agents_push()
+
+    def _drop_unheard_ask(self, sid: str, how: str,
+                          wake: bool = False) -> None:
+        held = (self.__dict__.get("_unheard_asks") or {}).pop(sid, None)
+        if not held or not held["shown"]:
+            return
+        try:
+            self.analytics().track("unheard_ask_ended", {
+                "how": how,
+                "seconds": max(0, int(self._unheard_now()[0]
+                                      - held["since"])),
+                "helper": bool(held["helper"]),
+                "several": bool(held["several"])})
+        except Exception:  # pragma: no cover - a count never breaks a pass
+            logger.debug("unheard_ask_ended not counted", exc_info=True)
+        if wake:
+            self._wake_unheard()
+
     def _helper_asks(self, session_id: str) -> list[dict]:
         """The open asks of this session's helpers, oldest first. Copies the
         values first: the executor reads the same dict."""
@@ -9301,7 +9516,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self.track_event("question_answer_refused", {
                 "why": "closed" if verdict == "moved" else verdict,
                 "still_open": (verdict not in ("closed", "moved")
-                               and self._question_open(session_id)),
+                               and bool(self._held_ask(session_id))),
                 "door": door or (
                     "phone" if self.__dict__.get("_answer_doors", {}).get(
                         session_id) == "phone" else "mac")})
@@ -9727,8 +9942,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         message addressed to a tab read this, so a Lead whose report is in
         and whose tab sits at its prompt is not waited on for ever (21 Dec
         2026). It never re-buckets a row: `categorize` is untouched."""
-        if not sid:
-            return False
+        if not sid or self._unheard_shown(sid):
+            return False             # a guessed dialog is mid-turn
         if self._reconciled_categories().get(sid) in ("waiting", "sleeping"):
             return True
         return self._turn_parked_over(sid)
@@ -11176,6 +11391,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         the row and never the row itself: the broker's row carries `claim`
         (a secret) and the channel's carries `port` (internal), and
         `EventLog.append` would refuse either — this is the first fence."""
+        if kind == "permission_ask" and isinstance(row, dict):
+            self._watch_ask_rule(row)
         capture = getattr(self, "_decisions", None)
         if capture is not None and isinstance(row, dict):
             root, project = self._session_place(str(row.get("session_id") or ""))
@@ -11532,6 +11749,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          or (s.get("turn_parked_at")
                              and s.get("turn_closing") == "ask"))):
                 out[sid] = "waiting"
+            if self._unheard_shown(sid):
+                out[sid] = "waiting"
             if out[sid] == "waiting" and self._limit_will_resume(sid):
                 out[sid] = "sleeping"
             # Was `waiting` vetoed by the window? Asked by calling the single
@@ -11648,6 +11867,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return True
         # A staff chat that asked in words is not forgotten.
         if self._staff_asks(sid, state):
+            return True
+        if self._unheard_shown(sid):
             return True
         if ((state.get("provider") == "grok" or sid in self._grok_records)
                 and self._questions.get(sid)):
@@ -13710,6 +13931,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 "_turn_failed": sid in self._turn_failed(),
                 "_category": categories.get(sid, "sleeping"),
             })
+            if self._unheard_shown(sid):
+                # A copy, so the executor never reads the loop's dict.
+                guess = dict(self._unheard_asks[sid])
+                stubs[-1].update(
+                    _unheard=guess,
+                    idle_seconds=max(0.0, self._unheard_now()[0]
+                                     - guess["since"]),
+                    quiet_since=_quiet_stamp(guess["since"]))
             if st.get("quiet_paused_at"):
                 # Resting, never stuck (`run_health`, the stuck judge).
                 stubs[-1].update(quiet_paused_at=st["quiet_paused_at"],
@@ -14512,7 +14741,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     name = self._review_run_name(stamped_run["card_id"]) or name
             entry = {k: v for k, v in stub.items()
                      if k not in ("_category", "_codex_stats", "_card_hook",
-                                  "_turn_failed", "_held_asked",
+                                  "_turn_failed", "_held_asked", "_unheard",
                                   "_codex_metrics", "origin", "launch_plan")}
             entry["name"] = name
             # The identity, as opposed to the description above. Held separately
@@ -14723,6 +14952,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     entry["_grok_finished_seen_event"] = (
                         (st.get("last_event") if st is not None else 0) or 0
                     )
+            # A question nothing heard of (`unheard_ask`): only where this
+            # pass found none of its own. It joins `open_prompt_sids`, so
+            # nothing offers to type into the terminal or close it.
+            guess = stub.get("_unheard")
+            if (guess and not question and sid not in open_prompt_sids):
+                open_prompt_sids.add(sid)
+                entry["maybe_waiting"] = True
             # Why a waiting row waits, composed here because the bucket is
             # final only after the Grok promote and demote above. Absent on
             # every other bucket. A Codex record's `waiting` activity is an
@@ -14748,6 +14984,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if self._lead_ask_answered(self._session_states.get(sid) or {}):
                 entry["reply_options"] = []
                 entry["last_summary"] = ""
+            if entry.get("maybe_waiting"):
+                # Both apps draw this line first; there is nothing to press.
+                entry["reply_options"] = []
+                entry["last_summary"] = guess["text"]
+                # An old note would be read first (`chief.waiting_marks`).
+                entry["ask_note"] = ""
             # What another agent would have to type to reach this one, and
             # whether it could. Dark Army cannot send the message itself — see
             # session_registry — but an address you cannot see is one you cannot
@@ -15345,6 +15587,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # Where each project's work waits, memoised (`work_road_snapshot`).
         self._work_road_refresh()
         self._tag_helper_ask_facts(out)
+        self._tag_unheard_asks(out)
         return out
 
     def _decide_battery_buzz(self) -> None:
@@ -15749,6 +15992,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # choice". Dark Army would be approving a tool call nobody read, from a
         # feature the user enabled to save context. Hand it back to alerts
         # and try again on a later episode.
+        if self._unheard_shown(sid):
+            return False, UNHEARD_ASK_REFUSAL
         if sid in self._prompts_by_session():
             logger.info("Auto-compact of %s deferred: a permission prompt "
                         "owns the input line", sid[:12])
@@ -15910,6 +16155,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         handoff = self.__dict__.get("_account_handoff")
         if handoff is not None and handoff.owns(sid):
             return False, "an account hand-off owns the session"
+        if self._unheard_shown(sid):
+            return False, UNHEARD_ASK_REFUSAL
         if sid in self._prompts_by_session():
             logger.info("Limit resume of %s deferred: a permission prompt "
                         "owns the input line", sid[:12])
@@ -16924,8 +17171,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     def _question_open(self, session_id: str) -> bool:
         """Whether a question dialog is up on the session, by the snapshot's
         record or the hook's own (which the snapshot trails), less an ask
-        already known to be closed."""
-        return bool(self._held_ask(session_id))
+        already known to be closed — or may be up (`_unheard_shown`), so
+        nothing is typed over it. A known question alone is `_held_ask`."""
+        return (bool(self._held_ask(session_id))
+                or self._unheard_shown(session_id))
 
     # --- the person's draft -------------------------------------------------
 
@@ -17094,6 +17343,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """The last look before Dark Army types: False over a person's
         draft. Its own words still in the box are waited for, then cleared.
         With nothing of its own there it awaits nothing."""
+        if session_id and self._unheard_shown(session_id):
+            return False             # a dialog may be up that nothing lists
         handle = self._draft_handle(session_id, handle)
         if not handle:
             return True
@@ -18196,6 +18447,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._apply_grok_finished_demote(snapshot)
         self._apply_helper_ask_facts(snapshot)
         self._apply_question_facts(snapshot)
+        self._apply_unheard_asks(snapshot)
         self._collaboration = collaboration.build(
             snapshot, (getattr(self, "_board_state", None) or {}).get("cards", []))
         self._mesh = collaboration.legacy_mesh(self._collaboration)
@@ -18631,6 +18883,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self._apply_question_facts(snapshot)
             except Exception:
                 logger.warning("the question pass failed", exc_info=True)
+            try:
+                self._apply_unheard_asks(snapshot)
+            except Exception:
+                logger.warning("the unheard question pass failed",
+                               exc_info=True)
             try:
                 self._note_waiting_reasons(snapshot)
             except Exception:
@@ -20763,6 +21020,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._grok_origin_probed.pop(sid, None)
         self._lead_route_forget(sid)
         self._end_session_asks(sid)
+        self._drop_unheard_ask(sid, "session_ended")
         state = self._session_states.pop(sid, None)
         self._turn_failed().discard(sid)
         self._compactions().forget(sid)

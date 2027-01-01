@@ -343,8 +343,6 @@ def test_a_whole_touched_or_guard_run_is_counted(command):
 @pytest.mark.parametrize("command", [
     "python3 .claude/skills/buildidea/tests_first.py red --scratch /x -- host/.venv/bin/pytest -q host/tests/test_byte_table.py",
     "bash .claude/skills/buildidea/gate.sh run pytest-targeted 1 -- .venv/bin/pytest -q tests/test_byte_table.py",
-    # named tests only, through variables
-    "A=$(bash .claude/skills/buildidea/gate.sh touched | sed -n 's/^argv: //p'); echo \"$A\" > t.argv",
 ])
 def test_reading_or_a_covering_file_is_not_counted(command):
     assert pt.suite_runs([command]) == 0

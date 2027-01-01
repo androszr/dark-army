@@ -19,6 +19,9 @@ final class ChatHoldsStillTests: XCTestCase {
     private var frames = 0
     private var observer: CFRunLoopObserver?
     private var now: Double = 0
+    /// The time the messages carry: noon yesterday, so no check depends on
+    /// the hour it runs. The app's own clock comparisons keep the real `now`.
+    private var said: Double = 0
 
     override func setUp() async throws {
         try await super.setUp()
@@ -27,6 +30,14 @@ final class ChatHoldsStillTests: XCTestCase {
         CommDrafts.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         CommDrafts.reset()
         now = Date().timeIntervalSince1970
+        said = try yesterday(hour: 12, minute: 0)
+    }
+
+    private func yesterday(hour: Int, minute: Int) throws -> Double {
+        let calendar = Calendar.current
+        let day = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: Date()))
+        return try XCTUnwrap(calendar.date(bySettingHour: hour, minute: minute,
+                                           second: 0, of: day)).timeIntervalSince1970
     }
 
     override func tearDown() async throws {
@@ -57,7 +68,7 @@ final class ChatHoldsStillTests: XCTestCase {
     private func turns(_ count: Int) -> [CommChat.Turn] {
         (0..<count).map { i in
             CommChat.Turn(seq: i, kind: i % 2 == 0 ? "user" : "agent",
-                          ts: now - 4000 + Double(i), text: words(i))
+                          ts: said - 4000 + Double(i), text: words(i))
         }
     }
 
@@ -293,7 +304,7 @@ final class ChatHoldsStillTests: XCTestCase {
         var out = turns
         for _ in 0..<count {
             let seq = (out.last?.seq ?? -1) + 1
-            out.append(CommChat.Turn(seq: seq, kind: kind, ts: now + Double(seq),
+            out.append(CommChat.Turn(seq: seq, kind: kind, ts: said + Double(seq),
                                      text: words(seq)))
         }
         return out
@@ -343,7 +354,7 @@ final class ChatHoldsStillTests: XCTestCase {
         var list = turns(45)
         assertHolds(chat, "steps and a receipt") {
             for i in 0..<4 {
-                list.append(CommChat.Turn(seq: 45 + i, kind: "tool", ts: now + Double(i),
+                list.append(CommChat.Turn(seq: 45 + i, kind: "tool", ts: said + Double(i),
                                           text: "", tool: "Read", brief: "File\(i).swift"))
                 adopt(list)
                 settle(chat.host, 3)
@@ -360,7 +371,7 @@ final class ChatHoldsStillTests: XCTestCase {
             "kind": "milestone", "title": "Built", "body": "The part is built and checked.",
         ]))
         var list = turns(45)
-        list.append(CommChat.Turn(seq: 45, kind: "agent", ts: now, text: words(45), shape: shape))
+        list.append(CommChat.Turn(seq: 45, kind: "agent", ts: said, text: words(45), shape: shape))
         assertHolds(chat, "a card") { adopt(list) }
     }
 
@@ -678,7 +689,7 @@ final class ChatHoldsStillTests: XCTestCase {
     }
 
     private func oneMore(_ text: String) -> [CommChat.Turn] {
-        turns(45) + [CommChat.Turn(seq: 45, kind: "agent", ts: now, text: text)]
+        turns(45) + [CommChat.Turn(seq: 45, kind: "agent", ts: said, text: text)]
     }
 
     private func assertALandingHides(_ text: String, file: StaticString = #filePath,
@@ -835,6 +846,11 @@ final class ChatHoldsStillTests: XCTestCase {
     func testAtTheBottomANewMessageIsFollowed() {
         let chat = open()
         assertFollows(chat, "a new message") { adopt(plus(turns(45), 1)) }
+        assertFollows(chat, "a long message") {
+            var list = plus(turns(45), 2)
+            list[list.count - 1].text += String(repeating: "\n\nOne more paragraph of it.", count: 8)
+            adopt(list)
+        }
     }
 
     func testAtTheBottomTenMessagesAreFollowed() {
@@ -857,6 +873,16 @@ final class ChatHoldsStillTests: XCTestCase {
                 settle(chat.host, 3)
             }
         }
+        // The reader moving while that follow is still owed lets them go.
+        adopt(grown(list))
+        chat.host.layoutSubtreeIfNeeded()
+        let clip = chat.scroll.contentView
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: clip.bounds.origin.y - 200))
+        chat.scroll.reflectScrolledClipView(clip)
+        chat.host.layoutSubtreeIfNeeded()
+        settle(chat.host, 30)
+        XCTAssertGreaterThan(gap(chat.scroll), CGFloat(CommChat.bottomSlack),
+                             "held at the end while scrolling up")
     }
 
     func testAtTheBottomTheWorkingLineAndABarAreFollowed() {
@@ -866,12 +892,15 @@ final class ChatHoldsStillTests: XCTestCase {
         assertFollows(chat, "the line going") { feed(chat.client, running: false) }
     }
 
-    func testAtTheBottomToolStepsAndTheirReceiptAreFollowed() {
+    func testAtTheBottomToolStepsAndTheirReceiptAreFollowed() throws {
+        // The old turns fall on the day before and the new ones do not, so
+        // the first new one arrives under a day line.
+        said = try yesterday(hour: 0, minute: 30)
         let chat = open(45, running: true)
         var list = turns(45)
         assertFollows(chat, "steps") {
             for i in 0..<4 {
-                list.append(CommChat.Turn(seq: 45 + i, kind: "tool", ts: now + Double(i),
+                list.append(CommChat.Turn(seq: 45 + i, kind: "tool", ts: said + Double(i),
                                           text: "", tool: "Read", brief: "File\(i).swift"))
                 adopt(list)
                 settle(chat.host, 3)
@@ -889,7 +918,7 @@ final class ChatHoldsStillTests: XCTestCase {
             "kind": "milestone", "title": "Built", "body": "The part is built and checked.",
         ]))
         var list = turns(45)
-        list.append(CommChat.Turn(seq: 45, kind: "agent", ts: now, text: words(45), shape: shape))
+        list.append(CommChat.Turn(seq: 45, kind: "agent", ts: said, text: words(45), shape: shape))
         assertFollows(chat, "a card") { adopt(list) }
     }
 

@@ -130,15 +130,20 @@ def _sample_project(root: Path) -> Path:
     return root
 
 
-def _run_sample(root: Path, *args: str):
+def _pytest_sample(root: Path, *args: str, workers: int = 2, timeout: float = 120):
+    """The sample's run, and each (test, worker) it wrote down."""
     log = root / "ran.log"
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
-    env.update(SAMPLE_LOG=str(log), DARK_ARMY_TEST_WORKERS="2")
+    env.update(SAMPLE_LOG=str(log), DARK_ARMY_TEST_WORKERS=str(workers))
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *args],
-                          cwd=root, env=env, capture_output=True, text=True, timeout=120)
+                          cwd=root, env=env, capture_output=True, text=True, timeout=timeout)
+    return done, [line.split() for line in log.read_text().splitlines()]
+
+
+def _run_sample(root: Path, *args: str):
+    done, rows = _pytest_sample(root, *args)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "%d passed" % len(NAMES) in done.stdout
-    rows = [line.split() for line in log.read_text().splitlines()]
     assert sorted(name for name, _ in rows) == NAMES
     return {worker for _, worker in rows}
 
@@ -151,3 +156,65 @@ def test_two_workers_share_one_listed_file_and_run_each_test_once(tmp_path):
 def test_the_project_runs_without_xdist(tmp_path):
     root = _sample_project(tmp_path)
     assert _run_sample(root, "-p", "no:xdist") == {"-"}
+
+
+#: Three files whose second test kills its worker, all at about the same moment.
+#: The first replacement hands in its list of tests while the other two are
+#: known but still reading their own. Every wait is for a file, with an end.
+DYING = """
+import os
+import time
+from pathlib import Path
+
+from tests.test_long import note
+
+ME = os.environ["PYTEST_XDIST_WORKER"]
+SIGNS = Path(os.environ["SAMPLE_LOG"]).parent
+
+
+def say(what):
+    (SIGNS / ("said-" + what)).touch()
+
+
+def wait_for(*signs):
+    end = time.monotonic() + 15
+    while not all((SIGNS / ("said-" + sign)).exists() for sign in signs):
+        assert time.monotonic() < end, signs
+        time.sleep(0.02)
+
+
+if ME == "gw3":
+    wait_for("gw4-reads", "gw5-reads")
+elif ME in ("gw4", "gw5"):
+    say(ME + "-reads")
+    wait_for("carried-on")
+
+
+def test_first():
+    note("first_%(name)s")
+    say("%(name)s")
+    wait_for("a", "b", "c")
+
+
+def test_dies():
+    note("dies_%(name)s")
+    os._exit(1)
+
+
+def test_after():
+    note("after_%(name)s")
+    say("carried-on")
+"""
+
+
+def test_workers_dying_together_are_named_once_and_the_rest_still_runs(tmp_path):
+    root = _sample_project(tmp_path)
+    for name in "abc":
+        (root / "tests" / ("test_dies_%s.py" % name)).write_text(DYING % {"name": name})
+    done, rows = _pytest_sample(root, "-n", "3", "--dist", "loadfile", workers=3, timeout=60)
+    assert done.returncode == 1, done.stdout + done.stderr
+    failed = sorted(line.split()[1] for line in done.stdout.splitlines()
+                    if line.startswith("FAILED "))
+    assert failed == ["tests/test_dies_%s.py::test_dies" % name for name in "abc"], done.stdout
+    assert sorted(name for name, _ in rows) == sorted(
+        NAMES + ["%s_%s" % (what, name) for what in ("first", "dies", "after") for name in "abc"])

@@ -13,6 +13,7 @@ import pytest
 from dark_army_daemon import merges
 from tests.test_merge_card import (  # noqa: F401 — fixtures
     _done_card, _git, _template_repo, daemon, repo)
+from tests.test_review_merge import _lead_tab
 
 
 def _main_moves(repo, file="main.txt"):
@@ -23,7 +24,8 @@ def _main_moves(repo, file="main.txt"):
 
 
 @pytest.mark.asyncio
-async def test_a_fixed_branch_settles_back_to_review_and_merge(daemon, repo):
+async def test_a_fixed_branch_settles_back_to_review_and_merge(
+        daemon, repo, monkeypatch):
     d, store = daemon
     card = await _done_card(d, store, repo)
     _main_moves(repo, "c.txt")   # the branch's own file: a real clash
@@ -42,9 +44,12 @@ async def test_a_fixed_branch_settles_back_to_review_and_merge(daemon, repo):
         handle.write("card\nmain moved\n")
     _git(path, "add", "c.txt")
     _git(path, "commit", "-q", "--no-edit")
+    # A Lead's tab at rest in the folder does not put the look off.
+    _lead_tab(d, path, monkeypatch)
     d._merge_pending_looked = {}
     d._consider_settled_fixes(store.cards())
     queue, d._merge_pending_queue = d._merge_pending_queue, []
+    assert [q["id"] for q in queue] == [card["id"]]
     await d._check_pending_merges(queue)
     assert store.get(card["id"])["merge_state"] == ""
 
