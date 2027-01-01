@@ -36,9 +36,14 @@ them hardcodes one.
 ## Reviewers
 
 One row per domain reviewer. `/buildidea` Phase 6.8 greps the changed-file list
-against each regex and spawns every reviewer that matches; `/review --deep`
-hands the diff to the first one. The regex is a floor — a reviewer is also
-spawned on judgment when the diff touches its domain through other files.
+against each regex and spawns every reviewer that matches, but for a row ending
+in `-integration-reviewer`: that one spawns nobody, and its match is the one
+checker's `installed`, which reads its brief. `/review --deep` hands the diff
+to the first row's agent. The regex is a floor — a reviewer is also
+spawned on judgment when the diff touches its domain through other files. To
+spawn the security reviewer on judgment only for keys, publishing or usage
+counting, put `**Only these paths:**` followed by its name in backticks on a
+line under the table.
 
 | Agent | Fires when a changed path matches |
 |---|---|

@@ -20,8 +20,7 @@ description: >-
 > the person that press is theirs.
 
 Flow, plan mode: **interview → plan → deterministic preflight → file the card →
-close out**. Flow, implement mode: **implement → blind verify → bug scan →
-conditional integration review → conditional security review → last check → handoff**. A brief's model comes from Dark
+close out**. Flow, implement mode: **implement → the promises → one checker → conditional security review → last check → handoff**. A brief's model comes from Dark
 Army's **Agent models** setting, written into the brief by the agent pack; a
 brief with no `model:` line inherits the session's default.
 
@@ -123,9 +122,7 @@ banner at all rather than an invented one.
 | — (skill start) | — | 0 | `intro.txt`, as shown under *At load* (the file itself when that was not filled in) |
 | `bc-planner` | Overwatch (Cipher's alter ego — chief of staff) | 3 | `planner.txt` |
 | `bc-implementer` | — | 6 | `implementer.txt` |
-| `bc-verifier` | — | 6f | `verifier.txt` |
 | `bc-bug-auditor` | — | 6.7 | `bugauditor.txt` |
-| `bc-integration-reviewer` | — | 6.8 | `integration.txt` |
 | `bc-security-reviewer` | — | 6.9 | `security.txt` |
 
 Re-dispatches (iterate cycles, gap fixes, `BLOCK` returns) re-show the same banner

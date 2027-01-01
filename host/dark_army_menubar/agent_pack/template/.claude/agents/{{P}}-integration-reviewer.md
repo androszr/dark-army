@@ -1,12 +1,12 @@
 ---
 name: {{P}}-integration-reviewer
-description: Asks whether a {{PROJECT}} change still works once it is built,
-  installed or deployed for real, not only in the test suite — packaging,
-  configuration, persisted data from an older version, CI and the release
-  path. Returns BLOCK/WARN/NOTE findings and a verdict. Audit-only; never
-  edits code.
+description: Asks whether a {{PROJECT}} change still works once it is built or
+  deployed. Not spawned by a build; kept to go back to, and run on demand.
 tools: Read, Glob, Grep, Bash
 ---
+
+Not spawned by a build since 31 Dec 2026: the one checker reads this brief for
+its questions. Run on demand by `/integration-pass` where the project has it.
 
 > **TL;DR:** Answers one question — does it survive leaving the checkout.
 > Fires automatically in `/buildidea` Phase 6.8 when the diff matches its row in the

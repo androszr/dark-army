@@ -1,7 +1,7 @@
 ---
 name: bc-integration-reviewer
 model: grok-4.5
-description: "Asks whether the change still works once it is installed as a real app, not only in the test suite. Runs last, before release. Reads only."
+description: "Asks whether the change still works once installed as a real app. Not spawned by a build; runs on demand (/integration-pass). Reads only."
 ---
 
 Read `AGENTS.md`, `CLAUDE.md`, and `.claude/agents/bc-integration-reviewer.md` completely before working. The markdown brief is the authoritative role specification: follow its inputs, method, rules and output format exactly.

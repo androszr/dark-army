@@ -31,11 +31,6 @@
    "ITERATE": "block",
    "SHIP": "pass"
   },
-  "integration": {
-   "BLOCK": "block",
-   "WARN": "warn",
-   "PASS": "pass"
-  },
   "security": {
    "BLOCK": "block",
    "WARN": "warn",
@@ -422,9 +417,8 @@
   "implement": {
    "flow": [
     "implement",
-    "blind verify",
-    "bug scan",
-    "conditional integration review",
+    "the promises",
+    "one checker",
     "conditional security review",
     "last check",
     "handoff"
@@ -556,55 +550,46 @@
     },
     {
      "id": "verify",
-     "kind": "review",
-     "role": "bc-verifier",
+     "kind": "script",
      "phase": "Phase 6f",
      "source": ".claude/skills/buildidea/references/implement.md",
-     "anchor": "Phase 6f: blind verify",
+     "anchor": "Phase 6f: the promises",
      "inputs": [
       "plan_path",
       "baseline",
       "delta"
      ],
-     "pass": "the verifier reports PASS or PASS-WITH-MANUAL",
+     "pass": "promises.py ran and the checker settled its rows: PASS or PASS-WITH-MANUAL",
      "recorded": true,
      "outcomes": {
       "pass": {
        "next": "lane",
-       "cite": "`PASS` / `PASS-WITH-MANUAL` → Phase 6.6 (the lane), then the 6.7–6.9"
+       "cite": "`PASS` / `PASS-WITH-MANUAL` → surface MANUAL items"
       },
       "warn": {
        "next": "lane",
-       "cite": "Surface MANUAL items to the user as a checklist"
+       "cite": "surface MANUAL items to the user as a checklist"
       },
       "block": {
        "next": "repair",
-       "cite": "`FAIL` → close the window (`exempt.py off`),"
+       "cite": "`FAIL` → it joins the one repair (Phases 6.7–6.9)."
       }
-     },
-     "caps": [
-      {
-       "counter": "verify_repairs",
-       "max": 2,
-       "then": "surface",
-       "cite": "**Max 2 verify cycles**"
-      }
-     ]
+     }
     },
     {
      "id": "surface",
      "kind": "person",
      "source": ".claude/skills/buildidea/references/common.md",
-     "anchor": "The verifier says `FAIL` (implement.md, Phase 6f)",
+     "anchor": "The checker says `ITERATE` or `FAIL` (implement.md, Phases 6.7–6.9)",
      "inputs": [
       "fail list"
      ],
-     "pass": "the person sees the unresolved FAIL list",
+     "pass": "the person sees what is still unresolved",
      "recorded": false,
      "outcomes": {
       "done": {
        "next": "end",
-       "cite": "The verifier says `FAIL` (implement.md, Phase 6f)"
+       "cite": "The checker says `ITERATE` or `FAIL` (implement.md, Phases 6.7–6.9)"
       }
      }
     },
@@ -621,16 +606,21 @@
      "recorded": false,
      "outcomes": {
       "fast": {
-       "next": "full_run",
-       "cite": "**fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10"
+       "next": "panel",
+       "cite": "**fast** → skips Phase 6.9 only"
       },
       "fast_floor": {
        "next": "panel",
-       "cite": "spawn that reviewer anyway and say why"
+       "cite": "that reviewer anyway and say why"
       },
       "full": {
        "next": "panel",
-       "cite": "**full** → Phases 6.7, 6.8 and 6.9 **together**"
+       "cite": "**full** → Phase 6.9 too"
+      },
+      "program_lost": {
+       "cite": "`promises.py` exits 2 or 3 (implement.md, Phase 6f)",
+       "next": "panel",
+       "source": ".claude/skills/buildidea/references/common.md"
       }
      }
     },
@@ -639,7 +629,7 @@
      "kind": "review",
      "phase": "Phases 6.7–6.9",
      "source": ".claude/skills/buildidea/references/implement.md",
-     "anchor": "Phases 6.7–6.9: one parallel panel",
+     "anchor": "Phases 6.7–6.9: the checker and the door",
      "inputs": [
       "delta"
      ],
@@ -648,7 +638,6 @@
      "group": {
       "members": [
        "audit",
-       "integration",
        "security"
       ],
       "join": "full_run"
@@ -656,7 +645,12 @@
      "outcomes": {
       "done": {
        "next": "full_run",
-       "cite": "Wait for all."
+       "cite": "**Wait for all, then one repair.**"
+      },
+      "not_proven": {
+       "cite": "A fault is `NOT PROVEN` after repair 2 (implement.md, Phases 6.7–6.9)",
+       "next": "handoff",
+       "source": ".claude/skills/buildidea/references/common.md"
       }
      }
     },
@@ -666,7 +660,7 @@
      "role": "bc-bug-auditor",
      "phase": "Phase 6.7",
      "source": ".claude/skills/buildidea/references/implement.md",
-     "anchor": "Phase 6.7: bug scan",
+     "anchor": "Phase 6.7: the one checker",
      "inputs": [
       "plan_path",
       "delta",
@@ -677,60 +671,28 @@
      "outcomes": {
       "pass": {
        "next": "panel",
-       "cite": "`SHIP` → consume the door reviewers' results from the same panel"
+       "cite": "`SHIP` → consume the door's result, then Phase 6.10."
       },
       "block": {
        "next": "block_scope",
-       "cite": "`ITERATE` → close the window (`exempt.py off`),"
-      },
-      "skipped": {
-       "next": "panel",
-       "cite": "A genuinely unnecessary stage is skipped with its reason.",
-       "source": ".claude/skills/buildidea/references/common.md"
+       "cite": "`ITERATE` or a `FAIL` row → close the window (`exempt.py off`),"
       }
      },
      "caps": [
       {
-       "counter": "audit_repairs",
-       "max": 3,
-       "then": "unstated",
-       "cite": "**Max 3 iterations**"
+       "counter": "checker_looks",
+       "max": 2,
+       "looks": true,
+       "then": "surface",
+       "cite": "**Max 2 looks by the checker**"
+      }
+     ],
+     "also": [
+      {
+       "source": ".claude/skills/buildidea/references/implement.md",
+       "anchor": "Phase 6.8: the installed app"
       }
      ]
-    },
-    {
-     "id": "integration",
-     "kind": "review",
-     "role": "bc-integration-reviewer",
-     "phase": "Phase 6.8",
-     "source": ".claude/skills/buildidea/references/implement.md",
-     "anchor": "Phase 6.8: conditional integration review",
-     "inputs": [
-      "plan_path",
-      "delta"
-     ],
-     "pass": "the integration reviewer reports PASS or WARN",
-     "recorded": true,
-     "outcomes": {
-      "pass": {
-       "next": "panel",
-       "cite": "`bc-integration-reviewer` when the integration floor or its judgment"
-      },
-      "warn": {
-       "next": "panel",
-       "cite": "the reviewer's `WARN` and `NOTE` rows marked `In scope: no` are filed as Prep cards"
-      },
-      "block": {
-       "next": "block_scope",
-       "cite": "A door review returns `BLOCK`",
-       "source": ".claude/skills/buildidea/references/common.md"
-      },
-      "skipped": {
-       "next": "panel",
-       "cite": "A genuinely unnecessary stage is skipped with its reason.",
-       "source": ".claude/skills/buildidea/references/common.md"
-      }
-     }
     },
     {
      "id": "security",
@@ -748,7 +710,7 @@
      "outcomes": {
       "pass": {
        "next": "panel",
-       "cite": "`bc-security-reviewer` when either security floor or its judgment"
+       "cite": "If either names a match, show the **bc-security-reviewer** banner"
       },
       "warn": {
        "next": "panel",
@@ -756,7 +718,8 @@
       },
       "block": {
        "next": "block_scope",
-       "cite": "A `BLOCK` returns to `bc-implementer` from either door review"
+       "cite": "A door review returns `BLOCK`",
+       "source": ".claude/skills/buildidea/references/common.md"
       },
       "skipped": {
        "next": "panel",
@@ -779,7 +742,7 @@
      "outcomes": {
       "green": {
        "next": "handoff",
-       "cite": "gives the final verdict"
+       "cite": "settles every `AT THE FULL RUN` row."
       },
       "red": {
        "next": "verify",
@@ -825,7 +788,7 @@
      "outcomes": {
       "pass": {
        "next": "verify",
-       "cite": "After the repair, re-run affected"
+       "cite": "After repair 1 the program runs again, whole."
       }
      },
      "caps": [
@@ -834,6 +797,16 @@
        "max": 6,
        "then": "budget_question",
        "cite": "**six implementer dispatches**"
+      },
+      {
+       "counter": "checker_repairs",
+       "max": 2,
+       "causes": [
+        "verify",
+        "audit"
+       ],
+       "then": "surface",
+       "cite": "**Max 2 repair rounds from the checker**"
       }
      ]
     },

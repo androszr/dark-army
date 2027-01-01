@@ -8,7 +8,7 @@ from dark_army_daemon.board import parse_ids
 from dark_army_daemon import board_workflow
 
 
-IMPLEMENTATION = ["bc-implementer", "bc-verifier", "bc-bug-auditor"]
+IMPLEMENTATION = ["bc-implementer", "bc-bug-auditor"]
 
 
 def _plan(root: Path, stages: str, name: str = "work.md") -> Path:

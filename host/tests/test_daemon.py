@@ -970,7 +970,7 @@ async def test_create_card_resolves_standard_workflow_for_each_project(
         })
         assert card is not None, detail
         assert card["workflow"] == \
-            "bc-implementer\nbc-verifier\nbc-bug-auditor"
+            "bc-implementer\nbc-bug-auditor"
         assert card["agent_trail"] == ""
     finally:
         store.close()

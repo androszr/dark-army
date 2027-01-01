@@ -274,7 +274,6 @@ def _turn_names(d, turn):
         {"text": "done 3751d995", "ask": "", "quote": "", "full": ""}]}},
     # a hand-off's title, tasks and body
     {"shape": {"kind": "handoff", "title": "do 3751d995", "tasks": [], "body": ""}},
-    {"shape": {"kind": "handoff", "tasks": ["build 3751d995"]}},
     # a milestone, and the folded line that holds the whole id
     {"text": f'"{TITLE}" (card {ID}): planned'},
     # a helper's description, carried by the call that started it

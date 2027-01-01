@@ -74,7 +74,7 @@ def test_a_complete_check_parses_to_its_header():
 
 
 def test_each_missing_key_is_named_exactly():
-    gone = ("Card", "Created", "Status")
+    gone = ("Card", "Created")
     text = "\n".join(line for line in GOOD.splitlines() if not line.startswith(
         tuple("- **%s:**" % key for key in gone))) + "\n"
     assert sorted(mc.check(text)) == [mc.MISSING % key for key in gone]

@@ -133,8 +133,8 @@ def test_the_briefs_name_the_helper_and_the_three_classes():
 def test_the_implement_reference_has_the_lane_and_one_copy_of_the_floors():
     text = _flat(IMPLEMENT)
     assert "### Phase 6.6: the lane" in text
-    assert "LANE: fast" in text and "skip Phase 6.7, 6.8 and 6.9" in text
-    assert "### Phases 6.7–6.9: one parallel panel" in text
+    assert "LANE: fast" in text and "skips Phase 6.9 only" in text
+    assert "### Phases 6.7–6.9: the checker and the door" in text
     assert "gate.sh dispatch <n>" in text and "printf" not in text
     assert "grep -qE" not in text, "the review floors live in gate.sh, not inline"
     for name in ("INTEGRATION_PATHS", "SECURITY_PATHS", "SECURITY_CONTENT"):
@@ -155,7 +155,8 @@ def test_the_fix_loop_names_the_touched_run():
     for path in (IMPLEMENTER, VERIFIER, IMPLEMENT):
         assert "pytest-touched" in _flat(path), path
     assert "AT THE FULL RUN" in _flat(VERIFIER)
-    assert "pass: closing" in _flat(VERIFIER) and "pass: closing" in _flat(IMPLEMENT)
+    assert "pass: closing" in _flat(VERIFIER)
+    assert "promises.py run --closing" in _flat(IMPLEMENT)
     implement = _flat(IMPLEMENT)
     assert "### Phase 6.10: the last check" in implement
     assert "gate.sh reuse pytest-full" in implement
@@ -229,6 +230,7 @@ def test_the_closing_run_is_named_in_the_full_run_phase():
     text = _flat(IMPLEMENT)
     section = text[text.index("### Phase 6.10: the last check"):text.index("## Gates")]
     assert "gate.sh run pytest-full <last dispatch> --closing" in section
+    assert "promises.py run --closing" in section
     assert "--closing" not in _flat(IMPLEMENTER)
 
 
@@ -254,9 +256,8 @@ def test_a_repair_after_the_full_run_starts_no_second_whole_suite():
     section = text[text.index("### Phase 6.10: the last check"):text.index("## Gates")]
     for words in ("**On a `card/` branch no whole suite runs**", "nothing lands without it",
                   "gate.sh reuse pytest-touched", "each whole suite runs once", "run swift", "run phone",
-                  "**No whole suite runs twice**", "`repaired: yes`"):
+                  "**No whole suite runs twice**"):
         assert words in section, words
-    assert "`repaired: yes`" in _flat(VERIFIER)
     close = text[text.index("### Phase 7b"):]
     assert ("on a `card/` branch `gate.sh reuse pytest-touched`, elsewhere "
             "`gate.sh reuse pytest-full` still answers `REUSE`") in close
@@ -264,8 +265,8 @@ def test_a_repair_after_the_full_run_starts_no_second_whole_suite():
 
 def test_every_checker_answers_before_the_one_repair():
     text = _flat(IMPLEMENT)
-    verify = text[text.index("### Phase 6f: blind verify"):text.index("### Phase 6.6")]
-    for words in ("**Every checker looks before anything is repaired.**",
-                  "Wait for all of them", "**one repair**", "the `gaps` of one dispatch"):
+    verify = text[text.index("### Phases 6.7–6.9"):text.index("### Phase 6.10")]
+    for words in ("**Wait for all, then one repair.**", "one numbered list",
+                  "the `gaps` of one dispatch", "PROOF: <#> => <command>"):
         assert words in verify, words
     assert "every checker's findings in one numbered list" in _flat(IMPLEMENTER)

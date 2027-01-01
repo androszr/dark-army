@@ -2,10 +2,13 @@
 name: bc-integration-reviewer
 model: claude-sonnet-5-6
 effort: low
-description: Asks whether the change still works once it is installed as a
-  real app, not only in the test suite. Runs last, before release. Reads only.
+description: Asks whether the change still works once installed as a real app.
+  Not spawned by a build; runs on demand (/integration-pass). Reads only.
 tools: Read, Glob, Grep, Bash
 ---
+
+Not spawned by a build since 31 Dec 2026; kept to go back to, and run on demand
+by `/integration-pass`.
 
 > **What I do:** Answer one question — does it survive being installed. Review
 > everything the hermetic test suite cannot see: the frozen py2app bundle, the

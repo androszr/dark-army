@@ -3,9 +3,8 @@
 Loaded after `references/common.md` by every adapter in implement mode
 (`/buildidea implement <plan path>`, or a prompt whose first non-empty line is
 `Plan: <path>`), and by a plan-mode session the person has explicitly told
-to build it now. It runs Phase 6 through the handoff: implement → blind
-verify → bug scan → conditional integration review → conditional security
-review → last check → handoff. The plan file is the whole brief, and the session that wrote
+to build it now. It runs Phase 6 through the handoff: implement → the
+promises → one checker → conditional security review → last check → handoff. The plan file is the whole brief, and the session that wrote
 it is gone.
 
 The steps and branches below, and in the Phase 0 and failure rows of `references/common.md`, are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` says the next, advisory only. Where they disagree this file wins and `test_ship_step_map.py` fails.
@@ -60,13 +59,12 @@ to the packet; otherwise `partner: off`. If it carries a line starting
 build into parts.
 
 If the prompt has a `What the person wants changed` block, add its words verbatim
-as `change_request:` to the implementer's and verifier's packets (the person's
-words, not a report); the verifier adds one row for them, unmet is `FAIL`.
+as `change_request:` to the implementer's and checker's packets (the person's
+words, not a report); the checker adds one row for them, unmet is `FAIL`.
 
 ### Phase 6.5: the run budget and the question
 
-At every implementer spawn — the first, a verify re-dispatch, an audit
-iteration, an integration or security `BLOCK` repair — append one line to the
+At every implementer spawn — the first, a repair, a security `BLOCK` repair — append one line to the
 same ledger **before** spawning, `<n>` being the dispatch ordinal you pass:
 
 ```bash
@@ -76,9 +74,8 @@ SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh dispatch <n> initial|ve
 The file (`$SCRATCH/ship-attempts.json`) is JSON Lines — one object per line,
 appended, never rewritten — and it is the count: read it, never memory, before
 deciding whether another dispatch is allowed. The cap is **six implementer dispatches** per `/buildidea
-implement` run, verify cycles, audit iterations and `BLOCK` repairs counted
-together. "Max 2 verify cycles" and "Max 3 iterations" stay as written; the six
-sit above them.
+implement` run, repair rounds and `BLOCK` repairs counted
+together. The checker's caps sit under the six.
 
 **The card's run allowance** is another count: the queue counts this card's
 runs in every session, 20 in all and 8 phone test runs, and warns at 12. On
@@ -95,11 +92,11 @@ went. Word it only from the list; there is no free text.
 
 | Check | Native verdict | `step` · `verdict` |
 |---|---|---|
-| Blind verify (6f) | PASS / PASS-WITH-MANUAL / FAIL | `verify` · `pass` / `warn` / `block` |
-| Bug scan (6.7) | SHIP / ITERATE | `audit` · `pass` / `block` |
-| Integration, security (6.8, 6.9) | CLEAN / WARN / BLOCK | `integration` / `security` · `pass` / `warn` / `block` |
+| The promises (the checker's `VERIFY VERDICT`) | PASS / PASS-WITH-MANUAL / FAIL | `verify` · `pass` / `warn` / `block` |
+| The checker (6.7) | SHIP / ITERATE | `audit` · `pass` / `block` |
+| Security (6.9) | CLEAN / WARN / BLOCK | `security` · `pass` / `warn` / `block` |
 
-- The 6.6 short review reports `audit`, `integration` and `security` as
+- `integration` is never reported. A fast lane reports `security` as
   `skipped` with `reason: "fast_lane"`; a door review whose floor did not
   match reports `skipped` with `reason: "not_triggered"`.
 - At every non-initial `gate.sh dispatch`, copy its `REPORT:` line into one
@@ -111,40 +108,33 @@ went. Word it only from the list; there is no free text.
   never retried and a report never stops, delays or reorders a phase. In a
   batch, each card's reports precede its `dark_army_next_card`.
 
-### Phase 6f: blind verify
+### Phase 6f: the promises
 
 **Phone tests before any checker.** Run `gate.sh phone --ran` first. Exit 1
 means `ios/` changed and no phone run has passed: send it back to
 `bc-implementer`, or, when the tests cannot start here, stop as the same
 reference says. Never go on with the phone rows open.
 
-**Every checker looks before anything is repaired.** Refresh the delta, run
-`gate.sh lane` (Phase 6.6), and on `LANE: full` open the 6.7–6.9 panel in the
-same message as this verifier. Wait for all of them, whatever the first says,
-and report the verdicts in phase order. Then make **one repair**: every FAIL,
-in-scope finding and in-scope `BLOCK`, one numbered list, the same fault once,
-is the `gaps` of one dispatch. Its reason is the first of `verify`, `audit`,
-`integration`, `security` that raised something; it counts once in the cap of
-each that did. After it only the failing and affected tests run, and the
-verifier takes the repaired rows and those reading a changed file.
+Refresh the delta, run `gate.sh lane` (Phase 6.6), then start the program in
+the background and, when `security:` matches, spawn `bc-security-reviewer`
+(Phase 6.9) in the same message (window open first, `exempt.py on`):
 
-Show the **bc-verifier** banner (`banners/verifier.txt`), then spawn `bc-verifier`
-with **only** `plan_path`, `context_path`, the selected references and the
-baseline artifacts, including the saved tracked/untracked file bytes and the
-delta identity, and `SCRATCH`: its tests row classifies red ids through
-`gate.sh classify`, which replays them in a worktree under `$SCRATCH`, never
-in this tree. Never pass it the implementer's report. It must read
-`.claude/agents/bc-verifier.md`, remain read-only, and verify the plan
-blindly. Window open first (`exempt.py on`).
+```bash
+SCRATCH="$SCRATCH" python3 .claude/skills/buildidea/promises.py run --plan <plan path> --scratch "$SCRATCH" --dispatch <n>
+```
 
-- `FAIL` → close the window (`exempt.py off`),
-  then re-dispatch `bc-implementer` once every checker has answered, the FAIL
-  list first in its `gaps`. **Max 2
-  verify cycles** (at most two repair rounds), then surface to the user rather
-  than looping.
-- `PASS` / `PASS-WITH-MANUAL` → Phase 6.6 (the lane), then the 6.7–6.9
-  panel. Surface MANUAL items to the user as a checklist; they are not
-  done until the user confirms.
+It runs the plan's acceptance commands and the standing checks and writes
+`$SCRATCH/promises.md`. When it ends, spawn `bc-bug-auditor` (Phase 6.7),
+whatever it found. Exit 2 (unreadable plan) or 3 (`TREE MOVED`): run it once
+more, then report an incomplete check; never skip it. A plan whose `Stages:`
+still names `bc-verifier` or `bc-integration-reviewer` runs this way: both are
+read as the one checker.
+
+The run reports `verify` from the checker's `VERIFY VERDICT`:
+
+- `FAIL` → it joins the one repair (Phases 6.7–6.9). Close the window first (`exempt.py off`).
+- `PASS` / `PASS-WITH-MANUAL` → surface MANUAL items to the user as a checklist; they are
+  not done until the user confirms.
 
 **Before surfacing a MANUAL item, drive it first.** Try it with the driver
 `docs/agent-checks.md` names for its surface — a stubbed seam, the test-harness
@@ -156,30 +146,21 @@ automated:`. More than two means going back to the seams.
 
 **The `Success criterion` row is reported, never gated.** When the plan tags a
 criterion `(success criterion)` — the person's own test of the work, carried
-in from the card's `Objective:` block — the verifier adds one row under its
+in from the card's `Objective:` block — the checker adds one row under its
 table: `MET` / `NOT MET` / `CANNOT TELL` and a sentence. Surface that row to
 the user verbatim. It never changes `VERIFY VERDICT`: a `NOT MET` beside an
 all-PASS table is still `PASS`, a sentence for the person to weigh, and only
 the person accepts the outcome.
 
-**`Tests first` and `Test proof` are reported, never gated.** Surface the
-verifier's two lines beside the Success criterion row and carry both into the
-handoff's **Verified:** line, which the card's record keeps.
+**`Tests first` and `Test proof` are reported, never gated.** Carry both lines
+into the handoff's **Verified:** line, which the card's record keeps.
 
-Independent `bc-verifier` is required even when every criterion is an executable
-command. The implementer's test execution is not independent verification.
-
-**One execution table per verifier pass, and no report crosses a role.** The
-rule is its brief's: one execution per identical command, and nothing the
-implementer reports or claims. A gate log counts only after `gate.sh reuse`,
-where the verifier re-proves it itself; any change to what a command reads
-invalidates its row, and there is no cross-session pass cache. The first pass
-runs the touched tests, not the suite: a row reading `AT THE FULL RUN` is
-neither `PASS` nor `FAIL`, and Phase 6.10 settles it.
+A row reading `AT THE FULL RUN` is neither `PASS` nor `FAIL`; Phase 6.10
+settles it. The implementer's test execution is not independent verification.
 
 ### Phase 6.6: the lane
 
-Before the verifier is spawned, and again after a repair, run
+Before the program starts, and again after a repair, run
 `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh lane` against the refreshed delta identity. It
 prints `LANE: fast` through one of two doors, else `LANE: full` (the patterns
 live in `gate.sh`, the one copy). Both doors need no security or integration
@@ -187,46 +168,62 @@ match and no file on `FULL_LANE_PATHS`. *small*: at or under 150 changed lines.
 *looks*: drawing files with their tests and docs, at most 300 product lines,
 no listed send.
 
-- **fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10 once the verifier passes; the handoff says
+- **fast** → skips Phase 6.9 only; the checker always runs, and the handoff says
   `Lane: fast (<n> lines; no door, no packaging)`. A short review is not a blind
-  one: when the delta does work 6.8 or 6.9 below names — packaging, saved data,
-  an ending or deleting press, a new action in a tuple, a new place a header is
-  trusted — spawn that reviewer anyway and say why.
-- **full** → Phases 6.7, 6.8 and 6.9 **together**, beside the verifier, next heading.
+  one: when the delta does work 6.9 names — a new action in a tuple, a new
+  place a header is trusted, saved data, an ending or deleting press — spawn
+  that reviewer anyway and say why.
+- **full** → Phase 6.9 too, beside the program.
 
-### Phases 6.7–6.9: one parallel panel
+### Phases 6.7–6.9: the checker and the door
 
-On `LANE: full`, open the shunt exemption window **once** and spawn, in the
-same message as the verifier, every reviewer that applies — each reads its
-own `.claude/agents/<role>.md` brief and all are read-only on a stable delta:
+Security runs beside the program, the checker after it. Each reads its own
+`.claude/agents/<role>.md` brief and is read-only on a stable delta. **Wait for
+all, then one repair.** Every FAIL, in-scope finding and in-scope `BLOCK`, one
+numbered list, the same fault once, is the `gaps` of one dispatch; its reason
+is the first of `verify`, `audit`, `security` that raised something. **Max 2
+repair rounds from the checker**, then ask the person.
 
-- always `bc-bug-auditor` (Phase 6.7 below)
-- `bc-integration-reviewer` when the integration floor or its judgment
-  paragraph matches (Phase 6.8)
-- `bc-security-reviewer` when either security floor or its judgment
-  paragraph matches (Phase 6.9)
+After repair 1 the program runs again, whole. The checker looks once more, in
+delta mode, when it stopped the card, or when a `HAND` row or a changed
+`JUDGE` row needs an answer; otherwise the program is the recheck and its
+earlier answers stand. Security re-runs while its floor matches, after every
+repair, until clean; its repairs count only in the six.
 
-Wait for all. Then apply the `ITERATE` / `BLOCK` / out-of-scope filing
-rules already written on those phases, in the one repair of Phase 6f. After the repair, re-run affected
-verification, the checker that raised it and every door reviewer whose
-`gate.sh lane` floor still matches, all in delta mode: a door verdict is
-tied to the delta digest it saw. A blocker's repair adds its guarding test or line: `RULE: <#> => <test id | path:line>`.
+Repair 2, when that recheck still says `ITERATE` or `FAIL`: the checker's last
+reply names `PROOF: <#> => <command>` for each fault. The implementer runs
+`promises.py proof --scratch "$SCRATCH" --fault <#> -- '<command>'` (quoted)
+before the fix (red) and after (green). Then the
+program again; no third look. This session checks each `PROVEN` row's command
+is the checker's `PROOF:` command and runs that proof once itself. A new `FAIL`
+row there has no proof: `STATUS: partial`. Every fault `PROVEN`: go on, naming each fault and its proof in **Verified:** and in
+the commit message. One not proven, or with no command that could prove it:
+`STATUS: partial`, the card stays open. A blocker's repair adds its guarding
+test or line: `RULE: <#> => <test id | path:line>`.
 
-**Door verdicts.** A `BLOCK` returns to `bc-implementer` from either door review; rerun affected verification and the blocking review after repair. It does not consume the bug-audit allowance and never permits a success handoff while unresolved; the repair dispatch is counted against Phase 6.5's six. A `BLOCK` the reviewer marked `In scope: no` does not return to the implementer: it is escalated as Phase 6.7's *Out of scope* paragraph states, and the reviewer's `WARN` and `NOTE` rows marked `In scope: no` are filed as Prep cards the same way.
+**A later run's rows are owned too.** A `FAIL` in any later run of the program
+(after a repair of any kind, or `--closing`) is a finding: to the checker while
+a look is unused, else `STATUS: partial`. A `HAND` or changed `JUDGE` row nobody
+is left to answer is reported unchecked and blocks the close. A `HAND` row noted `not checked`
+is only listed under **Unchecked:**.
 
-### Phase 6.7: bug scan
+**Door verdicts.** A `BLOCK` returns to `bc-implementer` from the door review; rerun affected verification and the blocking review after repair. It does not consume the checker's allowance and never permits a success handoff while unresolved; the repair dispatch is counted against Phase 6.5's six. A `BLOCK` the reviewer marked `In scope: no` does not return to the implementer: it is escalated as Phase 6.7's *Out of scope* paragraph states, and the reviewer's `WARN` and `NOTE` rows marked `In scope: no` are filed as Prep cards the same way.
+
+### Phase 6.7: the one checker
 
 Show the **bc-bug-auditor** banner (`banners/bugauditor.txt`), then spawn
-`bc-bug-auditor` with `iteration: <n>`. It must read
-`.claude/agents/bc-bug-auditor.md`. Window open first (`exempt.py on`).
+`bc-bug-auditor` with `iteration: <n>` and only `plan_path`, `context_path`,
+the references, the baseline artifacts, the delta identity, `SCRATCH`,
+`promises:` (the table's path), `installed:` (the lane's `integration:` line)
+and `change_request:`. It must read `.claude/agents/bc-bug-auditor.md`, remain
+read-only, and verify the plan blindly. Never pass it the implementer's report.
+Window open first (`exempt.py on`). **Max 2 looks by the checker**; from iteration 2 it
+reads the repair only.
 
-- `ITERATE` → close the window (`exempt.py off`),
-  then the one repair takes the **in-scope findings only** into its
-  `gaps`. **Max 3
-  iterations** (at most three audit/repair rounds). From iteration 2 the
-  auditor runs in delta mode.
-- `SHIP` → consume the door reviewers' results from the same panel (already
-  spawned), or Phase 6.10 when neither door review ran and the verifier passed.
+- `ITERATE` or a `FAIL` row → close the window (`exempt.py off`),
+  then the one repair takes the **in-scope findings only** and the FAIL rows
+  into its `gaps`.
+- `SHIP` → consume the door's result, then Phase 6.10.
 
 **Out-of-scope rows never drive an iteration.** Before any re-dispatch, and on
 `SHIP` alike, file each row the auditor marked `In scope: no` as a **Prep**
@@ -256,33 +253,20 @@ handoff, one line each in the same `Follow-up from:` form, and are appended to
 the plan under `## Iteration log` as a dated entry. A follow-up is **never
 dropped** and never becomes a fix round.
 
-**An out-of-scope row marked `ESCALATE`** — a FUNC blocker the auditor placed outside the plan, or a `BLOCK` a Phase 6.8 / 6.9 reviewer marked `In scope: no` — stops the run and asks the person; the five-part question and its three answers are `references/implement-questions.md`. Never decide it yourself.
+**An out-of-scope row marked `ESCALATE`** — a FUNC blocker the auditor placed outside the plan, or a `BLOCK` a Phase 6.9 reviewer marked `In scope: no` — stops the run and asks the person; the five-part question and its three answers are `references/implement-questions.md`. Never decide it yourself.
 
-Both door reviewers run alone, reading
+The door reviewer runs alone, reading
 `.claude/agents/<role>.md` and remaining read-only.
 
-### Phase 6.8: conditional integration review
+### Phase 6.8: the installed app
 
-Three triggers, over this run's baseline delta: packaging (installing, hooks
-and the agent pack), saved data (what is written and what comes back after a
-restart) and a press that ends or deletes something. `gate.sh lane` (Phase
-6.6) printed `integration:` — `no`, or the matches of two floors in
-`.claude/skills/buildidea/gate.sh`, the executable copy: `INTEGRATION_PATHS`
-over `$SCRATCH/ship-delta-paths.txt`, and `content:` words of
-`INTEGRATION_CONTENT` over the delta's product lines.
-
-If it names a match, show the **bc-integration-reviewer** banner (`banners/integration.txt`) and
-spawn `bc-integration-reviewer`. Window open first (`exempt.py on`).
-
-**These greps are a floor, not a ceiling.** When the diff does work of one of
-those three kinds and names none of the patterns, spawn the reviewer on
-judgment and say why. Its verdicts follow **Door verdicts** under *Phases
-6.7–6.9*. The two door triggers are independent; security may already have
-been spawned beside this one.
+Nobody is spawned. `gate.sh lane` printed `integration:` (`INTEGRATION_PATHS`
+and `INTEGRATION_CONTENT` in `gate.sh`: packaging, saved data, an ending or
+deleting press); that line is the checker's `installed`. When the diff does
+such work and names no pattern, say so there.
 
 ### Phase 6.9: conditional security review
 
-Evaluate independently, whether or not integration review ran.
 Two floors, both printed by `gate.sh lane` on its `security:` line, and
 **either** match spawns the agent. The first is over the paths the change
 touched — `$SCRATCH/ship-delta-paths.txt` against `SECURITY_PATHS` in
@@ -292,7 +276,7 @@ touched — `$SCRATCH/ship-delta-paths.txt` against `SECURITY_PATHS` in
 `dark_army_daemon/(relay|relay_client|devices|lan_hosts|enrollment|paths|channel_server|terminal_stream|command_receipts|api_server)\.py`
 and `panel/Sources/BobPanel/(PairingView|RelaySheet)\.swift`. That is the
 phone's transport, pairing, push and auth files, **not every phone file**: a
-phone screen that draws a card is the verifier's to check. The second is over the diff's own **content** —
+phone screen that draws a card is the checker's to check. The second is over the diff's own **content** —
 `$SCRATCH/ship-delta.patch` against `SECURITY_CONTENT`,
 `LAN_ACTIONS|REMOTE_ACTIONS|_home_open|SealedCodec|note_lan_proof|set_lease_days|_PRIVATE_FILES|X-Bob-Token`
 — because a hunk that touches a door is security-relevant wherever it lives.
@@ -308,7 +292,7 @@ a **new refusal that fails open**. When the diff does any of those, spawn the
 reviewer on judgment and say why. Its verdicts follow **Door verdicts** under *Phases 6.7–6.9*.
 
 **The exemption window is closed before any repair and at the handoff.** A
-reviewer `BLOCK`, a verifier `FAIL` or an auditor `ITERATE` runs `python3
+reviewer `BLOCK`, a `FAIL` or an `ITERATE` runs `python3
 .claude/skills/shunt/exempt.py off` before the `bc-implementer` re-dispatch,
 so the implementer works under the guard; Phase 7 runs it once more. Read
 access inside a read-only role is never restricted — a reviewer refused a
@@ -317,12 +301,12 @@ packet*).
 
 ### Phase 6.10: the last check
 
-After a verifier pass and lane `fast` or a clean panel.
+After the checker ships (or a proven second repair) and the door is clean.
 
 **On a `card/` branch no whole suite runs**: the merge runs each one the card
 reaches and nothing lands without it. On the last code `gate.sh reuse pytest-touched` answers `REUSE`, else `run pytest-touched`;
 `swift-targeted` / `phone-targeted` are green on the last `panel/` / `ios/`
-edit. The 6f verdict stands; an `AT THE FULL RUN` row "runs at the merge".
+edit. The verdicts stand; an `AT THE FULL RUN` row "runs at the merge".
 
 **On any other branch** each whole suite runs once. A
 `panel/` change: `reuse swift`, else `run swift` (*Gates*). `gate.sh phone
@@ -333,18 +317,16 @@ edit. The 6f verdict stands; an `AT THE FULL RUN` row "runs at the merge".
    .claude/skills/buildidea/gate.sh run pytest-full <last dispatch> --closing
    -- .venv/bin/pytest -q -n 8 -p no:cacheprovider`. `--closing`
    has its own budget, which only a red run spends.
-3. Continue the same `bc-verifier` where the harness can, else spawn one, with
-   the 6f packet and `pass: closing`; window open (`exempt.py on`). It runs
-   `gate.sh reuse pytest-full` itself, settles every `AT THE FULL RUN` row and
-   gives the final verdict.
+3. `promises.py run --closing` (with the arguments of 6f) settles every `AT THE FULL RUN` row.
+A `FAIL`, `HAND` or new `JUDGE` row there is owned as *A later run's rows* says.
 
 **Red there:** `gate.sh classify`. Only `PRE-EXISTING` or `IN-FLIGHT` ids
-follow the verifier's own rule. A `YOURS` id is a verify `FAIL` (report
-`verify` · `block`; dispatch reason `verify`, counted in the two verify
-cycles): repair, then the affected verification, the bug auditor in delta mode
-over the repair (unless the lane is still `fast`), every door reviewer whose
-floor matches. **No whole suite runs twice**: the affected runs must be green
-on the last code; the closing verifier gets `repaired: yes`.
+are read by the session, not repaired. A `YOURS` id is a verify `FAIL` (report
+`verify` · `block`; dispatch reason `verify`), counted in the two repair
+rounds; with both spent, `STATUS: partial`. Else a repair whose proof is that
+test; the checker, in delta mode, looks only if its one recheck is unused,
+and every door reviewer whose floor matches. **No whole suite runs twice**:
+the affected runs must be green on the last code.
 
 ## Gates
 
@@ -397,7 +379,7 @@ Close the shunt exemption window first: `python3 .claude/skills/shunt/exempt.py 
 Open with a 2–4 sentence plain-language summary of what the user can now see
 or do (mirror the plan's `## What this does` register), then report:
 
-- plan path and verifier verdicts; never rewrite the accepted acceptance criteria
+- plan path and the checker's verdicts; never rewrite the accepted acceptance criteria
 - the lane (`Lane: fast|full`, with the line count) and which phases it skipped
 - the `PRE-EXISTING:` and `IN-FLIGHT:` ids with the helper's line for each;
   an in-flight id names the other run's file or commit, theirs to fix
@@ -414,7 +396,7 @@ or do (mirror the plan's `## What this does` register), then report:
   — each ending in its one-line `Why not automated:`, and the absolute path of
   the check file that holds them (`manual-check/<YYYY-MM-DD>-<slug>/check.md`,
   Phase 7b)
-- any WARN or NOTE the integration or security reviewer left — one plain
+- any WARN or NOTE the security reviewer left — one plain
   sentence each, and any baseline files left untouched
 - follow-ups filed as Prep cards, by title; those that could not be filed
   under **`Follow-ups not filed`**, each line in the `Follow-up from:` form
@@ -442,7 +424,7 @@ Discoveries go to the plan's report, a knowledge note (`dark_army_knowledge_writ
 or the subject document; follow-ups are Prep cards. Installation and
 release remain separate explicit decisions.
 
-Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`; `--friction`: what slowed the run). It prints `TALLY repairs=<r> gate_attempts=<g>`; the `handoff` report (*Reporting each step*) copies both. File a `FRICTION NEW` title as one Prep card (`Friction from: <card> — <plan>`, else `Follow-ups not filed`); list each `RULE ok` in **Changed:** and the log.
+Run `loop.py close` (`python3 .claude/skills/buildidea/loop.py close --help`; `--friction`: what slowed the run; no `--integration`). It prints `TALLY repairs=<r> gate_attempts=<g>`; the `handoff` report (*Reporting each step*) copies both. File a `FRICTION NEW` title as one Prep card (`Friction from: <card> — <plan>`, else `Follow-ups not filed`); list each `RULE ok` in **Changed:** and the log.
 
 **The very last act is the close-out**, after the completion report below
 is printed: `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/close-out.sh --done`.
@@ -502,7 +484,7 @@ gates hold — not an optional extra. The note is the report's substance
 distilled: at most two sentences drawn from the `**Asked:**` and `**Verified:**`
 lines (the store clamps it at 400 characters, so never paste the report). When
 the card stated a success criterion, **the note's second sentence says how the
-result meets, or does not meet, that criterion** — the verifier's
+result meets, or does not meet, that criterion** — the checker's
 `Success criterion` row, in one plain sentence. The
 card moves itself to Done carrying your name and that note, lands at the top of
 the Done column wearing a **FINISHED · REVIEW** banner until a person presses
@@ -510,11 +492,14 @@ Reviewed, and nobody has to drag it across on trust.
 
 **Only when every one of these holds:**
 
-- Phase 6f returned `PASS`, or `PASS-WITH-MANUAL` with every MANUAL item on
-  disk as a check file that passes the checker (`references/implement-check-file.md`)
-- Phase 6.7 returned `SHIP`, or Phase 6.6 explicitly skipped it on the fast
-  lane with no judgment floor requiring that review
-- no integration or security reviewer returned `BLOCK`
+- either `VERIFY VERDICT` was `PASS` or `PASS-WITH-MANUAL` and the checker
+  returned `SHIP`, or every fault of repair 2 is `PROVEN` with no new `FAIL`
+  row: no known fault without its proof
+- every MANUAL item is on disk as a check file that passes the check
+  (`references/implement-check-file.md`)
+- no `FAIL` row the checker has not overturned, and no unanswered row, in the
+  program's last run
+- no security reviewer returned `BLOCK`
 - no required capability or review remains incomplete
 - on a `card/` branch `gate.sh reuse pytest-touched`, elsewhere
   `gate.sh reuse pytest-full` still answers `REUSE` as the last command before

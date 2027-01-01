@@ -11,6 +11,7 @@ the resolved text, so an obligation that moved into a reference is still
 pinned and a reference an adapter stopped naming is a missing obligation.
 """
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -123,7 +124,7 @@ def test_P07_P09_P11_modes_progress_and_honest_completion(name, text):
     assert 'unknown reply' in text and 'duplicate' in text
     assert 'actual column' in text and 'attach once' in text
     for stage in ('interview', 'planning', 'preflight', 'attachment', 'implementation',
-                  'verification', 'repair', 'bug audit', 'integration review', 'handoff'):
+                  'verification', 'repair', 'bug audit', 'security review', 'handoff'):
         assert stage in text
     assert 'canonical role in Codex `agent_type`' in text
     assert 'card title or plan slug' in text
@@ -174,7 +175,7 @@ def _check_local_workflow(provider, text):
     for obligation in (
         'actual callable agent roster', 'before implementation starts',
         'Plan mode requires `bc-planner`', 'Implement mode requires `bc-implementer`',
-        '`bc-verifier` and `bc-bug-auditor`', '`bc-integration-reviewer`',
+        '`bc-implementer` and `bc-bug-auditor`',
         '`bc-security-reviewer`', 'accepted plan', 'final delta',
         'name the role and affected stage', 'preserve the plan and card',
         'start no dependent implementation and report incomplete',
@@ -191,52 +192,58 @@ def _check_local_workflow(provider, text):
     ):
         assert obligation in delta, f'delta: {obligation}'
     del provider  # both adapters resolve to the one canonical workflow
-    verify = _section(text, 'Phase 6f: blind verify')
-    assert 'Independent `bc-verifier` is required even when every criterion is an executable command' in verify
-    assert "implementer's test execution is not independent verification" in verify
-    assert 'baseline' in verify and 'context' in verify and 'plan' in verify
-    assert 'Never pass it the implementer\'s report' in verify
-    assert 'instead of spawning the verifier' not in verify
-    assert 'inline verification' not in verify
-    assert 'Max 2 verify cycles' in verify and 'at most two repair rounds' in verify
-    # Deduplication is inside one verifier pass and never across roles.
-    assert 'One execution table per verifier pass' in verify
-    assert 'gate.sh reuse' in verify
-    assert 're-proves it itself' in verify
-    assert 'no cross-session pass cache' in verify
-    bug = _section(text, 'Phase 6.7: bug scan')
-    assert '`bc-bug-auditor`' in bug
-    assert 'Max 3 iterations' in bug and 'at most three audit/repair rounds' in bug
+    promises = _section(text, 'Phase 6f: the promises')
+    assert 'promises.py run' in promises and '`bc-bug-auditor`' in promises
+    assert 'gate.sh lane' in promises and '`bc-security-reviewer`' in promises
+    checker = _section(text, 'Phase 6.7: the one checker')
+    assert "Never pass it the implementer's report" in checker
+    assert 'Max 2 looks by the checker' in checker
+    repairs = _section(text, 'Phases 6.7–6.9: the checker and the door')
+    assert 'Max 2 repair rounds from the checker' in repairs
+    assert 'promises.py proof' in repairs and 'the card stays open' in repairs
     full = _section(text, 'Phase 6.10: the last check')
     for obligation in (
-        'gate.sh reuse pytest-full', 'gate.sh run pytest-full', 'pass: closing',
+        'gate.sh reuse pytest-full', 'gate.sh run pytest-full',
         'AT THE FULL RUN', 'gate.sh classify', '`PRE-EXISTING` or `IN-FLIGHT`',
-        'two verify cycles', 'the bug auditor in delta mode', 'door reviewer',
+        'promises.py run --closing', 'delta mode', 'door reviewer',
     ):
         assert obligation in full, f'full run: {obligation}'
     budget = _section(text, 'Phase 6.5: the run budget and the question')
     assert 'six implementer dispatches' in budget, 'the run cap must sit inside the stage the checker opens'
     assert 'ship-attempts.json' in budget
-    integration = _section(text, 'Phase 6.8: conditional integration review')
+    integration = _section(text, 'Phase 6.8: the installed app')
+    assert 'Nobody is spawned' in integration and '`installed`' in integration
     security = _section(text, 'Phase 6.9: conditional security review')
-    for stage, role, banner in (
-        (integration, 'bc-integration-reviewer', 'integration.txt'),
-        (security, 'bc-security-reviewer', 'security.txt'),
-    ):
-        assert f'spawn `{role}`' in stage and f'banners/{banner}' in stage
-        assert 'ship-delta-paths.txt' in stage
-        assert 'floor, not a ceiling' in stage
-        assert 'on judgment and say why' in stage
-        assert '**Door verdicts**' in stage
+    assert 'spawn `bc-security-reviewer`' in security and 'banners/security.txt' in security
+    for words in ('ship-delta-paths.txt', 'floor, not a ceiling', 'on judgment and say why',
+                  '**Door verdicts**'):
+        assert words in security, words
+    headings = re.findall(r'^### (.+)$', (ROOT / '.claude/agents/bc-integration-reviewer.md')
+                          .read_text().partition('## Review checklist')[2]
+                          .partition('## Output')[0], re.M)
+    merged = (ROOT / '.claude/agents/bc-bug-auditor.md').read_text()
+    assert headings and '## Review checklist' in merged and 'each heading' in merged
+    # The pack's one checker: the risk domains, a gate it has to run, an old red.
+    pack = ROOT / 'host/dark_army_menubar/agent_pack/template'
+    checker_brief = ' '.join((pack / '.claude/agents/{{P}}-bug-auditor.md').read_text().split())
+    for words in ("## This project's risk domains", 'A gate of this project that came back `HAND` you run',
+                  'SHIP_BASELINE_CMD', 'gate.sh classify'):
+        assert words in checker_brief, words
+    for copy in (pack / '.claude/skills/buildidea/references/implement.md',
+                 ROOT / '.claude/skills/buildidea/references/implement.md'):
+        flat = ' '.join(copy.read_text().split())
+        for words in ("**A later run's rows are owned too.**",
+                      "no unanswered row, in the program's last run"):
+            assert words in flat, (copy, words)
+    assert 'has no `## The promises` section' in ' '.join(
+        (pack / '.claude/skills/buildidea/references/implement.md').read_text().split())
     # The verdict rules are stated once, on the panel both doors sit in.
-    panel = _section(text, 'Phases 6.7–6.9: one parallel panel')
+    panel = repairs
     assert 'A `BLOCK` returns to `bc-implementer`' in panel
     assert 'rerun affected verification and the blocking review after repair' in panel
-    assert 'does not consume the bug-audit allowance' in panel
+    assert 'does not consume the checker\'s allowance' in panel
     assert 'never permits a success handoff while unresolved' in panel
     assert 'marked `In scope: no` does not return to the implementer' in panel
-    assert 'whether or not integration review ran' in security
-    assert 'only if integration' not in security
     assert '**either** match spawns the agent' in security
     assert 'ship-delta.patch' in security
     for trigger in SECURITY_PATHS + SECURITY_CONTENT:
@@ -247,13 +254,14 @@ def _check_local_workflow(provider, text):
     assert '`security.txt`' in banner_map
     _check_development_and_graph_gates(_section(text, 'Gates'))
     close = _section(text, 'Phase 7b: close the card once every check ran or is written down as a check file')
-    assert 'no integration or security reviewer returned `BLOCK`' in close
+    assert 'no security reviewer returned `BLOCK`' in close
+    assert 'fault without its proof' in close
     assert 'no required capability or review remains incomplete' in close
     assert 'gate.sh reuse pytest-full` still answers `REUSE`' in close
     assert 'last command before the close' in close
     packet = _section(text, 'The handoff packet')
     assert 'omits the implementer\'s report' in packet
-    assert 'Never fork this conversation into the verifier' in packet
+    assert 'Never fork this conversation into the checker' in packet
     assert 'Repairs reuse the implementer' in packet
 
 
@@ -314,7 +322,10 @@ def _check_scope_routing(text):
     flat = ' '.join(text.split())
     for phrase in SCOPE_WORKFLOW:
         assert phrase in flat, f'scope routing: {phrase}'
-    assert 'Max 3 iterations' in flat
+    # One checker and at most one recheck, in Dark Army and every profile:
+    # neither resting role is ever spawned.
+    assert 'Max 2 looks by the checker' in flat
+    assert not re.search(r'spawn(s)? `[\w{}]+-(verifier|integration-reviewer)`', flat)
 
 
 @pytest.mark.parametrize('name,text', list(workflows()), ids=[n for n, _ in workflows()])
@@ -335,9 +346,9 @@ def test_authoritative_implementer_keeps_development_bundle_strict():
 def _check_exemption_window(text):
     """Every reviewer spawn opens the window, every repair route and the
     handoff close it, and the reviewers' unrestricted read stands."""
-    verify = _section(text, 'Phase 6f: blind verify')
+    verify = _section(text, 'Phase 6f: the promises')
     assert 'exempt.py on' in verify and 'exempt.py off' in verify
-    bug = _section(text, 'Phase 6.7: bug scan')
+    bug = _section(text, 'Phase 6.7: the one checker')
     assert 'exempt.py on' in bug and 'exempt.py off' in bug
     assert text.count('exempt.py on') >= 4
     assert text.count('exempt.py off') >= 2
@@ -356,7 +367,7 @@ def test_exemption_window_per_provider_and_profile(name, text):
 
 def test_local_security_and_integration_spawns_open_the_window():
     text = resolved('.claude')
-    for stage in ('Phase 6.8: conditional integration review',
+    for stage in ('Phase 6.7: the one checker',
                   'Phase 6.9: conditional security review'):
         assert 'exempt.py on' in _section(text, stage), stage
 

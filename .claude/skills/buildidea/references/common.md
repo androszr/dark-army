@@ -22,14 +22,13 @@ Each adapter's *What is …'s here* states its assistant's spawn call — Claude
 
 If the assistant cannot spawn a sub-agent at all, that role is **missing**:
 see **Required capabilities**. Never run a specialist inline in this
-session's context — the blind verifier in particular exists to have never
+session's context — the checker in particular exists to have never
 seen the implementer's account, and a session that did both has.
 
 ## Progress and role identity
 
 Announce interview, planning, preflight, attachment, implementation,
-verification, repair, bug audit, conditional integration review, security
-review and handoff with their results. Use the canonical role in Codex `agent_type`
+verification, repair, bug audit, security review and handoff with their results. Use the canonical role in Codex `agent_type`
 and name the card title or plan slug. State skipped stages and their reasons.
 Helpers report at a gate result and at completion, plus blockers; the coordinator relays
 these in one line (`pytest-full 11 failed`) and gives a brief update at least
@@ -54,9 +53,8 @@ already authorized the action. A missing capability is reported once.
 
 Before dependent work, inspect the actual callable agent roster in this session.
 Files on disk and nickname labels are not evidence that a role is callable.
-Plan mode requires `bc-planner`. Implement mode requires `bc-implementer`,
-`bc-verifier` and `bc-bug-auditor`, plus `bc-integration-reviewer` and
-`bc-security-reviewer` whenever the accepted plan reaches their review boundaries.
+Plan mode requires `bc-planner`. Implement mode requires `bc-implementer` and `bc-bug-auditor`, plus
+`bc-security-reviewer` whenever the accepted plan reaches its floor.
 Report each required role as available or missing before implementation starts.
 Re-evaluate conditional roles against the final delta using the review stages
 in `references/implement.md`. A genuinely unnecessary stage is skipped with its reason.
@@ -173,14 +171,13 @@ narrative — and a fresh context. The required fields:
   stated above
 - unresolved scope questions, in one line each, or `none`
 - the role's own inputs: `ledger` and `dispatch` for the implementer,
-  `iteration` and, from iteration 2, `filed_followups` for the auditor,
+  `iteration` and, from iteration 2, `filed_followups` for the checker,
   `gaps` — in-scope findings only — on a re-dispatch
 
-**The blind verifier's packet omits the implementer's report, every claimed
-pass result and every interpreted summary, entirely.** It receives the plan,
-the context, the baseline artifacts and the delta identity, and it reads the
-files and runs the criteria itself. Never fork this conversation into the
-verifier: on a harness that can start a fresh context, do; on one that cannot
+**The checker's packet omits the implementer's report, every claimed pass
+result and every interpreted summary, entirely.** It receives the plan, the
+context, the baseline artifacts, the delta identity and the promises table,
+and reads the files itself. Never fork this conversation into the checker: on a harness that can start a fresh context, do; on one that cannot
 isolate history, say so in the run's report and use the supported fresh-role
 mechanism before claiming blindness. Read access inside a read-only role is
 never restricted — every reviewer may open any file and widen its own scope.
@@ -200,7 +197,7 @@ reads by itself, never through a summary.
 **Repairs reuse the implementer** where the harness supports it, passing the
 concrete unresolved findings and the changed delta only — never the
 reviewers' prose in full and never the whole earlier conversation. The
-auditor's iteration ≥2 delta mode still includes plausible regressions. A new
+checker's iteration 2 delta mode still includes plausible regressions. A new
 boundary discovered during a repair widens the reference set and invalidates
 every review that ran before it; the repair counters and the separate
 integration/security `BLOCK` handling in `references/implement.md` are
@@ -244,7 +241,9 @@ Each row points at the reference section that states the rule in full; that sect
 | `close-out.sh` prints a `close-out:` line (plan.md, Phase 5b) | End the turn on that line, verbatim. Never `/clear`, and never repeat a refused close. |
 | A gate is red on an id outside the delta (implement.md, Gates) | Run `gate.sh classify` once: the answer is `PRE-EXISTING`, `IN-FLIGHT` or `YOURS`. |
 | The suite lock times out (exit 75) | Not an attempt: start it again, it keeps its place. `STILL WAITING` is no failure: `partial`, card left open. Exit 76 (stuck): once more; `STUCK TWICE` is `partial`. |
-| The verifier says `FAIL` (implement.md, Phase 6f) | Wait for every checker, then one re-dispatch with every finding as gaps. After two verify cycles, surface it to the person. |
+| The checker says `ITERATE` or `FAIL` (implement.md, Phases 6.7–6.9) | Wait for every check, then one re-dispatch with every finding as gaps. After two repair rounds, surface it to the person. |
+| `promises.py` exits 2 or 3 (implement.md, Phase 6f) | Run it once more, then report the check incomplete. Never skip it. |
+| A fault is `NOT PROVEN` after repair 2 (implement.md, Phases 6.7–6.9) | `STATUS: partial`; the card stays open. No third look. |
 | The last check is red after the reviews (Phase 6.10) | `gate.sh classify`; a `YOURS` id is a verify `FAIL`: repair, affected tests only, no second whole run. |
 | A door review returns `BLOCK` | Its findings join the one repair, then rerun the affected verification and the blocking review. |
 | `detect_changes` is partial, truncated, unavailable or `UNKNOWN` | Do not commit. Resolve it, or report the run incomplete. |
