@@ -195,6 +195,18 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   202, 753, 298 and 3,779. Opening a chat and scrolling it did not get
   faster. `ChatHoldsStillTests` counts the rows drawn and the clocks woken.
 
+- **The Mac's chat holds to them too** (31 Dec 2026). A message row
+  (`ChatRow.swift`) is drawn again only when something it shows changed, so
+  **a new thing a row draws goes into `ChatRowFacts`**; a new turn is read
+  from the person's last words on, not from the start of the conversation
+  (`CommChat.grown`); and the chat opens on about the last hour, older
+  messages one press away. On one long day's conversation (1,405 turns, 285
+  bubbles, 30 drawn, optimised build, millions of instructions, medians of
+  seven): a tool step 785 to 112, a new message 824 to 208, a tool step while
+  an agent works 1,618 to 727. What is left of that last one is SwiftUI's own
+  update of the window, not the working line (removing the line did not remove
+  it). `CommChatRedrawTests` counts the rows drawn and the turns read.
+
 - **The Mac's programs are listed through `process_table` alone.** psutil
   holds the interpreter lock while macOS answers, so every other thread stood
   still with it.

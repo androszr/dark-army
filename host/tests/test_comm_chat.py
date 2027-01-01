@@ -433,6 +433,81 @@ told.append(CommChat.resendLine(again, limit: 2000) == again)
 out["resending"] = told
 let marks = CommChat.wordMarks(typed: "one two three four", arrived: "one three four two")
 out["marks"] = [marks.typed.filter(\.moved).map(\.word), marks.arrived.filter(\.moved).map(\.word)]
+// the first window: about the last hour, between 10 and 30 rows
+func at(_ times: [Double]) -> [CommChat.Bubble] {
+    times.enumerated().map {
+        CommChat.Bubble(id: $0.offset, role: .agent, text: "x", ts: $0.element, lastSeq: $0.offset)
+    }
+}
+let steps80 = (0..<80).map { 100_000 + Double($0) * 20 }
+out["firstWindow"] = [
+    CommChat.firstWindow(at(steps80)),                                        // a busy hour
+    CommChat.firstWindow(at((0..<40).map { 100_000 + Double($0) * 900 })),    // a quiet one
+    CommChat.firstWindow(at((0..<20).map { 1000 + Double($0) }
+                            + [90_000])),                                     // after a night
+    CommChat.firstWindow(at((0..<20).map { 1000 + Double($0) }
+                            + (0..<18).map { 90_000 + Double($0) * 100 })),   // 18 within the hour
+    CommChat.firstWindow(at((0..<20).map { 1000 + Double($0) }
+                            + [90_000 - 3600] + (0..<14).map { _ in 90_000 })),  // exactly an hour
+    CommChat.firstWindow(at(Array(repeating: 0, count: 80))),                 // no times
+    CommChat.firstWindow(at([0, 0, 1000] + Array(repeating: 0, count: 8)
+                            + [90_000] + Array(repeating: 0, count: 4))),     // no time ends nothing
+    CommChat.firstWindow(at([1, 2, 3])),                                      // fewer than 10
+    CommChat.firstWindow([]),
+]
+func folds(_ loaded: Bool, _ wentAway: Bool, _ atBottom: Bool, _ gap: Double, _ busy: Bool) -> Bool {
+    CommChat.foldsBack(loaded: loaded, wentAway: wentAway, atBottom: atBottom, gap: gap, busy: busy)
+}
+out["foldsBack"] = [folds(true, true, true, 0, false), folds(true, true, true, 1, false),
+                    folds(false, true, true, 0, false), folds(true, false, true, 0, false),
+                    folds(true, true, false, 0, false), folds(true, true, true, 1.5, false),
+                    folds(true, true, true, 0, true)]
+// reading only what is new: every step must equal the full build
+let lark = CommChat.NameRef(code: "3c4112cd", id: "c1", name: "Lark")
+let wren = CommChat.NameRef(code: "4d5223de", id: "c2", name: "Wren")
+func turn(_ seq: Int, _ kind: String, _ text: String, names: [CommChat.NameRef] = []) -> CommChat.Turn {
+    CommChat.Turn(seq: seq, kind: kind, ts: 1797116400 + Double(seq * 7), text: text,
+                  tool: kind == "tool" ? "Bash" : "", brief: kind == "tool" ? "Run \(seq)" : "",
+                  names: names)
+}
+let talk = [
+    turn(0, "agent", "before anyone spoke", names: [wren]), turn(1, "user", "first"),
+    turn(2, "tool", ""), turn(3, "result", "{}"), turn(4, "agent", "one", names: [lark]),
+    turn(5, "note", "context compacted"), turn(6, "tool", "", names: [wren]),
+    turn(7, "user", "second"), turn(8, "tool", ""), turn(9, "agent", "two"),
+    turn(10, "user", "  "), turn(11, "tool", ""), turn(12, "user", "third", names: [lark]),
+    turn(13, "note", "context compacted"), turn(14, "tool", ""), turn(15, "agent", "three"),
+]
+var grownLast = talk
+grownLast[grownLast.count - 1] = turn(15, "agent", "three, and more of it", names: [wren])
+var rewritten = grownLast
+rewritten[1] = turn(1, "user", "first, said otherwise")
+let reset = [turn(0, "user", "a new journal"), turn(1, "agent", "hello", names: [lark])]
+let jumbled = [talk[1], talk[4], talk[2]] + [turn(20, "user", "late"), turn(19, "agent", "early")]
+var journeys: [[CommChat.Turn]] = (0...talk.count).map { Array(talk.prefix($0)) }
+journeys += [grownLast, rewritten, reset, talk, jumbled, jumbled + [turn(21, "agent", "after")], talk]
+var carried: CommChat.Built? = nil
+var same = [Bool]()
+for (n, turns) in journeys.enumerated() {
+    let running = n % 3 == 0
+    let next = CommChat.grown(carried, to: turns, running: running, calendar: utc)
+    same.append(next.bubbles == CommChat.chatBubbles(turns)
+        && next.names == CommChat.allNames(turns)
+        && next.receipts == CommChat.receipts(turns, running: running, calendar: utc)
+        && next.step == CommChat.liveStep(turns))
+    carried = next
+}
+out["grown"] = same
+// the same turns, the run ending and then another calendar
+var far = utc
+far.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+let while_ = CommChat.grown(nil, to: talk, running: true, calendar: utc)
+let ended = CommChat.grown(while_, to: talk, running: false, calendar: utc)
+let elsewhere = CommChat.grown(ended, to: talk, running: false, calendar: far)
+out["grownAgain"] = [ended.receipts == CommChat.receipts(talk, running: false, calendar: utc),
+                     ended.receipts.count > while_.receipts.count,
+                     elsewhere.receipts == CommChat.receipts(talk, running: false, calendar: far),
+                     elsewhere.receipts != ended.receipts]
 print(String(data: try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]),
              encoding: .utf8)!)
 '''
@@ -468,7 +543,8 @@ def test_the_chat_draws_words_alone(ran):
     for name, view in (("panel", PANEL / "MissionChatPane.swift"),
                        ("phone", PHONE / "CommChatView.swift")):
         text = view.read_text()
-        assert "CommChat.chatBubbles(" in text, name
+        # Both chats grow their bubbles through the one shared door.
+        assert "CommChat.grown(" in text, name
         assert "CommChat.bubbles(" not in text, name
         assert "stepsView" not in text, name
     # A just-started card: steps alone draw no bubble, and the chat still
@@ -567,12 +643,12 @@ def test_each_finished_exchange_ends_on_a_receipt(ran):
 
 
 def test_both_chats_draw_the_state_the_step_and_the_receipts():
-    mac = (PANEL / "MissionChatPane.swift").read_text()
+    mac = ((PANEL / "MissionChatPane.swift").read_text()
+           + (PANEL / "ChatRow.swift").read_text())
     phone = (PHONE / "CommChatView.swift").read_text()
     header = (PHONE / "CommView.swift").read_text()
     for name, text in (("mac", mac), ("phone", phone)):
-        assert "CommChat.liveStep(" in text, name
-        assert "CommChat.receipts(" in text or "receipts(" in text, name
+        assert "CommChat.grown(" in text, name
     assert "ChatStatusLine(" in mac
     assert "CommChat.phase(" in mac and "CommChat.phase(" in header
     # The phone's bar says the state in words (`ChatPageRules.stateWords`).
@@ -614,16 +690,20 @@ def test_both_chats_draw_a_line_per_live_helper():
 
 def test_a_long_chat_draws_only_its_newest_bubbles(ran):
     assert ran["firstShown"] == [70, 0, 99, 0]
-    assert ran["earlier"] == ["", "Show 1 earlier message",
-                              "Show 12 earlier messages", "Show 30 earlier messages"]
+    assert ran["earlier"] == ["", "Load more", "Load more", "Load more"]
     # At the window's top an agent or steps bubble carries the name; a
     # person's bubble never does.
     assert ran["opensWindow"] == [True, False, False, True]
-
-
-def test_the_window_is_held_while_the_reader_is_scrolled_up(ran):
+    # Held while the reader is scrolled up.
     assert ran["held"] == [10, 4, 5, 10, 0]
     assert ran["arrivals"] == [2, 0, 40]
+    # The chat opens on about the last hour, never under 10 rows nor over 30.
+    assert ran["firstWindow"] == [30, 10, 10, 18, 15, 30, 13, 10, 10]
+    # A loaded page folds back only for a reader who left and is at rest at the end.
+    assert ran["foldsBack"] == [True, True, False, False, False, False, False]
+    # Reading only what is new gives what reading it all gives, at every step.
+    assert ran["grown"] == [True] * 24
+    assert ran["grownAgain"] == [True] * 4
 
 
 def test_the_end_coming_to_a_reader_releases_them(ran):
@@ -656,7 +736,8 @@ def test_both_chats_window_and_open_on_the_newest():
     for source in (mac, phone):
         assert "CommChat.firstShown(bubbles:" in source
         assert "CommChat.earlierLabel(hidden:" in source
-        assert "shown = CommChat.shownAtFirst" in source
+        assert "CommChat.firstWindow(" in source
+        assert "shown = nil" in source
         assert "firstShown: start" in source
         # Drawing every bubble is what made a long chat slow.
         assert "ForEach(Array(bubbles.enumerated())" not in source
@@ -687,7 +768,7 @@ def test_days_divide_the_chat_and_a_run_copies_whole(ran):
     assert ran["drawsAgrees"] is True
 
 
-def test_both_chats_draw_day_dividers_copy_and_load_earlier_at_the_top():
+def test_both_chats_draw_day_dividers_copy_and_load_earlier_on_a_press():
     mac = (PANEL / "MissionChatPane.swift").read_text()
     phone = (PHONE / "CommChatView.swift").read_text()
     reading = (PANEL / "CommReading.swift").read_text()
@@ -700,8 +781,9 @@ def test_both_chats_draw_day_dividers_copy_and_load_earlier_at_the_top():
     for source in (reading, phone):
         assert "CommChat.plainText(" in source
         assert "CommClipboard.copy(" in source
-    assert "CommCopyRow(" in mac and "CommDayDivider(" in mac and "CommLoadsAtTop(" in mac
-    assert "onCopyCode" in mac and "comm_copy_pressed" in mac + reading
+    rows = (PANEL / "ChatRow.swift").read_text()
+    assert "CommCopyRow(" in rows and "CommDayDivider(" in mac
+    assert "onCopyCode" in rows and "comm_copy_pressed" in mac + rows + reading
     assert "CommPhoneDayDivider(" in phone and "CommChat.clock(" in phone
     assert ".contextMenu" in phone and "ShareLink" in phone
     # The phone's copies are counted nowhere: no sealed-door action carries them.
@@ -873,10 +955,11 @@ def test_the_caret_is_asked_for_and_escape_stops_only_for_a_person_in_the_field(
 
 
 def test_both_chats_hold_the_small_fixes_of_the_repair_pass():
-    pane = (PANEL / "MissionChatPane.swift").read_text()
+    pane = ((PANEL / "MissionChatPane.swift").read_text()
+            + (PANEL / "ChatRow.swift").read_text())
     reading = (PANEL / "CommReading.swift").read_text()
     # W7: an exit from one row of a run never clears the row just entered.
-    assert "hover.set(run.id, row: bubble.id, inside: inside)" in pane
+    assert "hover.set(end, row: bubble.id, inside: inside)" in pane
     assert "else if row == rowId {" in reading
     # W8: the outage is counted where it begins, once, not per strip mount.
     assert pane.count('"comm_link_lost_shown"') == 1
@@ -895,10 +978,8 @@ def test_both_chats_hold_the_small_fixes_of_the_repair_pass():
     assert "Not up to date. " in phone
     assert "unreachable: client.status == .unreachable" in phone.split(
         "private var staleReason", 1)[1][:400]
-    # W3: one page per scroll until the place-keeping scroll has settled.
-    assert "!loadingEarlier" in phone and "loadingEarlier = false" in phone
     # W4: Copy on any bubble of a run copies the whole run.
-    assert "Self.wholeRuns(bubbles(session, held))" in phone
+    assert "Self.wholeRuns(bubbles(session, cached))" in phone
     assert "let markdown = facts.run" in phone
     # F4: the dock never builds bubbles per keystroke.
     view = (PHONE / "CommView.swift").read_text()
@@ -919,7 +1000,8 @@ def test_the_mac_chat_selects_a_message_as_one_run_and_messages_as_a_range():
     into the next, so a reply is one `NSTextView` (`ChatProse.swift`) and
     several messages are a range of whole messages (`CommSelection.swift`)."""
     pane = (PANEL / "MissionChatPane.swift").read_text()
-    body = pane.split("private func bubbleView(", 1)[1].split("\n    // MARK:", 1)[0]
+    body = (PANEL / "ChatRow.swift").read_text()
+    pane += body
     assert "MarkdownText(source: bubble.text" not in pane
     assert ".textSelection(.enabled)" not in body
     assert pane.count("ChatProseView(") >= 2

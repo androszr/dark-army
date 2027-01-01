@@ -103,15 +103,12 @@ struct CommChatView: View {
     /// changes; a plain reference, written while drawing.
     @State private var reading = ChatReading()
     @State private var keeper = ChatPlaceKeeper()
-    /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
-    /// *Show earlier* adds `CommChat.shownPerPress`.
-    @State private var shown = CommChat.shownAtFirst
+    /// How many of the newest bubbles are drawn: nil is the first window
+    /// (`CommChat.firstWindow`), a number is what **Load more** asked for.
+    @State private var shown: Int?
     /// The bubble whose time a tap is showing, for `CommChat.timeHold` seconds.
     @State private var timeShown: Int?
     @State private var timeStamp = 0
-    /// An earlier page was drawn by scrolling and the place-keeping scroll
-    /// has not yet settled: no second page loads until it has.
-    @State private var loadingEarlier = false
     /// The first read has not landed in `loadStallSeconds`.
     @State private var loadStalled = false
     /// Stepped by Try again: restarts the 20 s clock even when nothing else
@@ -273,7 +270,7 @@ struct CommChatView: View {
         CommChat.quietTitle(name: name, running: running,
                             asking: !(row?.0.questionList ?? []).isEmpty
                                 || client.snapshot.permissions.contains { $0.sessionId == session },
-                            steps: CommChat.liveStep(chatTurns).count,
+                            steps: reading.step(session, conversation).count,
                             carded: request != nil)
     }
 
@@ -293,8 +290,7 @@ struct CommChatView: View {
             ScrollView {
                 ChatStack {
                     let all = bubbles
-                    let start = CommChat.firstShown(bubbles: all, shown: shown,
-                                                    heldFrom: held.from)
+                    let start = first(all)
                     // The card's request stands first, before a word is read.
                     let asked = request
                     let opening = CommChat.openingId(all, request: asked)
@@ -318,20 +314,7 @@ struct CommChatView: View {
                     let revision = reading.revision(session, conversation)
                     let nickname = row?.0.nickname ?? ""
                     if start > 0 {
-                        // The button is the manual way; it also loads by
-                        // itself when the reader scrolls up to it
-                        // (`ChatLoadsAtTop`; before iOS 18 the lazy stack
-                        // building it, which it does only then).
-                        earlierButton(hidden: start) { showEarlier(all, proxy) }
-                            .onAppear {
-                                // One page per scroll: the next button is
-                                // built the moment this page lands, and the
-                                // place-keeping scroll has not yet moved.
-                                if !ChatStackRule.eager, !atBottom, !loadingEarlier {
-                                    loadingEarlier = true
-                                    showEarlier(all, proxy)
-                                }
-                            }
+                        earlierButton(hidden: start) { loadMore(all, proxy) }
                     } else if let first = turns.first, first.seq > 0 {
                         Text("— earlier messages are not kept on this phone —")
                             .font(Theme.Text.micro.mono())
@@ -368,7 +351,8 @@ struct CommChatView: View {
                     ForEach(echoes) { echo in echoView(echo) }
                     ForEach(outgoing) { message in outgoingView(message) }
                     if running, !asksInField || showsStep {
-                        ChatWorkingLine(step: CommChat.liveStep(chatTurns), ticking: selected, name: name)
+                        ChatWorkingLine(step: reading.step(session, conversation),
+                                        ticking: selected, name: name)
                     }
                     // Under the working line while the turn runs, alone when
                     // idle, on the agent sheet's chat too.
@@ -407,13 +391,6 @@ struct CommChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
-            .modifier(ChatLoadsAtTop(hidden: CommChat.firstShown(bubbles: bubbles, shown: shown,
-                                                                 heldFrom: held.from) > 0) {
-                // The top is never the bottom, whichever is heard first.
-                setAtBottom(false)
-                keeper.leaveEnd()
-                showEarlier(bubbles, proxy)
-            })
             .modifier(ChatFollowsBottom(atBottom: atBottom, keeper: keeper,
                                         changed: setAtBottom) { keepAtEnd() })
             .refreshable {
@@ -537,7 +514,9 @@ struct CommChatView: View {
         .onChange(of: session) { _, _ in
             forgetFetched()
             arrived = [:]
-            shown = CommChat.shownAtFirst
+            shown = nil
+            held.pages = 0
+            keeper.strayed = false
             toBottom()
             take()
         }
@@ -551,6 +530,13 @@ struct CommChatView: View {
             guard !settled else { return }
             try? await Task.sleep(nanoseconds: Self.loadStallSeconds * 1_000_000_000)
             if !Task.isCancelled { loadStalled = true }
+        }
+        .task(id: shown == nil ? "" : "\(atBottom)|\(bubbles.last?.lastSeq ?? -1)") {
+            guard shown != nil, atBottom else { return }
+            // Once more for as long as a finger or a fling still moves it.
+            repeat { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+            while !Task.isCancelled && keeper.moving
+            if !Task.isCancelled { foldBack() }
         }
         .task(id: burstToken) {
             guard burst else { return }
@@ -875,12 +861,29 @@ struct CommChatView: View {
         doors.chat = { all }
     }
 
+    /// The index of the first drawn bubble.
+    private func first(_ all: [CommChat.Bubble]) -> Int {
+        CommChat.firstShown(bubbles: all, shown: shown ?? CommChat.firstWindow(all),
+                            heldFrom: held.from)
+    }
+
+    /// **Load more**: the reader is off the end from here on, and the press
+    /// is counted. The top is never the bottom, whichever is heard first.
+    private func loadMore(_ all: [CommChat.Bubble], _ proxy: ScrollViewProxy) {
+        keeper.noteStrayed()
+        setAtBottom(false)
+        keeper.leaveEnd()
+        held.pages = min(20, held.pages + 1)
+        PhoneAnalytics.shared.earlierPressed(page: held.pages)
+        showEarlier(all, proxy)
+    }
+
     /// Draws `CommChat.shownPerPress` more of the history, keeping the
     /// reader's place: the bubble that was on top stays on top, the earlier
     /// ones above it.
     private func showEarlier(_ all: [CommChat.Bubble], _ proxy: ScrollViewProxy) {
-        let start = CommChat.firstShown(bubbles: all, shown: shown, heldFrom: held.from)
-        guard start > 0 else { loadingEarlier = false; return }
+        let start = first(all)
+        guard start > 0 else { return }
         let keep = all[start].id
         shown = all.count - start + CommChat.shownPerPress
         // The hold moves back with it, and the lazy stack is scrolled to the
@@ -889,11 +892,21 @@ struct CommChatView: View {
         // With every row drawn the keeper holds the place exactly.
         if ChatStackRule.eager { return }
         keeper.release()
-        DispatchQueue.main.async {
-            proxy.scrollTo(keep, anchor: .top)
-            // After the scroll has landed, one more beat for its layout.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { loadingEarlier = false }
-        }
+        DispatchQueue.main.async { proxy.scrollTo(keep, anchor: .top) }
+    }
+
+    /// The loaded pages fold away once the reader rests on the newest
+    /// message again; the chat stays at its end (`CommChat.foldsBack`).
+    private func foldBack() {
+        let busy = keeper.moving || keeper.gliding || keeper.hasMarkedWords
+            || UIAccessibility.isVoiceOverRunning
+        guard CommChat.foldsBack(loaded: shown != nil, wentAway: keeper.strayed,
+                                 atBottom: atBottom, gap: Double(keeper.gap),
+                                 busy: busy) else { return }
+        shown = nil
+        held.pages = 0
+        keeper.strayed = false
+        keepAtEnd()
     }
 
     /// The mark for this bubble, unless the person said it is fine.
@@ -1046,7 +1059,7 @@ struct CommChatView: View {
         .chatAskCard()
     }
 
-    /// *Show earlier*: draws `CommChat.shownPerPress` more of the history.
+    /// **Load more**, above a chat holding older messages.
     private func earlierButton(hidden: Int, action: @escaping () -> Void) -> some View {
         DecryptButton(action: action) {
             Text(CommChat.earlierLabel(hidden: hidden))
@@ -1454,29 +1467,30 @@ final class ChatReading {
     }
     private var key = Key()
     private var heldTurns: [CommChat.Turn]?
-    private var heldBubbles: [CommChat.Bubble]?
-    private var heldNames: [CommChat.NameRef]?
     private var heldRuns: [Int: String]?
-    /// Receipts also move with an exchange closing and the phone's clock.
-    private var heldReceipts: (open: Bool, clock: String, lines: [Int: String])?
+    /// What the held turns read as, grown from the reading before it
+    /// (`CommChat.grown`), and whether it is of the turns there are now.
+    private var held: CommChat.Built?
+    private var fresh = false
+    /// The newest exchange is still open: its receipt waits.
+    private var open = false
 
-    private func read(_ session: String, _ held: CachedConversation?) {
-        let now = Key(session: session, updatedAt: held?.updatedAt ?? 0,
-                      count: held?.turns.count ?? 0, last: held?.turns.last?.seq ?? -1)
+    private func read(_ session: String, _ cached: CachedConversation?) {
+        let now = Key(session: session, updatedAt: cached?.updatedAt ?? 0,
+                      count: cached?.turns.count ?? 0, last: cached?.turns.last?.seq ?? -1)
         guard now != key else { return }
+        if now.session != key.session { held = nil }
         key = now
         heldTurns = nil
-        heldBubbles = nil
-        heldNames = nil
         heldRuns = nil
-        heldReceipts = nil
+        fresh = false
     }
 
-    func chatTurns(_ session: String, _ held: CachedConversation?) -> [CommChat.Turn] {
-        read(session, held)
+    func chatTurns(_ session: String, _ cached: CachedConversation?) -> [CommChat.Turn] {
+        read(session, cached)
         if let turns = heldTurns { return turns }
         CommChatView.worked += 1
-        let turns = (held?.turns ?? []).map {
+        let turns = (cached?.turns ?? []).map {
             CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text,
                           tool: $0.tool, brief: $0.brief, shape: $0.shape, names: $0.names)
         }
@@ -1484,31 +1498,35 @@ final class ChatReading {
         return turns
     }
 
-    func bubbles(_ session: String, _ held: CachedConversation?) -> [CommChat.Bubble] {
-        read(session, held)
-        if let bubbles = heldBubbles { return bubbles }
-        let turns = chatTurns(session, held)
+    private func built(_ session: String, _ cached: CachedConversation?) -> CommChat.Built {
+        read(session, cached)
+        let calendar = Calendar.current
+        if let held, fresh, held.running == open, held.calendar == calendar { return held }
+        let turns = chatTurns(session, cached)
         CommChatView.worked += 1
-        let bubbles = CommChat.chatBubbles(turns)
-        heldBubbles = bubbles
-        return bubbles
+        let next = CommChat.grown(held, to: turns, running: open, calendar: calendar)
+        held = next
+        fresh = true
+        return next
     }
 
-    func allNames(_ session: String, _ held: CachedConversation?) -> [CommChat.NameRef] {
-        read(session, held)
-        if let names = heldNames { return names }
-        let turns = chatTurns(session, held)
-        CommChatView.worked += 1
-        let names = CommChat.allNames(turns)
-        heldNames = names
-        return names
+    func bubbles(_ session: String, _ cached: CachedConversation?) -> [CommChat.Bubble] {
+        built(session, cached).bubbles
+    }
+
+    func allNames(_ session: String, _ cached: CachedConversation?) -> [CommChat.NameRef] {
+        built(session, cached).names
+    }
+
+    func step(_ session: String, _ cached: CachedConversation?) -> CommChat.LiveStep {
+        built(session, cached).step
     }
 
     /// Each reply's whole run of replies, by the bubble's id.
-    func runs(_ session: String, _ held: CachedConversation?) -> [Int: String] {
-        read(session, held)
+    func runs(_ session: String, _ cached: CachedConversation?) -> [Int: String] {
+        read(session, cached)
         if let runs = heldRuns { return runs }
-        let out = Self.wholeRuns(bubbles(session, held))
+        let out = Self.wholeRuns(bubbles(session, cached))
         heldRuns = out
         return out
     }
@@ -1531,21 +1549,15 @@ final class ChatReading {
     }
 
     /// Which conversation is held: it moves with every change of it.
-    func revision(_ session: String, _ held: CachedConversation?) -> Key {
-        read(session, held)
+    func revision(_ session: String, _ cached: CachedConversation?) -> Key {
+        read(session, cached)
         return key
     }
 
-    func receipts(_ session: String, _ held: CachedConversation?, open: Bool) -> [Int: String] {
-        read(session, held)
-        let calendar = Calendar.current
-        let clock = "\(calendar.identifier)|\(calendar.timeZone.identifier)"
-        if let kept = heldReceipts, kept.open == open, kept.clock == clock { return kept.lines }
-        let turns = chatTurns(session, held)
-        CommChatView.worked += 1
-        let lines = CommChat.receipts(turns, running: open, calendar: calendar)
-        heldReceipts = (open, clock, lines)
-        return lines
+    func receipts(_ session: String, _ cached: CachedConversation?,
+                  open: Bool) -> [Int: String] {
+        self.open = open
+        return built(session, cached).receipts
     }
 }
 
@@ -1557,6 +1569,8 @@ final class ChatHold {
     private(set) var from: Int?
     private(set) var reading = false
     private var drawnFirst: Int?
+    /// Which **Load more** press this is since the first window.
+    var pages = 0
 
     func drew(from id: Int?) { drawnFirst = id }
 
@@ -1593,29 +1607,6 @@ enum ChatStackRule {
     static var eager: Bool {
         if #available(iOS 18, *) { return true }
         return false
-    }
-}
-
-/// Scrolled to the top of the drawn window, the next earlier page loads by
-/// itself (iOS 18 and later; before it the lazy button's appearing does it).
-/// The Mac's `CommLoadsAtTop`.
-struct ChatLoadsAtTop: ViewModifier {
-    let hidden: Bool
-    let load: () -> Void
-
-    /// Within this many points of the top counts as at the top.
-    static let slack: CGFloat = 24
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
-            content.onScrollGeometryChange(for: Bool.self) { g in
-                g.contentSize.height > g.containerSize.height && g.contentOffset.y <= Self.slack
-            } action: { was, now in
-                if now, !was, hidden { load() }
-            }
-        } else {
-            content
-        }
     }
 }
 
@@ -1761,6 +1752,9 @@ final class ChatPlaceKeeper {
     private var reachedEnd = false
     private var lastGap: CGFloat = 0
     private var lastTop: CGFloat = 0
+    /// The reader's own move took them past the bottom slack, since a page
+    /// was last loaded or folded (`CommChat.foldsBack`).
+    var strayed = false
     private var offsetWatch: NSKeyValueObservation?
     private var commitWatch: CFRunLoopObserver?
 
@@ -1970,8 +1964,20 @@ final class ChatPlaceKeeper {
         return scroll.isTracking || scroll.isDragging || scroll.isDecelerating
     }
 
+    /// Whether words are marked in one of the messages.
+    var hasMarkedWords: Bool {
+        func marked(_ view: UIView) -> Bool {
+            if let text = view as? UITextView, text.selectedRange.length > 0 { return true }
+            return view.subviews.contains(where: marked)
+        }
+        return scroll.map(marked) ?? false
+    }
+
+    /// Notes afresh whether the reader stands away from the end.
+    func noteStrayed() { strayed = Double(gap) > CommChat.bottomSlack }
+
     /// How far the reader is from the end.
-    private var gap: CGFloat {
+    var gap: CGFloat {
         guard let scroll else { return 0 }
         return scroll.contentSize.height + scroll.adjustedContentInset.bottom
             - (scroll.contentOffset.y + scroll.bounds.height)
@@ -1992,6 +1998,7 @@ final class ChatPlaceKeeper {
         lastGap = gap
         lastTop = at
         guard own else { return }
+        if Double(gap) > CommChat.bottomSlack { strayed = true }
         capture()
     }
 

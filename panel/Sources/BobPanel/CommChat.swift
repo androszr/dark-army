@@ -291,15 +291,123 @@ enum CommChat {
 
     /// A long chat draws only its newest bubbles: every drawn row costs
     /// memory and layout, and a chat hundreds of turns long made both
-    /// clients slow. The person asks for more with *Show earlier*.
+    /// clients slow. The person asks for more with **Load more**; this is
+    /// the most the chat opens on (`firstWindow`).
     static let shownAtFirst = 30
-    /// How many more bubbles each *Show earlier* press draws.
+    /// How many more bubbles each **Load more** press draws.
     static let shownPerPress = 30
 
     /// The index of the first bubble drawn, out of `count`, when `shown`
     /// of the newest are asked for.
     static func firstShown(count: Int, shown: Int) -> Int {
         max(0, count - max(1, shown))
+    }
+
+    // MARK: the first window
+
+    /// The chat opens on about this long before its newest message.
+    static let windowSeconds = 3600.0
+    /// Never fewer rows than this: an hour is empty after a night.
+    static let shownAtLeast = 10
+
+    /// How many of the newest bubbles the chat opens on: those within
+    /// `windowSeconds` of the newest one that has a time (a bubble without
+    /// one ends nothing), never under `shownAtLeast` nor over `shownAtFirst`.
+    static func firstWindow(_ bubbles: [Bubble]) -> Int {
+        var newest = 0.0
+        var count = 0
+        for bubble in bubbles.reversed() {
+            if bubble.ts > 0 {
+                if newest == 0 { newest = bubble.ts }
+                if newest - bubble.ts > windowSeconds { break }
+            }
+            count += 1
+            if count >= shownAtFirst { break }
+        }
+        return max(shownAtLeast, count)
+    }
+
+    /// Whether older messages brought by **Load more** fold away again: the
+    /// reader has been away from the end since, is back on it, and nothing
+    /// is under way that rows leaving would disturb.
+    static func foldsBack(loaded: Bool, wentAway: Bool, atBottom: Bool, gap: Double,
+                          busy: Bool) -> Bool {
+        loaded && wentAway && atBottom && gap <= 1 && !busy
+    }
+
+    // MARK: reading only what is new
+
+    /// What the chat works out from the held turns, and where the next
+    /// reading may start.
+    struct Built {
+        var turns: [Turn] = []
+        var bubbles: [Bubble] = []
+        var names: [NameRef] = []
+        var receipts: [Int: String] = [:]
+        var step = LiveStep(line: "", count: 0, since: 0)
+        var running = false
+        var calendar = Calendar.current
+        /// Where the person last spoke, as an index into `turns`; nil when
+        /// they never did or the turns are out of order.
+        var cut: Int?
+        /// The names of the turns before `cut`.
+        var namesBefore: [NameRef] = []
+    }
+
+    #if DEBUG
+    /// Tests: how many turns went through the rules.
+    nonisolated(unsafe) static var turnsRead = 0
+    #endif
+
+    /// `turns` worked out, keeping what `old` already read. Everything before
+    /// the person's last words is settled: when those turns are unchanged
+    /// only the ones from there on are read. Anything else (a reset, nobody
+    /// has spoken, another order, another calendar) reads all of them.
+    static func grown(_ old: Built?, to turns: [Turn], running: Bool,
+                      calendar: Calendar = .current) -> Built {
+        var before = Built()
+        var from = 0
+        if let old, let cut = old.cut, old.calendar == calendar, cut < turns.count,
+           old.turns[...cut] == turns[...cut], rises(turns, after: cut) {
+            if old.running == running, old.turns == turns { return old }
+            before = old
+            from = cut
+        }
+        let tail = from == 0 ? turns : Array(turns[from...])
+        #if DEBUG
+        turnsRead += tail.count
+        #endif
+        let at = before.cut == nil ? Int.min : turns[from].seq
+        var out = Built()
+        out.turns = turns
+        out.running = running
+        out.calendar = calendar
+        out.bubbles = before.bubbles.prefix { $0.id < at } + chatBubbles(tail)
+        out.receipts = receipts(tail, running: running, calendar: calendar)
+        for (seq, line) in before.receipts where seq < at { out.receipts[seq] = line }
+        out.step = liveStep(tail)
+        let last = turns[from...].lastIndex {
+            $0.kind == "user" && drawsBubble(kind: $0.kind, text: $0.text)
+        }
+        out.cut = before.cut != nil || rises(turns, after: 0) ? last : nil
+        let split = out.cut ?? from
+        out.namesBefore = joined(before.namesBefore, allNames(Array(turns[from..<split])))
+        out.names = joined(out.namesBefore, allNames(Array(turns[split...])))
+        return out
+    }
+
+    private static func rises(_ turns: [Turn], after index: Int) -> Bool {
+        var at = index + 1
+        while at < turns.count {
+            if turns[at].seq <= turns[at - 1].seq { return false }
+            at += 1
+        }
+        return true
+    }
+
+    private static func joined(_ first: [NameRef], _ then: [NameRef]) -> [NameRef] {
+        var seen = Set(first.map(\.code))
+        return first + then.filter { seen.insert($0.code).inserted }
     }
 
     // MARK: holding the place (22 Dec 2026)
@@ -396,11 +504,10 @@ enum CommChat {
         reachedEnd || gap <= bottomSlack
     }
 
-    /// The *Show earlier* button's words, empty while nothing is hidden.
+    /// The button above a chat holding older messages, empty while nothing
+    /// is hidden.
     static func earlierLabel(hidden: Int) -> String {
-        guard hidden > 0 else { return "" }
-        let next = min(hidden, shownPerPress)
-        return next == 1 ? "Show 1 earlier message" : "Show \(next) earlier messages"
+        hidden > 0 ? "Load more" : ""
     }
 
     /// `opensRun` within the drawn window: the first drawn agent bubble

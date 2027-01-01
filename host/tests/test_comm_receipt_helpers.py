@@ -59,8 +59,6 @@ def ran(tmp_path_factory):
 def test_a_running_helper_keeps_the_exchange_open(ran):
     assert ran["open"] == [False, True, True, True]
 
-
-def test_the_receipt_waits_for_the_helper(ran):
     # The newest exchange has no "Finished" while a helper runs, and gets it
     # once the helper is gone.
     assert ran["helperBusy"] == 0

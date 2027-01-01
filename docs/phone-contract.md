@@ -1612,8 +1612,10 @@ takes the terminal watch**.
 **Reading (13 Dec 2026, `docs/comm-composer.md`, *Reading and history*):** a
 long press on a reply raises Copy / Copy markdown / Share; a code block carries
 a 22 pt header with a copy button (44 pt target); a tapped bubble shows its time
-for 3 s; day dividers (`CommChat.startsDay`) and earlier messages loading at
-the top. A phone copy is counted nowhere.
+for 3 s; day dividers (`CommChat.startsDay`) and earlier messages brought by
+**Load more**, which fold away again at the newest (`docs/comm-composer.md`,
+*Load more*; the Mac's window and rules, byte-equal). A phone copy is counted
+nowhere.
 **Holding still (22 Dec 2026):** scrolled up, the message being read stays where
 it is on screen (`ChatPlaceKeeper`, the held window, the refresh line in room
 of its own above the chat); a permission or the keyboard no longer scrolls, and the button
