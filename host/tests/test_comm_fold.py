@@ -161,7 +161,8 @@ def test_the_swift_kinds_equal_both_allow_lists(ran):
 
 
 def test_the_two_views_draw_the_row_collapsed_by_default():
-    mac = (PANEL / "MissionChatPane.swift").read_text()
+    mac = ((PANEL / "MissionChatPane.swift").read_text()
+           + (PANEL / "ChatRow.swift").read_text())
     phone = (PHONE / "CommChatView.swift").read_text()
     for name, text in (("mac", mac), ("phone", phone)):
         assert "CommChat.foldLine(" in text, name

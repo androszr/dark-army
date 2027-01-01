@@ -677,6 +677,12 @@ final class PhoneAnalytics {
                                       "distance": .word(distance)])
     }
 
+    /// **Load more** over a chat: which press since its first window.
+    func earlierPressed(page: Int) {
+        track("comm_earlier_pressed", ["surface": .word("phone"),
+                                       "page": .number(min(20, max(1, page)))])
+    }
+
     /// The message field was taken to full height, by its button or a pull.
     func fieldFullHeight(surface: String) {
         track("phone_field_full_height", ["surface": .word(surface)])

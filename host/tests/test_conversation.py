@@ -1437,7 +1437,8 @@ def test_unreadable_or_unknown_pictures_are_skipped(pictures_dir):
 
 
 def test_the_mac_chat_draws_the_persons_pictures():
-    pane = (ROOT / "panel/Sources/BobPanel/MissionChatPane.swift").read_text()
+    pane = ((ROOT / "panel/Sources/BobPanel/MissionChatPane.swift").read_text()
+            + (ROOT / "panel/Sources/BobPanel/ChatRow.swift").read_text())
     # The journal's pasted pictures and the ones named in the words are one
     # list, above the words.
     assert "CommSentFiles.merged(bubble.files, sent.pictures)" in pane
@@ -1447,7 +1448,8 @@ def test_the_mac_chat_draws_the_persons_pictures():
 
 
 def test_the_mac_chat_draws_sent_files_and_the_phone_tolerates_them():
-    pane = (ROOT / "panel/Sources/BobPanel/MissionChatPane.swift").read_text()
+    pane = ((ROOT / "panel/Sources/BobPanel/MissionChatPane.swift").read_text()
+            + (ROOT / "panel/Sources/BobPanel/ChatRow.swift").read_text())
     assert 't["files"]' in pane
     assert "CommSentFiles(files: bubble.files)" in pane
     rules = (ROOT / "panel/Sources/BobPanel/CommChat.swift").read_text()

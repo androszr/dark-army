@@ -279,6 +279,18 @@ final class ChatHoldsStillTests: XCTestCase {
 
     // MARK: - Reading the screen
 
+    private func pressLoadMore(_ chat: Chat) {
+        var found: NSObject?
+        wait("no Load more to press") {
+            BoardStageScreenTests.elements(chat.view) { object in
+                if object.accessibilityLabel == "Load more" { found = object }
+            }
+            return found != nil
+        }
+        XCTAssertEqual(found?.accessibilityActivate(), true, "Load more was not pressed")
+        settle(chat.view, 30)
+    }
+
     private func gap(_ scroll: UIScrollView) -> CGFloat {
         scroll.contentSize.height + scroll.adjustedContentInset.bottom
             - (scroll.contentOffset.y + scroll.bounds.height)
@@ -445,6 +457,7 @@ final class ChatHoldsStillTests: XCTestCase {
                 settle(chat.view, 3)
             }
         }
+        assertHolds(chat, "a permission") { feed(chat.client, running: false, permissions: 1) }
     }
 
     func testToolStepsAndTheirReceiptLeaveTheWordsWhereTheyAre() throws {
@@ -565,17 +578,11 @@ final class ChatHoldsStillTests: XCTestCase {
 
     func testAfterShowEarlierANewMessageLeavesTheWordsWhereTheyAre() throws {
         let chat = try open()
-        // To the top, a page at a time: the earlier messages load there.
-        for _ in 0..<12 { drag(chat, to: 0) }
+        drag(chat, to: 0)
+        pressLoadMore(chat)
         wait("the earlier messages were never drawn") { self.place(0, chat) != nil }
         drag(chat, to: 300)
-        assertHolds(chat, "after Show earlier") { hold(chat.client, plus(turns(45), 1)) }
-    }
-
-    func testAPermissionLeavesTheWordsWhereTheyAre() throws {
-        let chat = try open()
-        scrollUp(chat)
-        assertHolds(chat, "a permission") { feed(chat.client, running: false, permissions: 1) }
+        assertHolds(chat, "after Load more") { hold(chat.client, plus(turns(45), 1)) }
     }
 
     func testTheKeyboardLeavesTheWordsWhereTheyAre() throws {
@@ -947,7 +954,7 @@ final class ChatHoldsStillTests: XCTestCase {
         let rows = { Set(self.all(ChatPlaceMarkView.self, in: chat.view).map(\.id)) }
         let before = rows()
         drag(chat, to: 0)
-        settle(chat.view, 40)
+        pressLoadMore(chat)
         SpokenScreen.wait { rows().count > before.count && button(chat) != nil }
         XCTAssertGreaterThan(rows().count, before.count, "no earlier page loaded")
         let first = try XCTUnwrap(before.min())
@@ -1251,12 +1258,16 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertEqual(gap(chat.scroll), 25, accuracy: 1, "the reader's own place was taken")
     }
 
-    /// Reaching the top loads one earlier page, above the words being read.
-    func testReachingTheTopLoadsOnePageAndHoldsThePlace() throws {
+    /// The top loads nothing; **Load more** brings one page above the words
+    /// being read, and back at the newest it folds away again.
+    func testLoadMoreBringsOnePageThatFoldsAwayAtTheNewest() throws {
         let chat = try open(list: mixedTurns(200))
         let rows = { Set(self.all(ChatPlaceMarkView.self, in: chat.view).map(\.id)) }
         let before = rows()
         drag(chat, to: 0)
+        settle(chat.view, 40)
+        XCTAssertEqual(rows(), before, "the top loaded by itself")
+        pressLoadMore(chat)
         SpokenScreen.wait { rows().count >= before.count + CommChat.shownPerPress }
         let after = rows()
         XCTAssertEqual(after.count, before.count + CommChat.shownPerPress, "not one page")
@@ -1264,6 +1275,9 @@ final class ChatHoldsStillTests: XCTestCase {
         let first = try XCTUnwrap(before.min())
         let y = try XCTUnwrap(place(first, chat))
         XCTAssertLessThan(abs(y - top(of: chat.scroll)), 120, "the words being read moved")
+        drag(chat, to: chat.scroll.contentSize.height - chat.scroll.bounds.height)
+        wait("the loaded page never folded away") { rows().count == before.count }
+        XCTAssertLessThanOrEqual(gap(chat.scroll), Self.resting, "not held at the end")
     }
 
     /// Messages taller than the screen, one close behind another: the chat's

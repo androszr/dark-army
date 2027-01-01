@@ -199,14 +199,20 @@ shows its `HH:mm` (mono 10 subtle) beneath it for `CommChat.timeHold` (3 s).
 — its writes are counted at the sealed door and a copy never reaches the Mac,
 so `surface` admits `phone` only for the day the phone has a client path.
 
-**Earlier messages load themselves.** Scrolling up to the top draws
-`CommChat.shownPerPress` more bubbles through the same place-keeping scroll as
-*Show earlier* (`CommLoadsAtTop` on macOS 15 and later, which reports the
-scroll offset and fires on the move to the top, never for a chat that starts
-there; `ChatLoadsAtTop` is the phone's twin on iOS 18 and later, and before it
-the lazy stack builds the button only when the reader reaches it, and only away
-from the foot). *Show earlier* stays the manual way (macOS 14, anywhere the
-offset is not reported). The 400-turn tail is unchanged.
+**Load more** (31 Dec 2026). The chat opens on about the last hour: the
+bubbles within `CommChat.windowSeconds` of the newest one that has a time,
+never under `shownAtLeast` (10) nor over `shownAtFirst` (30)
+(`CommChat.firstWindow`; the clock of the newest message, not the wall clock).
+Above it, where older messages are held, stands **Load more**: each press
+draws `shownPerPress` (30) more above the words being read, which do not move,
+and nothing loads by scrolling to the top. Once the reader has been away from
+the end, is back on it and has rested there a second (or a message arrives),
+the loaded pages fold away and the chat stays at its end
+(`CommChat.foldsBack`); not while a jump is under way, a finger or wheel moves
+the chat, words or messages are marked in it, or VoiceOver runs. A session
+change starts over. `comm_earlier_pressed {surface, page}` counts each press
+(`page`: which press since the first window). Older messages past what the
+client holds (the 400-turn tail on the Mac) are not reached by it.
 
 **Day dividers.** `CommChat.startsDay` / `dayLabel` (pure, byte-equal on both
 clients, `test_comm_chat.py`): a centred mono 10 subtle label between hairlines

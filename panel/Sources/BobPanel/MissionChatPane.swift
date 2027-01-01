@@ -188,8 +188,6 @@ final class CommChatFeed: ObservableObject {
         misses[session] = nil
         lastGoodAt[session] = nil
         built[session] = nil
-        receipts[session] = nil
-        steps[session] = nil
         if logs[session] != nil { logs[session] = nil }
         if echoes[session] != nil { echoes[session] = nil }
     }
@@ -200,29 +198,23 @@ final class CommChatFeed: ObservableObject {
     private func store(_ log: CommChatLog, _ session: String) {
         guard logs[session] != log else { return }
         if logs[session]?.turns != log.turns {
-            built[session] = CommChat.chatBubbles(log.turns)
-            named[session] = CommChat.allNames(log.turns)
-            receipts[session] = CommChat.receipts(log.turns, running: false)
-            steps[session] = CommChat.liveStep(log.turns)
+            // The Mac's receipts close every exchange; the pane hides the
+            // newest while its turn runs.
+            built[session] = CommChat.grown(built[session], to: log.turns, running: false)
         }
         logs[session] = log
     }
 
-    /// The bubbles of each session's journal, rebuilt only when its turns
-    /// change.
-    private var built: [String: [CommChat.Bubble]] = [:]
-    private var named: [String: [CommChat.NameRef]] = [:]
-    /// Each finished exchange's receipt and the step under way, rebuilt with
-    /// the bubbles (`CommChat.receipts`, `CommChat.liveStep`).
-    private var receipts: [String: [Int: String]] = [:]
-    private var steps: [String: CommChat.LiveStep] = [:]
+    /// What each session's journal reads as, grown only when its turns
+    /// change (`CommChat.grown`).
+    private var built: [String: CommChat.Built] = [:]
 
-    func bubbles(_ session: String) -> [CommChat.Bubble] { built[session] ?? [] }
+    func bubbles(_ session: String) -> [CommChat.Bubble] { built[session]?.bubbles ?? [] }
     /// Every name the held turns carry.
-    func names(_ session: String) -> [CommChat.NameRef] { named[session] ?? [] }
-    func receipts(_ session: String) -> [Int: String] { receipts[session] ?? [:] }
+    func names(_ session: String) -> [CommChat.NameRef] { built[session]?.names ?? [] }
+    func receipts(_ session: String) -> [Int: String] { built[session]?.receipts ?? [:] }
     func liveStep(_ session: String) -> CommChat.LiveStep {
-        steps[session] ?? CommChat.LiveStep(line: "", count: 0, since: 0)
+        built[session]?.step ?? CommChat.LiveStep(line: "", count: 0, since: 0)
     }
 
     func pending(_ session: String) -> [CommChat.Echo] {
@@ -593,9 +585,11 @@ struct MissionChatPane: View {
     @State private var reader = CommReader()
     /// Holds what a scrolled-up reader sees where it is (`CommPlaceKeeper`).
     @State private var keeper = CommPlaceKeeper()
-    /// How many of the newest bubbles are drawn (`CommChat.shownAtFirst`);
-    /// *Show earlier* adds `CommChat.shownPerPress`.
-    @State private var shown = CommChat.shownAtFirst
+    /// How many of the newest bubbles are drawn: nil is the first window
+    /// (`CommChat.firstWindow`), a number is what **Load more** asked for.
+    @State private var shown: Int?
+    /// What a row's presses do, given again on every pass (`ChatRowDoors`).
+    @State private var doors = ChatRowDoors()
     /// When a message last went out or this tab took focus: a reference, so
     /// stamping it redraws nothing.
     @State private var pace = CommPace()
@@ -646,26 +640,62 @@ struct MissionChatPane: View {
 
     /// A right-click row on one message.
     private func choose(_ row: ChatMenuRow, _ id: Int) {
-        guard let bubble = feed.bubbles(session).first(where: { $0.id == id }) else { return }
-        let words = CommTranscript.words(bubble, titles: titles(for: bubble.names))
-        switch row {
-        case .copy, .copyMarkdown:
-            let markdown = row == .copyMarkdown
-            CommClipboard.copy(markdown || bubble.role == .person ? words : CommChat.plainText(words))
-            PanelAnalytics.track("comm_copy_pressed",
-                                 ["surface": "mac", "what": markdown ? "markdown" : "reply"])
-            copied.tell()
-        case .quote:
-            handle.quote(bubble.role == .person ? words : CommChat.plainText(words))
-        case .received, .hideReceived:
-            if received.contains(id) {
-                received.remove(id)
-            } else {
-                received.insert(id)
-                if let shape = bubble.shape { trackCard(ChatCardView.word(shape.kind), "raw") }
+        doors.choose(row, id)
+    }
+
+    /// A row's presses, on today's state: made again on each pass, so a row
+    /// left as it was still acts on what there is now. The closures hold
+    /// bindings and references, never this view: the doors are its own state.
+    private func giveDoors() {
+        let feed = feed, session = session, handle = handle, copied = copied, client = client
+        let received = $received, unfolded = $unfolded
+        let choose: (ChatMenuRow, Int) -> Void = { row, id in
+            guard let bubble = feed.bubbles(session).first(where: { $0.id == id }) else { return }
+            let words = CommTranscript.words(bubble, titles: Self.titles(for: bubble.names,
+                                                                         client: client))
+            switch row {
+            case .copy, .copyMarkdown:
+                let markdown = row == .copyMarkdown
+                CommClipboard.copy(markdown || bubble.role == .person
+                    ? words : CommChat.plainText(words))
+                PanelAnalytics.track("comm_copy_pressed",
+                                     ["surface": "mac", "what": markdown ? "markdown" : "reply"])
+                copied.tell()
+            case .quote:
+                handle.quote(bubble.role == .person ? words : CommChat.plainText(words))
+            case .received, .hideReceived:
+                if received.wrappedValue.contains(id) {
+                    received.wrappedValue.remove(id)
+                } else {
+                    received.wrappedValue.insert(id)
+                    if let shape = bubble.shape {
+                        trackCard(ChatCardView.word(shape.kind), "raw")
+                    }
+                }
             }
         }
+        doors.choose = choose
+        doors.toggleFold = { bubble in
+            if unfolded.wrappedValue.contains(bubble.id) {
+                unfolded.wrappedValue.remove(bubble.id)
+            } else {
+                unfolded.wrappedValue.insert(bubble.id)
+                if let fold = bubble.fold {
+                    PanelAnalytics.track("comm_fold_expanded",
+                                         ["surface": "mac", "kind": fold.kind.rawValue])
+                }
+            }
+        }
+        doors.openName = { id, kind in
+            guard client.snapshot.board.cards.contains(where: { $0.id == id }) else { return }
+            PanelAnalytics.track("comm_card_action",
+                                 ["surface": "mac", "kind": kind, "action": "open_name"])
+            Self.showCard(id, client: client)
+        }
+        doors.openCard = { Self.showCard($0, client: client) }
+        doors.ask = { ChatCardEnv.ask($0, among: client.snapshot.mission.chiefAsks) }
     }
+
     /// The pane's height, for the dock's cap (view-local, moves by > 1 pt).
     @State private var paneHeight: Double = 0
     /// The ask ids already counted in `comm_ask_dock_shown`.
@@ -756,6 +786,8 @@ struct MissionChatPane: View {
     /// Tests: how many times the pane's body ran (`CommChatRedrawTests`).
     /// Debug builds only; a release panel counts nothing.
     @MainActor static var bodyEvaluations = 0
+    /// Tests: how many message rows ran their body.
+    @MainActor static var rowsDrawn = 0
     #endif
 
     var body: some View {
@@ -764,6 +796,7 @@ struct MissionChatPane: View {
         #endif
         let bubbles = self.bubbles
         let echoes = self.echoes
+        let _ = giveDoors()
         VStack(spacing: 0) {
             status(bubbles, echoes)
             if log.loaded {
@@ -806,6 +839,9 @@ struct MissionChatPane: View {
             jumper.cancel()
             // They hold this view, and so what they hang on: let it go.
             reader.jump = nil
+            reader.settled = nil
+            keeper.cameToRest = nil
+            reader.dropLook()
             selection.rows = { _ in [] }
             selection.act = { _, _ in }
             onInputFocus(false)
@@ -974,9 +1010,7 @@ struct MissionChatPane: View {
                 CommChatStack {
                     // The card's request stands first, before a word is read:
                     // it is there while the conversation still loads.
-                    if let request = facts.facts.request,
-                       CommChat.firstShown(bubbles: bubbles, shown: shown,
-                                           heldFrom: reader.heldFrom) == 0 {
+                    if let request = facts.facts.request, first(bubbles) == 0 {
                         CardRequestBlock(request: request)
                     }
                     switch MessageFieldDesk.showing(loaded: log.loaded, linkDown: log.linkDown,
@@ -997,13 +1031,12 @@ struct MissionChatPane: View {
                     // Only the newest bubbles are drawn, and none until the
                     // first read has landed: the chat opens on its newest
                     // message instead of scrolling down through each page.
-                    let start = CommChat.firstShown(bubbles: bubbles, shown: shown,
-                                                    heldFrom: reader.heldFrom)
+                    let start = first(bubbles)
                     let opening = CommChat.openingId(bubbles, request: facts.facts.request)
                     let _ = reader.drew(from: bubbles.indices.contains(start) ? bubbles[start].id : nil)
                     let edgedId = CommChat.edged(bubbles, baseline: log.baseline)
                     if log.loaded, start > 0 {
-                        earlierButton(hidden: start) { showEarlier(bubbles, proxy) }
+                        earlierButton(hidden: start) { loadMore(bubbles, proxy) }
                     } else if log.loaded, !bubbles.isEmpty, facts.facts.request == nil {
                         Text(MessageFieldDesk.startWords)
                             .lookFont(.detail)
@@ -1024,17 +1057,23 @@ struct MissionChatPane: View {
                                                  uniquingKeysWith: { _, newer in newer })
                         // A helper still at work keeps the exchange open.
                         let open = CommChat.exchangeOpen(running: running, helpers: helpers.count)
+                        let shared = rowShared(bubbles)
                         ForEach(Array(bubbles[start...].enumerated()), id: \.element.id) { offset, bubble in
                             if CommChat.startsDay(bubbles, at: start + offset) {
                                 CommDayDivider(label: CommChat.dayLabel(bubble.ts, now: now))
                             }
-                            bubbleView(CommChat.folded(bubble, opening: opening),
-                                       opens: CommChat.opensRun(bubbles, at: start + offset,
-                                                                firstShown: start),
-                                       edgedId: edgedId,
-                                       runEnd: bubble.role == .agent
-                                           ? runEnd(bubbles, at: start + offset) : nil,
-                                       current: start + offset > lastAsk)
+                            ChatRow(facts: rowFacts(
+                                        CommChat.folded(bubble, opening: opening),
+                                        opens: CommChat.opensRun(bubbles, at: start + offset,
+                                                                 firstShown: start),
+                                        edgedId: edgedId,
+                                        runEnd: bubble.role == .agent
+                                            ? runEnd(bubbles, at: start + offset) : nil,
+                                        current: start + offset > lastAsk,
+                                        bubbles: bubbles, shared: shared),
+                                    doors: doors, client: client, hover: hover,
+                                    copied: copied, selection: selection)
+                            .equatable()
                             .background(bubble.role == .person || bubble.role == .agent
                                 ? AnyView(CommRangeMark(id: bubble.id, selection: selection))
                                 : AnyView(EmptyView()))
@@ -1098,13 +1137,6 @@ struct MissionChatPane: View {
                 .background(CommPlaceProbe(keeper: keeper))
             }
             .defaultScrollAnchor(.bottom)
-            // Scrolling up to the top loads the earlier messages (macOS 15
-            // and later); *Show earlier* stays the way before that.
-            .modifier(CommLoadsAtTop(hidden: log.loaded
-                                         && CommChat.firstShown(bubbles: bubbles, shown: shown,
-                                                                heldFrom: reader.heldFrom) > 0) {
-                showEarlier(bubbles, proxy)
-            })
             // Content growing under a reader at the bottom — an answer
             // revealing itself a dozen times a second — is followed at once:
             // an eased scroll restarted every 83 ms never finished and fought
@@ -1130,6 +1162,10 @@ struct MissionChatPane: View {
                     }
                 }
                 reader.jump = { via in jump(proxy, via: via) }
+                reader.settled = { foldBack() }
+                keeper.cameToRest = { [weak reader] in
+                    if reader?.atBottom == true { reader?.lookLater() }
+                }
             }
             // The first read landing jumps straight to the newest message,
             // never an animated scroll down the history.
@@ -1141,8 +1177,11 @@ struct MissionChatPane: View {
                 // the old conversation and must not light or copy the new one.
                 selection.reset()
                 bindSelection()
-                shown = CommChat.shownAtFirst
+                shown = nil
                 received = []
+                reader.pages = 0
+                reader.dropLook()
+                keeper.strayed = false
                 jumper.cancel()
                 keeper.release()
                 reader.reached()
@@ -1150,6 +1189,7 @@ struct MissionChatPane: View {
             }
             .onChange(of: bubbles.last?.lastSeq) { old, new in
                 guard new != old, log.loaded else { return }
+                if reader.atBottom { reader.lookLater() }
                 if old == nil {
                     proxy.scrollTo(Self.foot, anchor: .bottom)
                 } else if reader.jumping {
@@ -1307,188 +1347,9 @@ struct MissionChatPane: View {
         .accessibilityLabel("\(phrase.label). \(phrase.about)")
     }
 
-    /// The Claude app's shape: the person's words in a soft bubble on the
-    /// right; the agent's as plain text across the column, a little apart
-    /// where a run of its turns begins (`CommChat.opensRun`).
-    @ViewBuilder
-    private func bubbleView(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
-                            runEnd: (id: Int, markdown: String?)? = nil,
-                            current: Bool = false) -> some View {
-        switch bubble.role {
-        case .person where bubble.shape != nil:
-            cardView(bubble, shape: bubble.shape!)
-        case .person where bubble.fold != nil:
-            foldRow(bubble, fold: bubble.fold!)
-        case .person:
-            personView(bubble)
-        case .agent:
-            if let stub = CommAskStub.line(bubble.text,
-                                           open: (permissions.isEmpty ? questions : []).map(\.text))
-                .map({ CommChat.named($0, names: bubble.names, titles: titles(for: bubble.names)) }) {
-                // The open question's words are in the dock; the transcript
-                // keeps one line (21 Dec 2026: it was drawn in full twice).
-                Label(stub, systemImage: "arrow.down")
-                    .lookFont(.detail)
-                    .foregroundStyle(Look.muted)
-                    .labelStyle(.titleAndIcon)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                .padding(.top, opens ? 8 : 0)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(name): \(stub)")
-            } else {
-            VStack(alignment: .leading, spacing: 4) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let shape = bubble.shape {
-                        // The card keeps the reply's own wrapper; a report's
-                        // words are drawn below it as any reply's are.
-                        cardView(bubble, shape: shape, prose: shape.kind == .report
-                            ? AnyView(agentProse(bubble, edgedId: edgedId, current: current))
-                            : nil)
-                    } else if received.contains(bubble.id) {
-                        receivedWords(bubble)
-                    } else {
-                        agentProse(bubble, edgedId: edgedId, current: current)
-                    }
-                }
-                .modifier(CommSpoken(label: "\(name): \(CommChat.named(bubble.text, names: bubble.names, titles: titles(for: bubble.names), full: true))",
-                                     combine: bubble.shape == nil))
-                .modifier(messageActions(bubble))
-                if !bubble.files.isEmpty {
-                    CommSentFiles(files: bubble.files)
-                }
-                // Outside `measuredOnce` and the combined element: the copy
-                // is found after the words were measured.
-                PageCopyRow(text: bubble.text, root: row?.0.cwd ?? "",
-                            place: .chat, client: client)
-                if let run = runEnd, let markdown = run.markdown {
-                    CommCopyRow(endId: run.id, ts: bubble.ts, markdown: markdown, hover: hover,
-                                copied: copied)
-                }
-            }
-            .padding(.top, opens ? 8 : 0)
-            .onHover { inside in
-                if let run = runEnd { hover.set(run.id, row: bubble.id, inside: inside) }
-            }
-            }
-        case .steps:
-            // Left out of the chat (`CommChat.chatBubbles`).
-            EmptyView()
-        case .note:
-            Text(bubble.text)
-                .lookFont(.detail)
-                .foregroundStyle(Look.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    private func messageActions(_ bubble: CommChat.Bubble) -> ChatMessageActions {
-        ChatMessageActions(rows: ChatMenuRow.rows(quotes: handle.drop != nil,
-                                                  received: received.contains(bubble.id))) {
-            choose($0, bubble.id)
-        }
-    }
-
-    /// A message exactly as Dark Army got it: no markdown, no names for codes.
-    private func receivedWords(_ bubble: CommChat.Bubble) -> some View {
-        ChatProseView(source: bubble.text, base: 12, plain: true,
-                      messageId: bubble.id, selection: selection)
-            .equatable()
-            .foregroundStyle(Look.muted)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
-                .fill(Look.raised))
-    }
-
-    private var personShape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16,
-                               bottomTrailingRadius: 5, topTrailingRadius: 16, style: .continuous)
-    }
-
-    /// A reply's own words, with everything a reply carries.
-    private func agentProse(_ bubble: CommChat.Bubble, edgedId: Int?,
-                            current: Bool) -> some View {
-        ChatProseView(source: bubble.text, base: 13, messageId: bubble.id,
-                      selection: selection, onCopyCode: {
-            PanelAnalytics.track("comm_copy_pressed", ["surface": "mac", "what": "code"])
-        }, onOpenBanner: { live in
-            PanelAnalytics.track("comm_banner_opened",
-                                 ["surface": "mac", "state": "\(live)"])
-        }, names: bubble.names, titles: titles(for: bubble.names),
-           onOpenCard: { openName($0, kind: "message") }).equatable()
-            .environment(\.agentBannerHelpers,
-                         current ? helpers.map(\.kind) : [])
-            .measuredOnce(ChatProse.measureKey(bubble.text, bubble.names,
-                                               titles(for: bubble.names)))
-            .modifier(CommArrival(
-                arrived: CommChat.animates(bubble, baseline: log.baseline)
-                    ? log.arrived[bubble.id] : nil,
-                edged: bubble.id == edgedId))
-        .foregroundStyle(Theme.text)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// A turn the page read as one of the card kinds (`ChatCardView.swift`).
-    private func cardView(_ bubble: CommChat.Bubble, shape: CommChat.Shape,
-                          prose: AnyView? = nil) -> some View {
-        ChatCardView(
-            bubble: bubble, shape: shape,
-            env: ChatCardEnv(
-                session: session,
-                speaker: row.flatMap { $0.0.nickname.isEmpty ? nil : $0.0.nickname } ?? name,
-                entries: ChatCardEnv.entries(for: shape,
-                                             all: ChatCardEnv.entries(facts.facts.asks),
-                                             after: bubble.id, in: bubbles),
-                selection: selection,
-                openCard: { [client] id in Self.showCard(id, client: client) },
-                ask: { [client] id in
-                    ChatCardEnv.ask(id, among: client.snapshot.mission.chiefAsks)
-                },
-                names: bubble.names,
-                titles: titles(for: bubble.names),
-                columns: Dictionary(client.snapshot.board.cards.map { ($0.id, $0.column) },
-                                    uniquingKeysWith: { first, _ in first }),
-                work: log.work,
-                newestWork: CommChat.newestWork(in: bubbles),
-                linkDown: log.linkDown,
-                visible: visible,
-                openSession: { id in
-                    NotificationCenter.default.post(name: .panelShowSession, object: id)
-                },
-                openBoard: {
-                    NotificationCenter.default.post(name: .panelOpenBoard, object: nil)
-                },
-                held: ChatCardEnv.entries(for: shape,
-                                          all: ChatCardEnv.heldEntries(facts.facts.held),
-                                          after: bubble.id, in: bubbles)),
-            open: unfolded.contains(bubble.id),
-            toggleOpen: {
-                if unfolded.contains(bubble.id) {
-                    unfolded.remove(bubble.id)
-                } else {
-                    unfolded.insert(bubble.id)
-                    if let fold = bubble.fold {
-                        PanelAnalytics.track("comm_fold_expanded",
-                                             ["surface": "mac", "kind": fold.kind.rawValue])
-                    }
-                }
-            },
-            prose: prose,
-            raw: received.contains(bubble.id),
-            toggleRaw: { choose(.received, bubble.id) })
-        .contextMenu {
-            ForEach(selection.rows(bubble.id), id: \.self) { row in
-                Button(row.title) { choose(row, bubble.id) }
-            }
-        }
-    }
-
     /// The panel's own title for each card the names point at.
-    private func titles(for names: [CommChat.NameRef]) -> [String: String] {
+    private static func titles(for names: [CommChat.NameRef],
+                               client: DaemonClient) -> [String: String] {
         guard !names.isEmpty else { return [:] }
         let ids = Set(names.map(\.id))
         var out: [String: String] = [:]
@@ -1498,126 +1359,13 @@ struct MissionChatPane: View {
         return out
     }
 
+    private func titles(for names: [CommChat.NameRef]) -> [String: String] {
+        Self.titles(for: names, client: client)
+    }
+
     private static func showCard(_ id: String, client: DaemonClient) {
         guard let card = client.snapshot.board.cards.first(where: { $0.id == id }) else { return }
         NotificationCenter.default.post(name: .panelShowCard, object: card)
-    }
-
-    /// A press on a card's name inside the words.
-    private func openName(_ id: String, kind: String) {
-        guard client.snapshot.board.cards.contains(where: { $0.id == id }) else { return }
-        PanelAnalytics.track("comm_card_action",
-                             ["surface": "mac", "kind": kind, "action": "open_name"])
-        Self.showCard(id, client: client)
-    }
-
-    /// A line Dark Army typed itself, folded to one quiet row (21 Dec 2026).
-    /// Pressing it shows the words verbatim beneath, pressing again folds it.
-    @ViewBuilder
-    private func foldRow(_ bubble: CommChat.Bubble, fold: CommChat.Fold) -> some View {
-        let open = unfolded.contains(bubble.id)
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                if open {
-                    unfolded.remove(bubble.id)
-                } else {
-                    unfolded.insert(bubble.id)
-                    PanelAnalytics.track("comm_fold_expanded",
-                                         ["surface": "mac", "kind": fold.kind.rawValue])
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: open ? "chevron.down" : "chevron.right")
-                        .lookFont(.fine, .semibold)
-                    Text(CommChat.foldLine(fold))
-                        .lookFont(.detail)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(Look.muted)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .clickable()
-            .accessibilityLabel("\(CommChat.foldLabel(fold.kind)), from Dark Army, "
-                                + (open ? "open" : "folded"))
-            if open {
-                // Verbatim, never markdown: a briefing's marks are not bullets.
-                // One selectable run, like every message (`ChatProse.swift`).
-                ChatProseView(source: bubble.text, base: 12, plain: true,
-                              messageId: bubble.id, selection: selection,
-                              names: bubble.names, titles: titles(for: bubble.names),
-                              onOpenCard: { openName($0, kind: "message") })
-                    .equatable()
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    /// The person's message: the pictures they sent above only the words
-    /// they typed (`SentPictures`). Everything that compares or sends keeps
-    /// the message as it was.
-    @ViewBuilder
-    private func personView(_ bubble: CommChat.Bubble) -> some View {
-        let label = CommRules.chipLabel(for: bubble.text)
-        let sent = label == nil ? CommSentMemo.split(bubble.text)
-            : SentPictures.Split(words: bubble.text, pictures: [])
-        // Pictures pasted into the message (`conversation.pasted_pictures`)
-        // and the ones named in its words.
-        let files = CommSentFiles.merged(bubble.files, sent.pictures)
-        let spoken = CommChat.named(sent.words, names: bubble.names,
-                                    titles: titles(for: bubble.names), full: true)
-        VStack(alignment: .trailing, spacing: 6) {
-            if !files.isEmpty {
-                CommSentFiles(files: files, alignment: .trailing,
-                              guarded: Set(sent.pictures), from: "person")
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(sent.words.isEmpty
-                        ? SentPictures.spoken(pictures: files.count, words: "") : "")
-            }
-            if received.contains(bubble.id) {
-                receivedWords(bubble).modifier(messageActions(bubble))
-            } else if let label {
-                // One of the Chief Agent's buttons: the chat shows its name,
-                // the full words went to him (`CommRules.chipLabel`).
-                ChatShare(most: CommChatLook.personShare) {
-                    Text(label)
-                        .lookFont(.body, .semibold)
-                        .foregroundStyle(Look.accent)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(personShape.fill(Look.accentSoft))
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("You pressed \(label)")
-                .modifier(messageActions(bubble))
-            } else if !sent.words.isEmpty {
-                ChatShare(most: CommChatLook.personShare) {
-                    ChatProseView(source: sent.words, base: 13, plain: true,
-                                  messageId: bubble.id, selection: selection,
-                                  names: bubble.names, titles: titles(for: bubble.names),
-                                  onOpenCard: { openName($0, kind: "message") }, hugs: true)
-                        .equatable()
-                        .measuredOnce("hugs|" + ChatProse.measureKey(sent.words, bubble.names,
-                                                                     titles(for: bubble.names)))
-                        .foregroundStyle(Look.text)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .background(personShape.fill(Look.accentSoft))
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(files.isEmpty ? "You: \(spoken)"
-                    : SentPictures.spoken(pictures: files.count, words: spoken))
-                .modifier(messageActions(bubble))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .overlay(alignment: .bottomLeading) {
-            CommSentRow(id: bubble.id, ts: bubble.ts, words: spoken, hover: hover, copied: copied)
-        }
-        .onHover { hover.set(bubble.id, row: bubble.id, inside: $0) }
     }
 
     private func echoView(_ echo: CommChat.Echo) -> some View {
@@ -1641,7 +1389,7 @@ struct MissionChatPane: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, pressed == nil ? 14 : 10)
                         .padding(.vertical, pressed == nil ? 9 : 6)
-                        .background(personShape.fill(Look.accentSoft))
+                        .background(ChatRow.personShape.fill(Look.accentSoft))
                 }
                 Text(echo.taken ? CommChat.takenMark : CommChat.sendingMark)
                     .lookFont(.fine)
@@ -1655,12 +1403,28 @@ struct MissionChatPane: View {
         .accessibilityElement(children: sent.pictures.isEmpty ? .combine : .contain)
     }
 
+    /// The index of the first drawn bubble.
+    private func first(_ bubbles: [CommChat.Bubble]) -> Int {
+        CommChat.firstShown(bubbles: bubbles, shown: shown ?? CommChat.firstWindow(bubbles),
+                            heldFrom: reader.heldFrom)
+    }
+
+    /// **Load more**: the reader is off the end from here on, and the press
+    /// is counted.
+    private func loadMore(_ bubbles: [CommChat.Bubble], _ proxy: ScrollViewProxy) {
+        keeper.noteStrayed()
+        reader.left()
+        reader.pages = min(20, reader.pages + 1)
+        PanelAnalytics.track("comm_earlier_pressed",
+                             ["surface": "mac", "page": reader.pages])
+        showEarlier(bubbles, proxy)
+    }
+
     /// Draws `CommChat.shownPerPress` more of the history, keeping the
     /// reader's place: the bubble that was on top stays on top, the earlier
-    /// ones above it. The button's press and the scroll to the top share it.
+    /// ones above it.
     private func showEarlier(_ bubbles: [CommChat.Bubble], _ proxy: ScrollViewProxy) {
-        let start = CommChat.firstShown(bubbles: bubbles, shown: shown,
-                                        heldFrom: reader.heldFrom)
+        let start = first(bubbles)
         guard start > 0 else { return }
         let keep = bubbles[start].id
         shown = bubbles.count - start + CommChat.shownPerPress
@@ -1673,6 +1437,85 @@ struct MissionChatPane: View {
         }
     }
 
+    /// The loaded pages fold away once the reader rests on the newest
+    /// message again; the chat stays at its end (`CommChat.foldsBack`).
+    private func foldBack() {
+        let busy = reader.jumping || keeper.moving || NSEvent.pressedMouseButtons != 0
+            || selection.range != nil || NSWorkspace.shared.isVoiceOverEnabled
+        guard CommChat.foldsBack(loaded: shown != nil, wentAway: keeper.strayed,
+                                 atBottom: reader.atBottom, gap: Double(keeper.gap),
+                                 busy: busy || keeper.hasMarkedWords) else { return }
+        shown = nil
+        reader.pages = 0
+        keeper.strayed = false
+        reader.snapToFoot?()
+    }
+
+    /// What every row's facts are read from, worked out once a pass.
+    private struct RowShared {
+        var titles: [String: String]
+        var columns: [String: String]
+        var questions: [String]
+        var helpers: [String]
+        var asks: [CommChat.QueueEntry]
+        var held: [CommChat.QueueEntry]
+        var newestWork: Int?
+        var speaker: String
+        var folder: String
+        var received: Set<Int>
+        var log: CommChatLog
+        var quotes: Bool
+        var visible: Bool
+    }
+
+    private func rowShared(_ bubbles: [CommChat.Bubble]) -> RowShared {
+        let cards = client.snapshot.board.cards
+        let nickname = row?.0.nickname ?? ""
+        return RowShared(
+            titles: Dictionary(cards.map { ($0.id, $0.title) },
+                               uniquingKeysWith: { _, newer in newer }),
+            columns: Dictionary(cards.map { ($0.id, $0.column) },
+                                uniquingKeysWith: { first, _ in first }),
+            questions: (permissions.isEmpty ? questions : []).map(\.text),
+            helpers: helpers.map(\.kind),
+            asks: ChatCardEnv.entries(facts.facts.asks),
+            held: ChatCardEnv.heldEntries(facts.facts.held),
+            newestWork: CommChat.newestWork(in: bubbles),
+            speaker: nickname.isEmpty ? name : nickname,
+            folder: row?.0.cwd ?? "",
+            received: received, log: log, quotes: handle.drop != nil, visible: visible)
+    }
+
+    /// Everything one message row draws, read on this pass.
+    private func rowFacts(_ bubble: CommChat.Bubble, opens: Bool, edgedId: Int?,
+                          runEnd: (id: Int, markdown: String?)?, current: Bool,
+                          bubbles: [CommChat.Bubble], shared: RowShared) -> ChatRowFacts {
+        var titles: [String: String] = [:]
+        for name in bubble.names { titles[name.id] = shared.titles[name.id] }
+        let stub = bubble.role == .agent && !shared.questions.isEmpty
+            ? CommAskStub.line(bubble.text, open: shared.questions)
+                .map { CommChat.named($0, names: bubble.names, titles: titles) }
+            : nil
+        let card = bubble.shape.map { shape in
+            ChatRowCard(
+                entries: ChatCardEnv.entries(for: shape, all: shared.asks,
+                                             after: bubble.id, in: bubbles),
+                held: ChatCardEnv.entries(for: shape, all: shared.held,
+                                          after: bubble.id, in: bubbles),
+                asks: facts.facts.asks, columns: shared.columns, work: shared.log.work,
+                newestWork: shared.newestWork, linkDown: shared.log.linkDown,
+                visible: shared.visible)
+        }
+        return ChatRowFacts(
+            bubble: bubble, opens: opens, edged: bubble.id == edgedId,
+            arrived: CommChat.animates(bubble, baseline: shared.log.baseline)
+                ? shared.log.arrived[bubble.id] : nil,
+            open: unfolded.contains(bubble.id), received: shared.received.contains(bubble.id),
+            session: session, name: name, speaker: shared.speaker, folder: shared.folder,
+            titles: titles, runEnd: runEnd?.id, runMarkdown: runEnd?.markdown, stub: stub,
+            helpers: current ? shared.helpers : [], quotes: shared.quotes, card: card)
+    }
+
     /// The id of the last bubble of the agent run `index` belongs to, and
     /// the run's raw markdown when `index` is that last bubble.
     private func runEnd(_ bubbles: [CommChat.Bubble], at index: Int) -> (id: Int, markdown: String?) {
@@ -1683,7 +1526,7 @@ struct MissionChatPane: View {
                     ? CommChat.runMarkdown(bubbles, endingAt: index) : nil)
     }
 
-    /// *Show earlier*: draws `CommChat.shownPerPress` more of the history.
+    /// **Load more**, above a chat holding older messages.
     private func earlierButton(hidden: Int, action: @escaping () -> Void) -> some View {
         LookVerbButton(verb: LookVerb(id: "earlier", title: CommChat.earlierLabel(hidden: hidden),
                                       role: .outlined, action: action), size: .small)
@@ -2053,8 +1896,32 @@ final class CommReader: ObservableObject {
         didSet {
             // Leaving the bottom holds the first drawn bubble; reaching it
             // lets go, and the next redraw trims above a reader at the foot.
-            if atBottom != oldValue { heldFrom = atBottom ? nil : drawnFirst }
+            if atBottom != oldValue {
+                heldFrom = atBottom ? nil : drawnFirst
+                if atBottom { lookLater() } else { dropLook() }
+            }
         }
+    }
+    /// Which **Load more** press this is since the first window.
+    var pages = 0
+    /// Asked once, a second after the reader came to rest or a message
+    /// arrived (the pane's `foldBack`).
+    var settled: (() -> Void)?
+    private var look: Task<Void, Never>?
+
+    func lookLater() {
+        guard look == nil else { return }
+        look = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.look = nil
+            self.settled?()
+        }
+    }
+
+    func dropLook() {
+        look?.cancel()
+        look = nil
     }
     @Published var unseen = 0
     /// The bubble the drawn window is held at, and the first one last drawn:
@@ -2114,7 +1981,7 @@ final class CommReader: ObservableObject {
 /// row (until 13 Dec 2026 one typed itself out) — held at the bottom, the scroll
 /// then lands past the end of the drawn content and the chat goes dark until
 /// the reader scrolls (6 Dec 2026). The macOS 14 branch still carries that
-/// risk; at most `shownAtFirst` bubbles plus each *Show earlier* page are
+/// risk; at most `shownAtFirst` bubbles plus each *Load more* page are
 /// drawn, so eager layout stays cheap on 15.
 /// A settled message's size, measured once per proposal (6 Dec 2026). The
 /// chat's stack is eager on macOS 15, so any re-layout anywhere in it — a new
@@ -2226,19 +2093,5 @@ extension MissionChatPane: Equatable {
             && l.answers == r.answers
             && l.showsAskDock == r.showsAskDock
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
-    }
-}
-
-/// A plain reply reads as one element; a card keeps each of its buttons.
-private struct CommSpoken: ViewModifier {
-    let label: String
-    let combine: Bool
-
-    func body(content: Content) -> some View {
-        if combine {
-            content.accessibilityElement(children: .combine).accessibilityLabel(label)
-        } else {
-            content
-        }
     }
 }

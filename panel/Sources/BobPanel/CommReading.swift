@@ -2,8 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Reading and history in the chat (13 Dec 2026, `docs/comm-composer.md`):
-/// the copy row under an agent run, the day dividers, the clipboard and the
-/// earlier-messages load at the top. The rules (`CommChat.endsRun`,
+/// the copy row under an agent run, the day dividers and the clipboard. The rules (`CommChat.endsRun`,
 /// `runMarkdown`, `plainText`, `startsDay`, `dayLabel`) are the shared,
 /// byte-pinned ones in `CommChat.swift`; only the drawing is here.
 
@@ -201,30 +200,5 @@ struct CommDayDivider: View {
 
     private var line: some View {
         Rectangle().fill(Look.line).frame(height: 1).accessibilityHidden(true)
-    }
-}
-
-/// Earlier messages load themselves when the reader scrolls up to the top
-/// (macOS 15, which reports the scroll offset); before 15 and wherever the
-/// offset is not reported, *Show earlier* stays the way. It fires on the
-/// move *to* the top, never for a chat that simply starts there.
-struct CommLoadsAtTop: ViewModifier {
-    let hidden: Bool
-    let load: () -> Void
-
-    /// Within this many points of the top counts as at the top.
-    static let slack: CGFloat = 24
-
-    func body(content: Content) -> some View {
-        if #available(macOS 15, *) {
-            content.onScrollGeometryChange(for: Bool.self) { g in
-                g.contentSize.height > g.containerSize.height
-                    && g.contentOffset.y <= Self.slack
-            } action: { was, now in
-                if now, !was, hidden { load() }
-            }
-        } else {
-            content
-        }
     }
 }
