@@ -28,6 +28,8 @@ enum SettingsAsks {
         /// Enrolled root to label.
         var projects: [String: String] = [:]
         var installedPacks: Set<String> = []
+        /// The kinds the daemon offers, for naming a mix.
+        var packProfiles: [(id: String, label: String)] = []
         /// Account id to label.
         var accounts: [String: String] = [:]
         var scratch: ScratchSpaceReport?
@@ -54,22 +56,12 @@ enum SettingsAsks {
 
     /// What an install really does (`pack_install`,
     /// `enrollment.commit_new_files`).
-    static let packInstallDetail = "Adds about 180 to 200 files: agent "
+    static let packInstallDetail = "Adds about 180 to 220 files: agent "
         + "instructions, skills and checks; the iOS and web packs also add "
         + "GitHub workflows that build and deploy. New files are committed to "
         + "the current branch. Files of yours are kept: Dark Army only adds "
         + "its own section to CLAUDE.md and AGENTS.md and its entries to "
         + ".claude/settings.json, and leaves those for you to commit."
-
-    private static func packKind(_ profile: String) -> String {
-        switch profile {
-        case "web": return "a web app"
-        case "ios": return "an iOS app"
-        case "mac": return "a Mac app"
-        case "both": return "a web and iOS app"
-        default: return "a \(profile) app"
-        }
-    }
 
     /// The question for `action` on the row `rowId`, or nil where there is
     /// none to ask: the action never asks, or what it names has gone.
@@ -97,8 +89,11 @@ enum SettingsAsks {
             return make("unenrol", "Un-enrol \(label)?", unenrolDetail, "Un-enrol")
         case .installPack(let root, let profile):
             guard let label = facts.projects[root] else { return nil }
+            let words = SettingsMenuModel.packWords(
+                profile.split(separator: "+").map(String.init),
+                profiles: facts.packProfiles)
             return make("install_pack",
-                        "Install the agent pack for \(packKind(profile)) in \(label)?",
+                        "Install the agent pack for \(words) in \(label)?",
                         packInstallDetail, "Install", "Not now")
         case .stopPackSync(let root):
             guard let label = facts.projects[root], facts.installedPacks.contains(root)

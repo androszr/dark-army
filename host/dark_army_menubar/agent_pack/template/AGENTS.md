@@ -48,7 +48,7 @@ it is itself a request for a planning interview, so its questions are not
 
 The gates are the rows of the **Identity table** in `docs/context.md`. All of
 them pass before any handoff, in the order the table lists them. No agent
-brief names a gate command; they all read the table.
+brief names a gate command; they all read the table.{{KIND_ROWS}}
 
 ## Tests
 

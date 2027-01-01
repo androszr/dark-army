@@ -208,7 +208,8 @@ After 0.14.0, planning and building work in any git project without the agent
 pack; the pack adds this project's own review and goals.
 
 **For a bigger goal,** type `/goal` in an agent's session. The command comes
-with the agent pack (Settings → **Projects** → *Install agent pack*). It asks
+with the agent pack (Settings → **Projects** → your project: tick each kind of
+app it is, then *Install*). It asks
 what done means, the deadline and a budget, and files a goal card. Your Start on that card
 lets a pilot plan, start and merge its small steps, one at a time, inside those
 limits. The **Autopilot** page shows how far it is.

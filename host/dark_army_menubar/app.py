@@ -1368,6 +1368,17 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         pack_install.set_kept_reporter(
             lambda count: self._daemon.analytics().track(
                 "agent_pack_files_kept", {"count": count}))
+        # An install press or a Lead's new project finished; kinds are
+        # counted, never named.
+        def installed(profile, outcome):
+            ids = pack_render.profile_ids(profile)
+            shipped = ("web", "ios", "mac")
+            props = {"outcome": outcome, "kinds": len(ids),
+                     "own": sum(1 for kind in ids if kind not in shipped)}
+            props.update({kind: kind in ids for kind in shipped})
+            self._daemon.analytics().track("agent_pack_installed", props)
+
+        pack_install.set_install_reporter(installed)
         # Restore the persisted mute state — the daemon defaults to on.
         self._daemon.notification_sound_enabled = bool(
             self._settings["notification_sound"]
@@ -4484,8 +4495,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             )
 
     def _pack_profile_rows(self) -> list:
-        """Rows for the panel's Install agent pack submenu. Never raises:
-        a bad folder of the person's own leaves the three built-ins."""
+        """The kinds the panel offers as tick boxes. Never raises: with no
+        rows the panel falls back to the shipped kinds."""
         source = getattr(self, "_pack_root", None)
         if source is None:
             return []
@@ -4516,6 +4527,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             logger.info("ignoring an agent pack install with no project or "
                         "an unknown profile")
             return
+        profile = pack_render.profile_id(pack_render.profile_ids(profile))
         if root in self._pack_installing:
             return
         self._pack_installing.add(root)
@@ -5654,12 +5666,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     worker=pack_render.ships_shunt()),
                 "agent_pack": {
                     "available": getattr(self, "_pack_root", None) is not None,
-                    "projects": pack_ledger.published(),
+                    "projects": [
+                        {**row, "kinds": pack_render.profile_ids(row["profile"])}
+                        for row in pack_ledger.published()],
                     "installing": sorted(getattr(self, "_pack_installing", ())),
                     "self_root": getattr(self, "_pack_self_root", "") or "",
                     "self_roots": list(
                         getattr(self, "_pack_self_roots", []) or []),
-                    # The Install submenu's rows: the built-ins plus every
+                    # The kinds to tick: the built-ins plus every
                     # profile folder, the person's own included. Cached in
                     # the renderer until a profile.json changes.
                     "profiles": self._pack_profile_rows(),

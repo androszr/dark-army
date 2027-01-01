@@ -11,12 +11,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
 
-from dark_army_daemon import enrollment
-from dark_army_menubar import pack_install, pack_render
+from dark_army_daemon import enrollment, review_run
+from dark_army_menubar import pack_install, pack_ledger, pack_render
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -90,17 +91,24 @@ def test_the_web_profile_keeps_its_own_security_reviewer():
 # --- 2. profiles are folders, the person's own included ------------------
 
 def test_valid_profile_id_touches_nothing_and_refuses_paths():
-    for good in ("web", "ios", "both", "python-cli", "web-next-vercel"):
+    for good in ("web", "ios", "both", "python-cli", "web-next-vercel",
+                 "web+mac"):
         assert pack_render.valid_profile_id(good)
-    for bad in ("", "a", "../x", "Web", "x/y", "-x", "a" * 41, None):
-        assert not pack_render.valid_profile_id(bad)
+    for bad in ("", "a", "../x", "Web", "x/y", "-x", "a" * 41, None, "web+",
+                "web+../x", "+".join("k%d" % n for n in range(9))):
+        assert not pack_render.valid_profile_id(bad), bad
+    for typed, saved in (("ios+web", "both"), ("mac+web", "web+mac")):
+        assert pack_render.profile_id(pack_render.profile_ids(typed)) == saved
+    # An older build reads a saved mix with this pattern and leaves it alone.
+    assert not pack_render.PROFILE_ID_RE.match("web+mac")
 
 
 def test_a_one_line_profile_of_your_own_renders_with_defaults(tmp_path):
     mine = tmp_path / "mine"
     _profile(mine, "python-cli", {"summary": "A Python command-line tool."})
     listed = pack_render.available_profiles(user_dir=mine)
-    assert [row["id"] for row in listed][:3] == ["web", "ios", "both"]
+    assert [row["id"] for row in listed][:2] == ["web", "ios"]
+    assert "both" not in [row["id"] for row in listed]
     row = next(r for r in listed if r["id"] == "python-cli")
     assert row == {"id": "python-cli", "label": "python-cli",
                    "summary": "A Python command-line tool.", "origin": "yours"}
@@ -284,10 +292,49 @@ def test_a_profile_switch_drops_the_briefs_it_no_longer_ships(project):
     ok, detail, _ = pack_install.install_pack(folder, "ios", "xx", "app")
     assert ok, detail
     assert (root / ".claude/leads/pocket.md").is_file()
-    ok, detail, _ = pack_install.install_pack(folder, "web", "xx", "app")
+    page = root / "docs/context.md"
+    filled = page.read_text(encoding="utf-8").replace(
+        pack_render.END_MARK, "Our own notes.\n" + pack_render.END_MARK)
+    page.write_text(filled, encoding="utf-8")
+    ok, detail, _ = pack_install.install_pack(folder, "web+mac", "xx", "app")
     assert ok, detail
     assert not (root / ".claude/leads/pocket.md").exists()
     assert (root / ".claude/leads/ledger.md").is_file()
+    assert page.read_text(encoding="utf-8") == filled
+    agents = root / "AGENTS.md"
+    assert "app_test_gate" in agents.read_text(encoding="utf-8")
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    pack_install.resync_all()
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+    ok, detail, _ = pack_install.install_pack(folder, "web", "xx", "app")
+    assert ok, detail
+    assert "Each kind's checks" not in agents.read_text(encoding="utf-8")
+
+
+def test_a_joined_lead_goes_with_its_mix_unless_somebody_edited_it(project):
+    root, folder, mine = project
+    for name, areas in (("crab", ["ledger", "gate"]), ("newt", ["ledger"])):
+        home = _profile(mine, name, {"areas": areas})
+        (home / "leads").mkdir()
+        for lead in ("ledger", "gate"):
+            (home / "leads" / f"{lead}.md").write_text(
+                f"{name} {lead}\n", encoding="utf-8")
+    _profile(mine, "plain", {"areas": []})
+    ledger = root / ".claude/leads/ledger.md"
+    for edited in (False, True):
+        ok, detail, _ = pack_install.install_pack(
+            folder, "crab+newt", "xx", "app")
+        assert ok, detail
+        text = ledger.read_text(encoding="utf-8")
+        assert "crab ledger" in text and "newt ledger" in text
+        # Only the kind whose areas ship a lead has a say in it.
+        assert (root / ".claude/leads/gate.md").read_text(
+            encoding="utf-8") == "crab gate\n"
+        if edited:
+            ledger.write_text(text + "Ours.\n", encoding="utf-8")
+        ok, detail, _ = pack_install.install_pack(folder, "plain", "xx", "app")
+        assert ok, detail
+        assert ledger.exists() is edited
 
 
 def test_a_linked_leads_folder_is_never_pruned(project, tmp_path):
@@ -339,12 +386,166 @@ def test_a_malformed_after_step_is_a_render_error():
         pack_render.normalise_profile({"after_steps": "commit"}, "bad")
 
 
-def test_after_steps_for_a_both_install_merges_without_repeating_an_id():
-    steps = pack_render.after_steps_for("both")
+# --- a mix of kinds: joined, never replaced ----------------------------------
+
+_GATE_ROW = re.compile(r"^\| `([a-z_]+_gate)` \| `(.*)` \|$", re.M)
+_REVIEWER_ROW = re.compile(r"^\| `(xx-[a-z-]+reviewer)` \| `.*` \|$", re.M)
+
+
+def _crab(mine: Path) -> None:
+    """A made-up kind whose test command clashes with Web's by name and whose
+    allow row is one the template denies."""
+    denied = json.loads(pack_render.render("web", "xx", "app")[
+        ".claude/settings.json"])["permissions"]["deny"][0]
+    home = _profile(mine, "crab", {
+        "gates": [["test_gate", "crab test"]],
+        "settings_allow": [denied],
+        "after_steps": [["test", "Test", "run crab test"],
+                        ["commit", "Commit", "make one commit"],
+                        ["push", "Push", "git push to the upstream branch"]]})
+    (home / "gitignore.txt").write_text("crab-junk/\n", encoding="utf-8")
+
+
+def _permissions(mapping, key):
+    return json.loads(mapping[".claude/settings.json"])["permissions"][key]
+
+
+def _hows(profile, mine):
+    return [s["how"] for s in review_run.steps_for(
+        own=False, has_upstream=True,
+        after_steps=pack_render.after_steps_for(profile, user_dir=mine))]
+
+
+@pytest.mark.parametrize("mix", ["web+mac", "both", "web+ios+mac+crab"])
+def test_a_mix_loses_nothing_of_either_kind(tmp_path, mix):
+    mine = tmp_path / "mine"
+    _crab(mine)
+    joined = pack_render.render(mix, "xx", "app", user_dir=mine)
+    kinds = pack_render.profile_ids(mix)
+    assert joined == pack_render.render(
+        "+".join(reversed(kinds)), "xx", "app", user_dir=mine)
+    for kind in kinds:
+        alone = pack_render.render(kind, "xx", "app", user_dir=mine)
+        loaded = pack_render.load_profile(kind, pack_render.vendor_dir(), mine)
+        assert set(alone) <= set(joined)
+        assert _permissions(alone, "deny") == _permissions(joined, "deny")
+        assert set(_permissions(alone, "allow")) <= set(
+            _permissions(joined, "allow"))
+        assert set(pack_render.gitignore_lines(kind, user_dir=mine)) <= set(
+            pack_render.gitignore_lines(mix, user_dir=mine))
+        page = joined["docs/context.md"].decode()
+        for _name, command in _GATE_ROW.findall(
+                alone["docs/context.md"].decode()):
+            assert f"| `{command}` |" in page, (kind, command)
+        for row in _REVIEWER_ROW.finditer(alone["docs/context.md"].decode()):
+            assert row.group(0) in page, (kind, row.group(0))
+        for how in _hows(kind, mine):
+            assert any(how in other for other in _hows(mix, mine)), (kind, how)
+        main = loaded["primary_reviewer"].replace("{{P}}", "xx")
+        assert main in joined[".claude/review.md"].decode()
+        assert loaded["src_dir"] in page
+        for key, data in alone.items():
+            if not key.endswith(".md"):
+                continue
+            text = data.decode()
+            if "/agents/" in key:
+                text = pack_render._FRONTMATTER.sub("", text, count=1)
+            have = set(joined[key].decode().splitlines())
+            for line in text.splitlines():
+                if (not line.strip() or line.startswith(
+                        ("#", "reviewer_agent:", "| `src_dir` |"))
+                        or _GATE_ROW.match(line)
+                        or (loaded["src_dir"] and loaded["src_dir"] in line)):
+                    continue
+                assert line in have, (kind, key, line)
+
+
+def test_a_clash_that_cannot_be_joined_writes_nothing(project):
+    root, folder, mine = project
+    for name in ("crab", "newt"):
+        home = _profile(mine, name, {})
+        (home / "scripts").mkdir()
+        (home / "scripts" / "check.py").write_text(
+            f"print({name!r})\n", encoding="utf-8")
+    told = []
+    pack_install.set_install_reporter(lambda *a: told.append(a))
+    try:
+        ok, detail, _ = pack_install.install_pack(
+            folder, "newt+crab", "xx", "app")
+    finally:
+        pack_install.set_install_reporter(None)
+    assert not ok
+    for word in ("scripts/check.py", "crab", "newt"):
+        assert word in detail
+    assert list(root.iterdir()) == []
+    assert pack_ledger.entry(folder) is None
+    assert told == [("crab+newt", "clash")]
+    # Installed while the two agreed; one is edited since. The next launch
+    # keeps every file and says why.
+    same = (mine / "crab/scripts/check.py").read_bytes()
+    (mine / "newt/scripts/check.py").write_bytes(same)
+    ok, detail, _ = pack_install.install_pack(folder, "newt+crab", "xx", "app")
+    assert ok, detail
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    (mine / "newt/scripts/check.py").write_text("print(2)\n", encoding="utf-8")
+    pack_install.resync_all()
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+    row = pack_ledger.entry(folder)
+    assert "scripts/check.py is different" in row["last_result"]
+    assert row["profile"] == "crab+newt"
+    # A brief is joined only when both parts grant and deny the same tools.
+    def brief(*lines):
+        front = "".join(f"{line}\n" for line in ("name: x",) + lines)
+        return f"---\n{front}---\nBody {len(front)} {lines}\n".encode()
+
+    def join(one, two):
+        return pack_render._join_parts(
+            ".claude/agents/x.md",
+            [(one, ["A"], False), (two, ["B"], False)], "xx")
+
+    listed = ("tools:", "- Read")
+    for one, two in (
+            (brief(*listed), brief("tools:", "- Read", "- Write")),
+            (brief(*listed), brief(*listed, "color: red")),
+            (brief(), brief(*listed)),
+            (brief("tools: Read", "disallowedTools: Bash"),
+             brief("tools: Read")),
+            (brief("permissionMode: plan"), brief("permissionMode: default"))):
+        with pytest.raises(pack_render.PackClashError):
+            join(one, two)
+    assert b"# B" in join(brief("tools: Read"), brief("tools: Read", "a: b"))
+
+
+def test_a_mix_keeps_every_after_step_in_a_safe_order(tmp_path):
+    steps = pack_render.after_steps_for("web+mac")
     ids = [row[0] for row in steps]
     assert len(ids) == len(set(ids))
-    assert "testflight" in ids and "lint" in ids
-    assert pack_render.after_steps_for("no-such-profile") == []
+    labels = [row[1] for row in steps]
+    assert ids.count("push") == 1
+    assert labels.index("Test (Web)") < ids.index("push")
+    assert labels.index("Test (Mac app)") < ids.index("push")
+    assert "deploys" in steps[ids.index("push")][2]
+    # An id at its full length still gets one of its own: no endless search.
+    long_id = "s" * 24
+    for name in ("crab", "newt"):
+        _profile(tmp_path, name, {"after_steps": [[long_id, "Check", name]]})
+    ids = [row[0] for row in pack_render.after_steps_for(
+        "crab+newt", user_dir=tmp_path)]
+    assert len(set(ids)) == 2 and max(map(len, ids)) == 24
+    # A renamed test command changes where it is named, never a path pattern
+    # or a word of a real command.
+    for name in ("ant", "bee"):
+        _profile(tmp_path, name, {
+            "gates": [["test", f"{name} run"]],
+            "reviewers": [["{{P}}-security-reviewer", "test|auth"]],
+            "after_steps": [[f"{name}-check", "Check",
+                             "run the test command (`test`), not cargo test"]]})
+    hows = [row[2] for row in pack_render.after_steps_for(
+        "ant+bee", user_dir=tmp_path)]
+    assert hows[1] == "run the bee_test command (`bee_test`), not cargo test"
+    page = pack_render.render(
+        "ant+bee", "xx", "app", user_dir=tmp_path)["docs/context.md"].decode()
+    assert "`test|auth`" in page and "bee_test|" not in page
 
 
 # --- the self-check fragment: each profile's drivers (docs/agent-checks.md) ---
@@ -383,12 +584,6 @@ def test_the_ios_profile_names_the_simulator_and_never_erases_it():
     settings = mapping[".claude/settings.json"].decode()
     assert "xcrun simctl io" in settings
     assert "erase" not in settings and "delete" not in settings
-
-
-def test_both_gets_both_under_profile_headings():
-    text = pack_render.render("both", "xx", "app")[_IMPLEMENTER].decode()
-    assert "### web-next-vercel" in text and "### ios-swift-testflight" in text
-    assert "playwright" in text and "xcrun simctl io" in text
 
 
 def test_a_profile_without_the_fragment_renders_no_leftover_placeholder(
@@ -435,12 +630,6 @@ def test_web_standing_checks_apply_only_with_a_web_app():
     start = text.index(_WEB_TEST)
     assert (start < text.index(_HEADER, start)
             < text.index("No raw hex outside the tokens file"))
-
-
-def test_both_carries_both_conditions():
-    text = _verifier("both")
-    for needle in ("test -d ios", _WEB_TEST, _IOS_NA, _WEB_NA):
-        assert needle in text
 
 
 def test_self_check_does_not_apply_without_the_app():

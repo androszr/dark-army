@@ -645,7 +645,7 @@ final class SettingsMenuModelTests: XCTestCase {
         listed.available = true
         listed.enrolled = [EnrolledProject(root: "/a/proj", label: "proj")]
         let flat = SettingsMenuModel.flattened(rows(enrollment: listed))
-        XCTAssertFalse(flat.contains { $0.title == "Install agent pack" })
+        XCTAssertFalse(flat.contains { $0.id.hasPrefix("custom:installPack:") })
         XCTAssertFalse(flat.contains { $0.title.contains("Dark Army does not install") })
     }
 
@@ -661,7 +661,7 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertTrue(flat.contains {
             $0.title == "Dark Army does not install the pack into its own project"
         })
-        XCTAssertFalse(flat.contains { $0.title == "Install agent pack" })
+        XCTAssertFalse(flat.contains { $0.id.hasPrefix("custom:installPack:") })
         XCTAssertFalse(flat.contains { $0.title == "Web" })
     }
 
@@ -677,7 +677,7 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertTrue(flat.contains {
             $0.title == "Dark Army does not install the pack into its own project"
         })
-        XCTAssertFalse(flat.contains { $0.title == "Install agent pack" })
+        XCTAssertFalse(flat.contains { $0.id.hasPrefix("custom:installPack:") })
         XCTAssertFalse(flat.contains { $0.title == "Web" })
     }
 
@@ -692,7 +692,7 @@ final class SettingsMenuModelTests: XCTestCase {
             rows(settings: settings, enrollment: listed))
         XCTAssertTrue(flat.contains { $0.title == "Installing the agent pack…" })
         XCTAssertFalse(flat.contains { $0.title == "Web" })
-        XCTAssertFalse(flat.contains { $0.title == "Install agent pack" })
+        XCTAssertFalse(flat.contains { $0.id.hasPrefix("custom:installPack:") })
     }
 
     func testPackOfferHasThreeProfilesAndArms() {
@@ -703,12 +703,19 @@ final class SettingsMenuModelTests: XCTestCase {
         settings.agentPack.available = true
         let idle = SettingsMenuModel.flattened(
             rows(settings: settings, enrollment: listed))
-        XCTAssertTrue(idle.contains { $0.title == "Install agent pack" })
-        XCTAssertTrue(idle.contains { $0.title == "Web" })
-        XCTAssertTrue(idle.contains { $0.title == "iOS" })
-        XCTAssertTrue(idle.contains { $0.title == "Both" })
-        let web = idle.first { $0.title == "Web" }
-        XCTAssertEqual(web?.kind, .custom(.installPack(root: "/a/proj", profile: "web")))
+        let ticks = idle.filter { $0.id.hasPrefix("custom:packKind:/a/proj:") }
+        XCTAssertEqual(ticks.map(\.title), ["Web", "iOS", "Mac app"])
+        XCTAssertFalse(ticks.contains(where: \.checked))
+        let install = idle.first { $0.id == "custom:installPack:/a/proj" }
+        XCTAssertEqual(install?.title, "Install")
+        XCTAssertEqual(install?.disabled, true)
+        XCTAssertEqual(install?.tooltip, "Tick at least one kind.")
+        let nine = SettingsMenuModel.flattened(SettingsMenuModel.packRows(
+            for: "/a/proj", pack: settings.agentPack,
+            ticks: Set((1...9).map { "k\($0)" })))
+            .first { $0.id == "custom:installPack:/a/proj" }
+        XCTAssertEqual(nine?.disabled, true)
+        XCTAssertEqual(nine?.tooltip, "Tick at most eight kinds.")
     }
 
     func testPackOfferDrawsTheDaemonsProfileList() {
@@ -731,13 +738,9 @@ final class SettingsMenuModelTests: XCTestCase {
             rows(settings: settings, enrollment: listed))
         XCTAssertTrue(flat.contains { $0.title == "Web" })
         XCTAssertTrue(flat.contains { $0.title == "python-cli" })
-        XCTAssertFalse(flat.contains { $0.title == "Both" })
-        let mine = flat.first { $0.title == "python-cli" }
-        if case .custom(.installPack(_, let profile))? = mine?.kind {
-            XCTAssertEqual(profile, "python-cli")
-        } else {
-            XCTFail("a listed profile must be installPack")
-        }
+        let mine = flat.first { $0.id == "custom:packKind:/a/proj:python-cli" }
+        XCTAssertEqual(mine?.kind,
+                       .custom(.packKind(root: "/a/proj", kind: "python-cli")))
     }
 
     func testPackInstalledShowsStatusReinstallAndStop() {
@@ -748,33 +751,24 @@ final class SettingsMenuModelTests: XCTestCase {
         settings.agentPack.available = true
         var row = DaemonClient.AgentPackProject()
         row.root = "/a/proj"
-        row.profile = "web"
+        row.profile = "both"
         row.lastSyncAt = Date().timeIntervalSince1970
         row.lastResult = "ok"
         settings.agentPack.projects = [row]
         let idle = SettingsMenuModel.flattened(
             rows(settings: settings, enrollment: listed))
-        XCTAssertTrue(idle.contains { $0.title.hasPrefix("Agent pack: web · synced") })
-        XCTAssertTrue(idle.contains { $0.title == "Re-install agent pack" })
+        XCTAssertTrue(idle.contains { $0.title.hasPrefix("Agent pack: Web and iOS · synced") })
+        XCTAssertEqual(idle.filter(\.checked).map(\.title), ["Web", "iOS"])
+        XCTAssertTrue(idle.contains { $0.title == "Re-install Web and iOS" })
         XCTAssertTrue(idle.contains { $0.title == "Stop syncing" })
         XCTAssertEqual(idle.first { $0.title == "Stop syncing" }?.danger, true)
-    }
 
-    func testPackFailedSyncShowsReason() {
-        var listed = Enrollment()
-        listed.available = true
-        listed.enrolled = [EnrolledProject(root: "/a/proj", label: "proj")]
-        var settings = DaemonClient.Settings()
-        settings.agentPack.available = true
-        var row = DaemonClient.AgentPackProject()
-        row.root = "/a/proj"
-        row.profile = "web"
-        row.lastResult = "not enrolled"
-        settings.agentPack.projects = [row]
-        let flat = SettingsMenuModel.flattened(
-            rows(settings: settings, enrollment: listed))
-        XCTAssertTrue(flat.contains {
-            $0.title == "Agent pack: web · last sync: not enrolled"
+        // A sync that failed says why instead of when.
+        settings.agentPack.projects[0].profile = "web"
+        settings.agentPack.projects[0].lastResult = "not enrolled"
+        XCTAssertTrue(SettingsMenuModel.flattened(
+            rows(settings: settings, enrollment: listed)).contains {
+            $0.title == "Agent pack: Web · last sync: not enrolled"
         })
     }
 

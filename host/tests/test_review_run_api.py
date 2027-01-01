@@ -870,12 +870,14 @@ async def test_a_third_door_tuple_still_refuses_rebuild_and_restart_steps():
             return True, "x"
 
     server = ApiServer(_Daemon())
-    status, _c, body = await server._sealed_run(
-        "action", {"action": "review_start", "root": "/a", "tool": "claude",
-                   "steps": ["rebuild"]}, "dev-1",
-        actions=tuple(ApiServer.REMOTE_ACTIONS), check_lease=False, record=False)
-    assert status == 403
-    assert json.loads(body)["detail"] == api_mod.REVIEW_HOME_ONLY_REFUSAL
+    for step in ("rebuild", "rebuild-cc", "restart-2"):
+        status, _c, body = await server._sealed_run(
+            "action", {"action": "review_start", "root": "/a",
+                       "tool": "claude", "steps": [step]}, "dev-1",
+            actions=tuple(ApiServer.REMOTE_ACTIONS), check_lease=False,
+            record=False)
+        assert status == 403
+        assert json.loads(body)["detail"] == api_mod.REVIEW_HOME_ONLY_REFUSAL
     status, _c, _b = await server._sealed_run(
         "action", {"action": "review_start", "root": "/a", "tool": "claude",
                    "steps": ["rebuild"]}, "dev-1",

@@ -27,16 +27,17 @@ import skill_lint  # noqa: E402  (tools/ is not a package)
 SAMPLE_PREFIX = "samplepk"
 SAMPLE_PROJECT = "the-sample-project-of-32-letters"
 
-# `render` has no profile-less mode; these three cover the whole template and
-# both shipped profile folders.
-PROFILES = ("web", "ios", "both")
+# `render` has no profile-less mode; these three cover the whole template, the
+# shipped profile folders and a mix of them.
+PROFILES = ("web", "ios", "web+ios+mac")
 
 PACK_EXCEPTIONS = {}
 PACK_EXCEPTIONS_CEILING = 0
 
 _WEB = "web-next-vercel"
 _IOS = "ios-swift-testflight"
-_PROFILE_DIRS = {"web": [_WEB], "ios": [_IOS], "both": [_WEB, _IOS]}
+_PROFILE_DIRS = {"web": [_WEB], "ios": [_IOS],
+                 "web+ios+mac": [_WEB, _IOS, "mac"]}
 
 
 def _line(profile, v, vendor=None):

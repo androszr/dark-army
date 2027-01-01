@@ -165,7 +165,7 @@ async def test_mission_control_makes_an_enrolled_git_project(
         started = []
         monkeypatch.setattr(daemon, "_dispatch_card_locked",
                             lambda *a, **k: started.append(a))
-        reply = await _ask(daemon, name="Model Trains 2", profile="web",
+        reply = await _ask(daemon, name="Model Trains 2", profile="web+mac",
                            purpose="A model-trains game that keeps players coming back.")
         assert reply["ok"] is True, reply
         root = reply["root"]
@@ -177,8 +177,8 @@ async def test_mission_control_makes_an_enrolled_git_project(
         notes = store.knowledge_for(root)
         assert [n["key"] for n in notes] == ["purpose"]
         assert "model-trains" in notes[0]["answer"]
-        assert owner.asked == [(root, "web")]
-        assert "asked for the web agent pack" in reply["detail"]
+        assert owner.asked == [(root, "web+mac")]
+        assert "asked for the web+mac agent pack" in reply["detail"]
         assert started == [], "making a project starts nothing"
     finally:
         store.close()
@@ -261,7 +261,14 @@ async def test_a_bad_profile_is_refused_before_anything_is_made(
     try:
         reply = await _ask(daemon, name="trains", profile="../../etc")
         assert reply == {"ok": False, "detail": new_project.PROFILE_REFUSAL}
+        long_mix = "+".join(["k" + "a" * 39] * 9)
+        reply = await _ask(daemon, name="trains", profile=long_mix)
+        assert reply == {"ok": False, "detail": new_project.PROFILE_REFUSAL}
         assert list(base.iterdir()) == []
+        assert new_project.check_profile("+".join("abcdefghi")) == (
+            "", new_project.PROFILE_REFUSAL)
+        assert new_project.check_profile("web\n+mac") == (
+            "", new_project.PROFILE_REFUSAL)
     finally:
         store.close()
 

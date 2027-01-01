@@ -68,8 +68,8 @@ final class SettingsAskTests: XCTestCase {
         (.awayOff(deviceId: "abc"), "custom:away-off:abc", "End away access for Kitchen now?"),
         (.unenrol(root: "/Users/me/proj"), "custom:unenrol:/Users/me/proj", "Un-enrol proj?"),
         (.installPack(root: "/Users/me/proj", profile: "mac"),
-         "custom:installPack:/Users/me/proj:mac",
-         "Install the agent pack for a Mac app in proj?"),
+         "custom:installPack:/Users/me/proj",
+         "Install the agent pack for Mac app in proj?"),
         (.stopPackSync(root: "/Users/me/proj"), "custom:stopPackSync:/Users/me/proj",
          "Stop updating the agent pack in proj?"),
         (.removeAccount(id: "work"), "custom:removeAccount:work", "Remove Work?"),
@@ -109,6 +109,41 @@ final class SettingsAskTests: XCTestCase {
         settle()
         XCTAssertEqual(sent, [])
         XCTAssertEqual(daemonWrites, [])
+    }
+
+    func testTickedKindsSendNothingUntilTheOneInstallAnswer() throws {
+        var values: [[String: String]] = []
+        Panel.record = { [unowned self] action, value in
+            sent.append(action)
+            if let value = value as? [String: String] { values.append(value) }
+        }
+        client.context.settings.agentPack.projects = []
+        let web = "custom:packKind:/Users/me/proj:web"
+        let mac = "custom:packKind:/Users/me/proj:mac"
+        XCTAssertTrue(actions.pressRow(id: web, wanted: true))
+        XCTAssertTrue(actions.pressRow(id: web, wanted: true))
+        XCTAssertTrue(actions.pressRow(id: mac, wanted: true))
+        XCTAssertEqual(sent, [])
+        let install = "custom:installPack:/Users/me/proj"
+        XCTAssertTrue(actions.pressRow(id: install, wanted: nil))
+        XCTAssertEqual(state.ask?.title,
+                       "Install the agent pack for Web and Mac app in proj?")
+        // A tick changed under an open question closes it.
+        XCTAssertTrue(actions.pressRow(id: web, wanted: false))
+        XCTAssertNil(state.ask)
+        XCTAssertTrue(actions.pressRow(id: web, wanted: true))
+        XCTAssertTrue(actions.pressRow(id: install, wanted: nil))
+        XCTAssertTrue(actions.pressRow(id: install, wanted: nil))
+        XCTAssertEqual(sent, ["install_agent_pack"])
+        XCTAssertEqual(values, [["root": "/Users/me/proj", "profile": "web+mac"]])
+        // A refused mix says to untick one of them, so they are still ticked.
+        XCTAssertEqual(state.packTicks["/Users/me/proj"], ["web", "mac"])
+        // Ticks not installed go with the window.
+        let controller = SettingsWindowController(client: client)
+        controller.actions.handleCustom(.packKind(root: "/Users/me/proj", kind: "web"))
+        XCTAssertFalse(controller.state.packTicks.isEmpty)
+        controller.forceClose()
+        XCTAssertTrue(controller.state.packTicks.isEmpty)
     }
 
     func testNoOtherActionAsks() {

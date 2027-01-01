@@ -566,11 +566,14 @@ def _unlink_strays(root: str, mapping: dict[str, bytes],
 
 
 def _unlink_stale_leads(root: str, mapping: dict[str, bytes],
-                        source: Optional[Path]) -> None:
+                        source: Optional[Path],
+                        recorded: Optional[dict] = None) -> None:
     """Remove `.claude/leads/*.md` the new render no longer ships — only
     when the file's bytes are a brief the pack itself wrote
-    (`pack_render.shipped_lead_digests`). A lead somebody wrote or edited
-    has other bytes and stays. Never follows a symlink."""
+    (`pack_render.shipped_lead_digests`), or one this project's ledger
+    records it wrote there (a mix's joined lead is in no shipped set). A lead
+    somebody wrote or edited has other bytes and stays. Never follows a
+    symlink."""
     try:
         folder = enrollment.normalise(root)
     except (OSError, ValueError):
@@ -590,7 +593,9 @@ def _unlink_stale_leads(root: str, mapping: dict[str, bytes],
             data = path.read_bytes()
         except OSError:
             continue
-        if hashlib.sha256(data).hexdigest() not in digests:
+        if (hashlib.sha256(data).hexdigest() not in digests
+                and (recorded or {}).get(rel)
+                != pack_render.pack_digest(rel, data)):
             continue
         admitted = _destination(root, rel)
         if admitted is None or admitted != path.resolve():
@@ -731,6 +736,26 @@ _KEPT_REPORTER = None
 def set_kept_reporter(reporter) -> None:
     global _KEPT_REPORTER
     _KEPT_REPORTER = reporter
+
+
+#: Told how each install press ended: ``(profile, outcome)`` with outcome
+#: ``installed``, ``clash`` or ``failed``. Set by the app; called on the pack
+#: worker, never by a launch resync.
+_INSTALL_REPORTER = None
+
+
+def set_install_reporter(reporter) -> None:
+    global _INSTALL_REPORTER
+    _INSTALL_REPORTER = reporter
+
+
+def _report_install(profile: str, outcome: str) -> None:
+    if _INSTALL_REPORTER is None:
+        return
+    try:
+        _INSTALL_REPORTER(profile, outcome)
+    except Exception:
+        logger.exception("agent pack: the install reporter failed")
 
 
 def older_pass_at(row) -> float:
@@ -1158,41 +1183,63 @@ def install_pack(
     is the same shape for the per-role effort table
     (``agent_models.resolve_efforts``); ``None`` renders no effort lines beyond
     the Codex shipped one.
+
+    A mix is stored under its one canonical id, and the install reporter is
+    told how this one ended.
     """
+    profile = (pack_render.profile_id(pack_render.profile_ids(profile))
+               or profile)
+    try:
+        result, clashed = _install_pack(
+            root, profile, prefix, project, app=app,
+            gitnexus_repo=gitnexus_repo, models=models, efforts=efforts)
+    except Exception:
+        _report_install(profile, "failed")
+        raise
+    _report_install(profile, "clash" if clashed else
+                    "installed" if result[0] else "failed")
+    return result
+
+
+def _install_pack(root, profile, prefix, project, *, app, gitnexus_repo,
+                  models, efforts) -> tuple[tuple, bool]:
+    """``(install_pack's answer, whether a clash refused it)``."""
     try:
         folder = enrollment.normalise(root)
     except (OSError, ValueError):
-        return False, "that folder is not a project Dark Army can write into", []
+        return (False, "that folder is not a project Dark Army can write into", []), False
     if not folder or not Path(folder).is_dir():
-        return False, "that folder is not a project Dark Army can write into", []
+        return (False, "that folder is not a project Dark Army can write into", []), False
     if enrollment.root_enrolled(folder) != folder:
-        return False, "that project is not enrolled", []
+        return (False, "that project is not enrolled", []), False
     if _is_bobs_own(folder):
-        return False, (
+        return (False, (
             "Dark Army does not install the pack into its own project"
-        ), []
+        ), []), False
     source = pack_root()
     if source is None:
         logger.warning("agent pack is not in this install; wrote nothing")
-        return False, "the agent pack is not in this install", []
+        return (False, "the agent pack is not in this install", []), False
     app = app or detect_app(folder)
     try:
         mapping = pack_render.render(
             profile, prefix, project, app=app,
             gitnexus_repo=gitnexus_repo, source=source, models=models,
             user_dir=user_profiles_dir(), efforts=efforts)
+    except pack_render.PackClashError as exc:
+        return (False, str(exc), []), True
     except pack_render.PackRenderError as exc:
-        return False, str(exc), []
+        return (False, str(exc), []), False
     try:
         pack_ledger.reserve(
             folder, profile=profile, prefix=prefix, project=project,
             app=app, gitnexus_repo=gitnexus_repo)
     except pack_ledger.PackLedgerError as exc:
-        return False, str(exc), []
+        return (False, str(exc), []), False
     _begin_write(folder, wait=True)
     try:
         if pack_ledger.entry(folder) is None:
-            return False, "that project is no longer syncing", []
+            return (False, "that project is no longer syncing", []), False
         owned = _owned_for(folder)
         owned_deny = _owned_for(folder, "settings_deny_owned")
         offered = _offered_for(folder)
@@ -1209,7 +1256,7 @@ def install_pack(
                 kept=kept)
             if not note:
                 _unlink_strays(folder, mapping, digests, older, prefix)
-                _unlink_stale_leads(folder, mapping, source)
+                _unlink_stale_leads(folder, mapping, source, digests)
                 _unlink_retired_skill(folder, mapping)
                 lines = pack_render.gitignore_lines(
                     profile, source, user_profiles_dir())
@@ -1222,7 +1269,7 @@ def install_pack(
             logger.exception("agent pack install into %s failed", folder)
             pack_ledger.update(folder, last_result="install failed",
                                pack_digests=digests)
-            return False, str(exc), owned
+            return (False, str(exc), owned), False
         ok = not note
         behind = kept.get("behind") or []
         said = "; ".join(n for n in (
@@ -1238,7 +1285,7 @@ def install_pack(
             after_steps=pack_render.after_steps_for(
                 profile, source, user_profiles_dir()))
         _say_kept(folder, behind_before, behind)
-        return ok, detail, new_owned
+        return (ok, detail, new_owned), False
     finally:
         _end_write(folder)
 
@@ -1419,13 +1466,19 @@ def _resync_one(root: str, raw: dict, source: Path, models=None,
     try:
         if pack_ledger.entry(root) is None:
             return
-        mapping = pack_render.render(
-            profile, prefix, project,
-            app=str(live.get("app") or raw.get("app") or detect_app(folder)),
-            gitnexus_repo=str(
-                live.get("gitnexus_repo") or raw.get("gitnexus_repo") or ""),
-            source=source, models=models, user_dir=user_profiles_dir(),
-            efforts=efforts)
+        try:
+            mapping = pack_render.render(
+                profile, prefix, project,
+                app=str(live.get("app") or raw.get("app") or detect_app(folder)),
+                gitnexus_repo=str(
+                    live.get("gitnexus_repo") or raw.get("gitnexus_repo") or ""),
+                source=source, models=models, user_dir=user_profiles_dir(),
+                efforts=efforts)
+        except pack_render.PackClashError as exc:
+            # A kind of your own edited since: every file stays, the status
+            # line says why, and the saved mix is not rewritten.
+            pack_ledger.update(root, last_result=str(exc))
+            return
         if pack_ledger.entry(root) is None:
             return
         owned = [str(item) for item in (live.get("settings_allow_owned") or [])]
@@ -1445,7 +1498,7 @@ def _resync_one(root: str, raw: dict, source: Path, models=None,
                 return
             if not note:
                 _unlink_strays(folder, mapping, digests, older, prefix)
-                _unlink_stale_leads(folder, mapping, source)
+                _unlink_stale_leads(folder, mapping, source, digests)
                 _unlink_retired_skill(folder, mapping)
                 lines = pack_render.gitignore_lines(
                     profile, source, user_profiles_dir())

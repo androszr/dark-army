@@ -2030,7 +2030,9 @@ CREATE_PROJECT_TOOL = {
         "when the person asked for a new project. Give a short folder name "
         "(lower-case letters, digits and dashes), the pack profile that fits "
         "(web for a website, web app or browser game; ios for an iPhone app; "
-        "both for web and iPhone) and the purpose in one sentence in the "
+        "both for web and iPhone; join kinds with a plus sign, such as "
+        "web+mac, for a project that is more than one) and the purpose in one "
+        "sentence in the "
         "person's words. Set github to true only when the person asked for a "
         "GitHub repository: a private one is made as its origin, nothing pushed."
     ),
@@ -2039,9 +2041,12 @@ CREATE_PROJECT_TOOL = {
         "properties": {
             "name": {"type": "string", "maxLength": 40,
                      "description": "The folder name, e.g. model-trains-2."},
-            "profile": {"type": "string", "maxLength": 40,
+            "profile": {"type": "string", "maxLength": 331,
                         "description": ("The agent pack profile: web, ios, "
-                                        "both, or one of the person's own.")},
+                                        "mac or one of the person's own; join "
+                                        "kinds with a plus sign, such as "
+                                        "web+mac. both still means web and "
+                                        "iPhone.")},
             "purpose": {"type": "string", "maxLength": 400,
                         "description": "What the project is for, one sentence."},
             "github": {"type": "boolean",
@@ -3458,7 +3463,8 @@ class ChannelServer:
             "port": self.port,
             "pid": os.getppid(),
             "name": name,
-            "profile": str(args.get("profile") or "").strip()[:40],
+            # One past `new_project.PROFILE_MAX_CHARS`: refused, never cut.
+            "profile": str(args.get("profile") or "").strip()[:331],
             "purpose": str(args.get("purpose") or "").strip()[:400],
             "github": args.get("github") is True,
         })
