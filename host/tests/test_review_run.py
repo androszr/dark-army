@@ -139,10 +139,14 @@ def test_no_done_line_means_not_done():
     parsed = review_run.parse_steps("STEP commit: done — ok\n")
     assert parsed["done"] is False
     assert review_run.parse_steps("")["lines"] == []
-    # Every step a run may be offered keeps its own line.
-    many = "".join(f"STEP s{n}: done\n" for n in range(review_run.MAX_STEPS))
-    assert len(review_run.parse_steps(many)["lines"]) == review_run.MAX_STEPS
-    assert review_run.MAX_STEPS >= 34
+    # A mix of eight kinds with four checks each, then one commit and one
+    # push: every step is offered and every one keeps its own ledger line.
+    ids = [f"s{n}" for n in range(32)] + ["commit", "push"]
+    offered = review_run.steps_for(own=False, has_upstream=True,
+                                   after_steps=[[i, i, "do it"] for i in ids])
+    assert [step["id"] for step in offered] == ids
+    ledger = "".join(f"STEP {i}: done\n" for i in ids)
+    assert [row["id"] for row in review_run.parse_steps(ledger)["lines"]] == ids
 
 
 def test_steps_for_own_checkout_offers_the_five():

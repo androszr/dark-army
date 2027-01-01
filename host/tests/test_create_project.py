@@ -265,6 +265,8 @@ async def test_a_bad_profile_is_refused_before_anything_is_made(
         reply = await _ask(daemon, name="trains", profile=long_mix)
         assert reply == {"ok": False, "detail": new_project.PROFILE_REFUSAL}
         assert list(base.iterdir()) == []
+        assert new_project.check_profile("+".join("abcdefghi")) == (
+            "", new_project.PROFILE_REFUSAL)
         assert new_project.check_profile("web\n+mac") == (
             "", new_project.PROFILE_REFUSAL)
     finally:

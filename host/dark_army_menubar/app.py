@@ -4495,8 +4495,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             )
 
     def _pack_profile_rows(self) -> list:
-        """Rows for the panel's Install agent pack submenu. Never raises:
-        a bad folder of the person's own leaves the three built-ins."""
+        """The kinds the panel offers as tick boxes. Never raises: with no
+        rows the panel falls back to the shipped kinds."""
         source = getattr(self, "_pack_root", None)
         if source is None:
             return []

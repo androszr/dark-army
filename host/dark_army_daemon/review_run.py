@@ -43,8 +43,8 @@ MAX_PUBLISHED_RUNS = 8
 MAX_FINDINGS = 40
 MAX_LINE_CHARS = 200
 MAX_FIX_CHARS = 400
-#: Eight mixed kinds offer up to 34 steps, and every offered step must keep
-#: its own ledger line.
+#: Eight mixed kinds with four checks each offer 34 steps, and every offered
+#: step must keep its own ledger line.
 MAX_STEPS = 48
 MAX_LEDGER_LINES = MAX_STEPS
 

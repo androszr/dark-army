@@ -311,6 +311,32 @@ def test_a_profile_switch_drops_the_briefs_it_no_longer_ships(project):
     assert "Each kind's checks" not in agents.read_text(encoding="utf-8")
 
 
+def test_a_joined_lead_goes_with_its_mix_unless_somebody_edited_it(project):
+    root, folder, mine = project
+    for name, areas in (("crab", ["ledger", "gate"]), ("newt", ["ledger"])):
+        home = _profile(mine, name, {"areas": areas})
+        (home / "leads").mkdir()
+        for lead in ("ledger", "gate"):
+            (home / "leads" / f"{lead}.md").write_text(
+                f"{name} {lead}\n", encoding="utf-8")
+    _profile(mine, "plain", {"areas": []})
+    ledger = root / ".claude/leads/ledger.md"
+    for edited in (False, True):
+        ok, detail, _ = pack_install.install_pack(
+            folder, "crab+newt", "xx", "app")
+        assert ok, detail
+        text = ledger.read_text(encoding="utf-8")
+        assert "crab ledger" in text and "newt ledger" in text
+        # Only the kind whose areas ship a lead has a say in it.
+        assert (root / ".claude/leads/gate.md").read_text(
+            encoding="utf-8") == "crab gate\n"
+        if edited:
+            ledger.write_text(text + "Ours.\n", encoding="utf-8")
+        ok, detail, _ = pack_install.install_pack(folder, "plain", "xx", "app")
+        assert ok, detail
+        assert ledger.exists() is edited
+
+
 def test_a_linked_leads_folder_is_never_pruned(project, tmp_path):
     root, folder, _mine = project
     outside = tmp_path / "outside-leads"
@@ -454,6 +480,19 @@ def test_a_clash_that_cannot_be_joined_writes_nothing(project):
     assert list(root.iterdir()) == []
     assert pack_ledger.entry(folder) is None
     assert told == [("crab+newt", "clash")]
+    # Installed while the two agreed; one is edited since. The next launch
+    # keeps every file and says why.
+    same = (mine / "crab/scripts/check.py").read_bytes()
+    (mine / "newt/scripts/check.py").write_bytes(same)
+    ok, detail, _ = pack_install.install_pack(folder, "newt+crab", "xx", "app")
+    assert ok, detail
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    (mine / "newt/scripts/check.py").write_text("print(2)\n", encoding="utf-8")
+    pack_install.resync_all()
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+    row = pack_ledger.entry(folder)
+    assert "scripts/check.py is different" in row["last_result"]
+    assert row["profile"] == "crab+newt"
     # A brief is joined only when both parts grant and deny the same tools.
     def brief(*lines):
         front = "".join(f"{line}\n" for line in ("name: x",) + lines)

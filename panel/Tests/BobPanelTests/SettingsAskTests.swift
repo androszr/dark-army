@@ -136,6 +136,8 @@ final class SettingsAskTests: XCTestCase {
         XCTAssertTrue(actions.pressRow(id: install, wanted: nil))
         XCTAssertEqual(sent, ["install_agent_pack"])
         XCTAssertEqual(values, [["root": "/Users/me/proj", "profile": "web+mac"]])
+        // A refused mix says to untick one of them, so they are still ticked.
+        XCTAssertEqual(state.packTicks["/Users/me/proj"], ["web", "mac"])
         // Ticks not installed go with the window.
         let controller = SettingsWindowController(client: client)
         controller.actions.handleCustom(.packKind(root: "/Users/me/proj", kind: "web"))

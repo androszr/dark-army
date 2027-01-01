@@ -95,7 +95,7 @@ final class SettingsWindowState: ObservableObject {
     @Published var talkConsent = TalkEngine.consent()
     /// What the last "Make a private GitHub repository" press said, by root.
     @Published var githubNotes: [String: String] = [:]
-    /// The agent pack kinds ticked and not yet installed, by root. Written to
+    /// The agent pack kinds ticked since the window opened, by root. Written to
     /// no file and sent nowhere; gone when the window closes.
     @Published var packTicks: [String: Set<String>] = [:]
     /// Temporary folders: the last readout, whether a measure or a press is
@@ -726,7 +726,7 @@ final class SettingsActions {
         case .installPack(let root, let profile):
             Panel.send(action: "install_agent_pack",
                        value: ["root": root, "profile": profile])
-            state.packTicks[root] = nil
+            // The ticks stay: a refused mix says to untick one of them.
         case .stopPackSync(let root):
             state.packTicks[root] = nil
             Panel.send(action: "stop_agent_pack_sync", value: root)
