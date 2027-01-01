@@ -194,7 +194,8 @@ The transcript's own endings (`session_stats._ask_ending`: the result, an error 
 **A finished card's agent that asks nothing is quiet** (`_done_and_unasked`):
 a Claude `card-start` session whose card is in Done, with no unfinished bound
 card, error, open prompt or question, no `turn_asked` or `ask` closing, and a
-standing closing message that reads, and `asks_person` false with
+standing closing message that reads (a notice that woke nobody is walked past,
+`docs/chief-agent.md`, *How the last message is found*), and `asks_person` false with
 `closing_match` empty or `risky`. Unreadable words, or a released held turn
 whose helper or command never reported (`_held_cause`), call the person.
 

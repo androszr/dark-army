@@ -1247,15 +1247,151 @@ def test_standing_closing_after_a_compact(tmp_path):
     assert _standing(tmp_path, *_COMPACTED) == "All done."
 
 
-@pytest.mark.parametrize("content", [
-    "carry on",
-    [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}],
-    "<task-notification>done</task-notification>",
-    "<command-name>/review</command-name>",
-])
-def test_standing_closing_still_gives_way_to_a_new_record(tmp_path, content):
-    assert _standing(tmp_path, *_COMPACTED,
-                     {"type": "user", "message": {"content": content}}) is None
+_TOLD = "<task-notification>done</task-notification>"
+
+
+def _notice(**changes):
+    """A notice written to the record and nowhere else: it woke nobody."""
+    return {"type": "user", "origin": {"kind": "task-notification"},
+            "promptSource": "system", "queueTranscriptOnly": True,
+            "message": {"content": _TOLD}, **changes}
+
+
+def _queued(operation, words=None):
+    record = {"type": "queue-operation", "operation": operation}
+    return record if words is None else {**record, "content": words}
+
+
+def _attached(kind, **more):
+    return {"type": "attachment", "attachment": {"type": kind, **more}}
+
+
+def _meta(**more):
+    return {"type": "user", "isMeta": True,
+            "message": {"content": "Continue."}, **more}
+
+
+def _blocks(*blocks, **more):
+    return {"type": "assistant", "message": {"content": list(blocks)}, **more}
+
+
+def test_standing_closing_past_record_only_notices(tmp_path, monkeypatch):
+    from dark_army_daemon import session_stats as ss
+    words = "Zażółć: the helper is\u2028still running."
+    path = tmp_path / "t.jsonl"
+
+    def write(*records, tail=""):
+        records = [{"type": "user", "message": {"content": "go"}},
+                   _blocks({"type": "text", "text": words}), *records]
+        data = ("".join(json.dumps(r, ensure_ascii=False) + "\n"
+                        for r in records) + tail).encode("utf-8")
+        path.write_bytes(data)
+        return data
+
+    told = [_queued("enqueue", _TOLD), _queued("dequeue"), _notice()]
+    handed = [_queued("enqueue", _TOLD), _queued("remove", _TOLD)]
+    bookkeeping = {"type": "data-flow-records", "records": ["x" * 400]}
+    data = write(_queued("dequeue"), *_COMPACTED,
+                 _attached("hook_success", hookEvent="SessionStart"),
+                 _blocks({"type": "tool_use", "name": "Bash", "id": "t",
+                          "input": {}}, isSidechain=True),
+                 *told * 17, *handed, *[bookkeeping] * 700)
+    assert len(data) > ss.CLOSING_TAIL_BYTES
+    assert ss.read_standing(str(path)) == (words, "")
+    assert ss.standing_closing(str(path)) == words
+
+    data = write(*told)
+    for size in range(1, len(data) + 1):
+        monkeypatch.setattr(ss, "CLOSING_TAIL_BYTES", size)
+        assert ss.read_standing(str(path)) == (words, ""), size
+    monkeypatch.setattr(ss, "CLOSING_TAIL_BYTES", 7)
+    reach = len(data) - data.index(b"\n")
+    monkeypatch.setattr(ss, "CLOSING_REACH_BYTES", reach)
+    assert ss.read_standing(str(path)) == (words, "")
+    monkeypatch.setattr(ss, "CLOSING_REACH_BYTES", reach - 1)
+    assert ss.read_standing(str(path)) == (None, "cut")
+    monkeypatch.undo()
+
+    write(tail="[" * 200000 + "]" * 200000 + "\n")
+    assert ss.read_standing(str(path)) == (None, "damaged")
+    write(tail='{"type": "assist')
+    assert ss.read_standing(str(path)) == (None, "damaged")
+
+
+def test_standing_closing_still_gives_way_to_a_new_record(tmp_path):
+    from dark_army_daemon import session_stats as ss
+
+    def refused(*after):
+        assert _standing(tmp_path, *_COMPACTED, *after) is None
+        return ss.read_standing(str(tmp_path / "t.jsonl"))[1]
+
+    def said(content):
+        return {"type": "user", "message": {"content": content}}
+
+    good = _notice()
+    assert refused(said("carry on"), good) == "prompt"
+    assert refused(said([{"type": "tool_result", "tool_use_id": "t",
+                          "content": "ok"}]), good) == "prompt"
+    assert refused(said(_TOLD), good) == "prompt"
+    assert refused(said("<command-name>/review</command-name>"),
+                   good) == "prompt"
+    assert refused(_notice(origin={"kind": "peer"}), good) == "prompt"
+    assert refused(_notice(promptSource="typed"), good) == "prompt"
+    assert refused(_notice(queueTranscriptOnly=False), good) == "prompt"
+    assert refused(_notice(message={"content": "done"}), good) == "prompt"
+    assert refused(_meta(), good) == "prompt"
+
+    assert refused(_notice(turnOrigin="peer"), good) == "turn"
+    assert refused(_notice(turnPromptId="p"), good) == "turn"
+    assert refused(_meta(turnOrigin="peer"), good) == "turn"
+    assert refused(said("Summary.") | {"isCompactSummary": True,
+                                       "turnPromptId": "p"}, good) == "turn"
+
+    assert refused(_blocks({"type": "tool_use", "name": "AskUserQuestion",
+                            "id": "t", "input": {}}, isMeta=True),
+                   good) == "working"
+    assert refused(_blocks({"type": "thinking", "thinking": "x"}),
+                   good) == "working"
+    assert refused(_blocks({"type": "text", "text": "Hm."},
+                           {"type": "new_block"}), good) == "working"
+
+    assert refused(_queued("enqueue", "go on"), good) == "queued"
+    assert refused(_queued("enqueue"), good) == "queued"
+    assert refused(_queued("enqueue", "go on"),
+                   _queued("remove", "go on"), good) == "queued"
+    assert refused(good, _queued("enqueue", _TOLD)) == "queued"
+    assert refused(_queued("enqueue", _TOLD), _queued("enqueue", _TOLD),
+                   good) == "queued"
+    # The compaction's three local records answer for three; this is a fourth.
+    assert refused(*[_queued("dequeue")] * 4) == "queued"
+    assert _standing(tmp_path, _queued("dequeue")) is None
+    assert _standing(tmp_path, _queued("dequeue"), _queued("dequeue"),
+                     good) is None
+
+    assert refused({"type": "shiny-new"}, good) == "unknown:shiny-new"
+    # A call to the model has begun: its answer is not in the record yet.
+    assert refused({"type": "api-request"}, good) == "unknown:api-request"
+    assert refused({"type": "call-started"}, good) == "unknown:call-started"
+    assert refused({"x": 1}, good) == "unknown:None"
+    assert refused({"type": "system", "subtype": "shiny"},
+                   good) == "unknown:system/shiny"
+    assert refused(_attached("queued_command"),
+                   good) == "unknown:attachment/queued_command"
+    assert refused({"type": "mo de"}, good) == "unknown:mode"
+    assert refused({"type": "mode?"}, good) == "unknown:mode"
+    assert refused({"type": ["mode"]}, good) == "unknown:None"
+    assert refused({"type": "system", "subtype": ["turn_duration"]},
+                   good) == "unknown:system/None"
+    assert refused({"type": "system", "subtype": "hook_success"},
+                   good) == "unknown:system/hook_success"
+    assert refused({"type": "system/turn_duration"},
+                   good) == "unknown:system/turn_duration"
+    assert refused(_attached("hook_success", hookEvent="PreToolUse"),
+                   good) == "unknown:attachment/hook_success"
+
+    assert ss.read_standing(str(tmp_path / "none")) == (None, "cut")
+    (tmp_path / "t.jsonl").write_text('{"type": "mode"}\n')
+    assert ss.read_standing(str(tmp_path / "t.jsonl")) == (None, "none")
 
 
 def test_turn_closings_of_a_whole_conversation(tmp_path):

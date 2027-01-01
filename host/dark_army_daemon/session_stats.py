@@ -1480,48 +1480,207 @@ def closing_words(transcript_path: str) -> str:
     return ""
 
 
-def standing_closing(transcript_path: str) -> Optional[str]:
-    """The closing message of the stop standing **now**, or `None` when it
-    cannot be told: unreadable, cut, or followed by anything the turn did
-    since (a tool call, a prompt). `closing_words` walks past all of those.
-    The records a compaction or a local command writes are walked past here
-    too: they ask the agent nothing."""
-    if not transcript_path:
-        return None
-    tail = _read_tail_bytes(transcript_path, CLOSING_TAIL_BYTES)
-    if not tail:
-        return None
-    for line in reversed(tail.decode("utf-8", errors="replace").splitlines()):
-        line = line.strip()
-        if not line:
+#: How far back `read_standing` may read, in `CLOSING_TAIL_BYTES` steps.
+CLOSING_REACH_BYTES = 1024 * 1024
+
+
+def _lines_from_end(path: str):
+    """The whole lines of a regular file, newest first, split on `\n` alone.
+
+    Yields `None` and ends where the rest cannot be read: past
+    `CLOSING_REACH_BYTES` from the size seen at the start, a short read, an
+    error, or not a regular file. Never a part of a line. Opened as
+    `_read_tail_bytes` opens, so a FIFO cannot block the loop."""
+    fd = None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            yield None
+            return
+        pos = st.st_size
+        floor = max(0, pos - CLOSING_REACH_BYTES)
+        pieces: list = []  # of the line not yet whole, its last piece first
+        while pos > floor:
+            size = min(CLOSING_TAIL_BYTES, pos - floor)
+            pos -= size
+            block = os.pread(fd, size, pos)
+            if len(block) != size:
+                yield None
+                return
+            parts = block.split(b"\n")
+            if len(parts) == 1:
+                pieces.append(block)
+                continue
+            pieces.append(parts[-1])
+            yield b"".join(reversed(pieces))
+            for i in range(len(parts) - 2, 0, -1):
+                yield parts[i]
+            pieces = [parts[0]]
+        yield None if floor else b"".join(reversed(pieces))
+    except (OSError, ValueError):
+        yield None
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def _starts_a_turn(obj: dict) -> bool:
+    """A `user` record that woke the agent carries a turn mark."""
+    return bool(obj.get("turnOrigin") or obj.get("turnPromptId"))
+
+
+def _is_record_only_notice(obj: dict) -> bool:
+    """A task notice written to the record and nowhere else. All four marks
+    at once: what anybody types lands only in `message.content`."""
+    source = obj.get("origin")
+    msg = obj.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    return (isinstance(source, dict)
+            and source.get("kind") == "task-notification"
+            and obj.get("promptSource") == "system"
+            and obj.get("queueTranscriptOnly") is True
+            and isinstance(content, str)
+            and content.startswith("<task-notification>"))
+
+
+#: The kinds of record that ask the agent nothing and say nothing of it, as
+#: `(type, None)`, `("system", subtype)` or `("attachment", its type)`. A
+#: closed list: anything else refuses. Add a kind only after counting, in
+#: real records, what follows it between a closing message and the next
+#: activity. Left out on purpose: `scheduled_task_fire` and
+#: `permission_retry` (a turn follows), `continued-in` (the words moved),
+#: `call-started` and `api-request` (a call has begun), `queued_command` and
+#: `file`, and the rare `informational`, `local_command`, `bridge_status`,
+#: `agents_killed` and `data-flow-incomplete`, which nothing proves harmless.
+_QUIET_KINDS = frozenset(
+    # Bookkeeping.
+    [(kind, None) for kind in (
+        "agent-name", "agent-setting", "ai-title", "api-request-route",
+        "artifact-autoreact-ledger", "atis-latch", "bridge-session",
+        "cost-state", "curious-sprout", "custom-title", "data-flow-records",
+        "derived-from", "file-history-snapshot", "last-prompt", "mode",
+        "permission-mode", "session-owner", "tools-used")]
+    + [("system", sub) for sub in (
+        "away_summary", "compact_boundary", "stop_hook_summary",
+        "turn_duration")]
+    + [("attachment", "prompt_snapshot")]
+    # What a compaction puts back.
+    + [("attachment", kind) for kind in (
+        "agent_listing_delta", "auto_mode_rules", "compact_file_reference",
+        "deferred_tools_delta", "environment", "hook_success",
+        "invoked_skills", "mcp_instructions_delta", "model",
+        "session_cron_carry", "skill_listing", "task_status")])
+
+
+def _is_quiet(obj: dict) -> bool:
+    """Whether the record is on the closed list, by its raw values."""
+    kind = obj.get("type")
+    if not isinstance(kind, str):
+        return False
+    part = None
+    attachment = obj.get("attachment")
+    if kind == "system":
+        part = obj.get("subtype")
+        if not isinstance(part, str):
+            return False
+    elif kind == "attachment":
+        part = (attachment.get("type")
+                if isinstance(attachment, dict) else None)
+        if not isinstance(part, str):
+            return False
+    if ((kind, part) == ("attachment", "hook_success")
+            and attachment.get("hookEvent") != "SessionStart"):
+        return False
+    return (kind, part) in _QUIET_KINDS
+
+
+def _record_kind(obj: dict) -> str:
+    """The record's kind for a refusal's cause alone: a name of Claude
+    Code's, never any words, and nothing is decided on it."""
+    kind = obj.get("type")
+    parts = [kind]
+    if kind == "system":
+        parts.append(obj.get("subtype"))
+    elif kind == "attachment":
+        attachment = obj.get("attachment")
+        parts.append(attachment.get("type")
+                     if isinstance(attachment, dict) else None)
+    # A value that is no string is not turned into one: it could hold words.
+    name = "/".join(p if isinstance(p, str) else "None" for p in parts)
+    return re.sub(r"[^A-Za-z0-9_/-]", "", name)[:60]
+
+
+def read_standing(path: str) -> tuple:
+    """`(words, "")`, the closing message of the stop standing now, or
+    `(None, cause)`. Reads from the newest record back and passes only what
+    it positively knows woke nobody. `cause` is `cut` (also no such file),
+    `damaged`, `turn`, `prompt`, `queued`, `working`, `unknown:<kind>` or
+    `none`."""
+    notices: dict = {}  # words of notices and removals, owed an enqueue
+    spare = 0  # notices and local records a `dequeue` may have taken
+    for line in _lines_from_end(path):
+        if line is None:
+            return None, "cut"
+        text = line.decode("utf-8", errors="replace").strip()
+        if not text:
             continue
         try:
-            obj = json.loads(line)
-        except ValueError:
-            return None
+            obj = json.loads(text)
+        except (ValueError, RecursionError):
+            return None, "damaged"
         if not isinstance(obj, dict):
-            return None
+            return None, "damaged"
+        if obj.get("isSidechain"):
+            continue
         kind = obj.get("type")
-        if obj.get("isMeta") or obj.get("isSidechain"):
-            continue
-        if kind == "user":
-            if _is_local_record(obj):
-                continue
-            return None
-        if kind != "assistant":
-            continue
         msg = obj.get("message")
         content = msg.get("content") if isinstance(msg, dict) else None
-        if not isinstance(content, list):
-            return None
-        blocks = [i for i in content if isinstance(i, dict)]
-        if any(i.get("type") == "tool_use" for i in blocks):
-            return None
-        text = "\n".join(str(i.get("text") or "") for i in blocks
-                         if i.get("type") == "text")
-        if text:
-            return text
-    return None
+        if kind == "user":
+            if _starts_a_turn(obj):
+                return None, "turn"
+            if _is_record_only_notice(obj):
+                notices[content] = notices.get(content, 0) + 1
+            elif not _is_local_record(obj):
+                return None, "prompt"
+            spare += 1
+        elif kind == "assistant":
+            if not isinstance(content, list):
+                return None, "damaged"
+            if not all(isinstance(i, dict)
+                       and i.get("type") in ("text", "thinking")
+                       for i in content):
+                return None, "working"
+            said = "\n".join(str(i.get("text") or "") for i in content
+                             if i.get("type") == "text")
+            return (said, "") if said else (None, "working")
+        elif kind == "queue-operation":
+            operation, words = obj.get("operation"), obj.get("content")
+            worded = isinstance(words, str)
+            # A removal has no marks, so its opening tag judges it: what was
+            # removed no longer waits, and it settles only the same words.
+            if (operation == "remove" and worded
+                    and words.startswith("<task-notification>")):
+                notices[words] = notices.get(words, 0) + 1
+            elif operation == "enqueue" and worded and notices.get(words):
+                notices[words] -= 1
+            elif operation == "dequeue" and spare:
+                spare -= 1
+            else:
+                return None, "queued"
+        elif not _is_quiet(obj):
+            return None, f"unknown:{_record_kind(obj)}"
+    return None, "none"
+
+
+def standing_closing(transcript_path: str) -> Optional[str]:
+    """The closing message of the stop standing **now**, or `None` when it
+    cannot be told (`read_standing`). `closing_words` walks past all of
+    what refuses here."""
+    return read_standing(transcript_path)[0]
 
 
 def _is_local_record(obj: dict) -> bool:
@@ -1550,9 +1709,8 @@ TURN_CLOSINGS_BYTES = 32 * 1024 * 1024
 
 def turn_closings(transcript_path: str,
                   limit: int = TURN_CLOSINGS_BYTES) -> Optional[list]:
-    """The closing message of every ended turn of the whole transcript, by
-    `standing_closing`'s record rules, or `None` when that cannot prove what
-    was asked: the file is missing, longer than `limit`, holds a line that
+    """The closing message of every ended turn of the whole transcript, or
+    `None` when it cannot prove what was asked: the file is missing, longer than `limit`, holds a line that
     does not parse or an assistant record whose content is not a list, or
     holds an `AskUserQuestion` call or one that parks a card's question."""
     if not transcript_path:
