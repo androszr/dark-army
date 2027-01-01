@@ -1370,8 +1370,8 @@ def test_standing_closing_still_gives_way_to_a_new_record(tmp_path):
 
     assert refused({"type": "shiny-new"}, good) == "unknown:shiny-new"
     # A call to the model has begun: its answer is not in the record yet.
-    for begun in ("api-request", "call-started"):
-        assert refused({"type": begun}, good) == f"unknown:{begun}"
+    assert refused({"type": "api-request"}, good) == "unknown:api-request"
+    assert refused({"type": "call-started"}, good) == "unknown:call-started"
     assert refused({"x": 1}, good) == "unknown:None"
     assert refused({"type": "system", "subtype": "shiny"},
                    good) == "unknown:system/shiny"
