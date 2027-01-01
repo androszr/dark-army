@@ -439,22 +439,31 @@ func at(_ times: [Double]) -> [CommChat.Bubble] {
         CommChat.Bubble(id: $0.offset, role: .agent, text: "x", ts: $0.element, lastSeq: $0.offset)
     }
 }
-let steps80 = (0..<80).map { 100_000 + Double($0) * 20 }
-out["firstWindow"] = [
-    CommChat.firstWindow(at(steps80)),                                        // a busy hour
-    CommChat.firstWindow(at((0..<40).map { 100_000 + Double($0) * 900 })),    // a quiet one
-    CommChat.firstWindow(at((0..<20).map { 1000 + Double($0) }
-                            + [90_000])),                                     // after a night
-    CommChat.firstWindow(at((0..<20).map { 1000 + Double($0) }
-                            + (0..<18).map { 90_000 + Double($0) * 100 })),   // 18 within the hour
-    CommChat.firstWindow(at((0..<20).map { 1000 + Double($0) }
-                            + [90_000 - 3600] + (0..<14).map { _ in 90_000 })),  // exactly an hour
-    CommChat.firstWindow(at(Array(repeating: 0, count: 80))),                 // no times
-    CommChat.firstWindow(at([0, 0, 1000] + Array(repeating: 0, count: 8)
-                            + [90_000] + Array(repeating: 0, count: 4))),     // no time ends nothing
-    CommChat.firstWindow(at([1, 2, 3])),                                      // fewer than 10
-    CommChat.firstWindow([]),
-]
+// One typed line each: GitHub's compiler gives up on them as one list.
+func times(_ count: Int, from: Double, every: Double) -> [Double] {
+    (0..<count).map { (i: Int) -> Double in from + Double(i) * every }
+}
+let evening: [Double] = times(20, from: 1000, every: 1)
+let busyHour: [Double] = times(80, from: 100_000, every: 20)
+let quietHours: [Double] = times(40, from: 100_000, every: 900)
+let afterNight: [Double] = evening + [90_000.0]
+let within18: [Double] = evening + times(18, from: 90_000, every: 100)
+let exactlyHour: [Double] = evening + [86_400.0] + times(14, from: 90_000, every: 0)
+let noTimes: [Double] = times(80, from: 0, every: 0)
+let someTimes: [Double] = [0, 0, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 90_000, 0, 0, 0, 0]
+let underTen: [Double] = [1, 2, 3]
+let noBubbles: [CommChat.Bubble] = []
+var firstWindows: [Int] = []
+firstWindows.append(CommChat.firstWindow(at(busyHour)))
+firstWindows.append(CommChat.firstWindow(at(quietHours)))
+firstWindows.append(CommChat.firstWindow(at(afterNight)))
+firstWindows.append(CommChat.firstWindow(at(within18)))     // 18 within the hour
+firstWindows.append(CommChat.firstWindow(at(exactlyHour)))
+firstWindows.append(CommChat.firstWindow(at(noTimes)))
+firstWindows.append(CommChat.firstWindow(at(someTimes)))    // no time ends nothing
+firstWindows.append(CommChat.firstWindow(at(underTen)))     // fewer than 10
+firstWindows.append(CommChat.firstWindow(noBubbles))
+out["firstWindow"] = firstWindows
 func folds(_ loaded: Bool, _ wentAway: Bool, _ atBottom: Bool, _ gap: Double, _ busy: Bool) -> Bool {
     CommChat.foldsBack(loaded: loaded, wentAway: wentAway, atBottom: atBottom, gap: gap, busy: busy)
 }

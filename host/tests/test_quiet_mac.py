@@ -577,6 +577,8 @@ def test_merge_quiet_slows_and_then_gives_full_speed_back(world):
                             "while :; do :; done" % (world.tmp, world.tmp))
     assert not _slow(shell)
     front = world.front()
+    # The record first: a crowded machine lowers a priority by itself.
+    _until(lambda: shell in quiet.slowed_of(world.record()))
     _until(lambda: _slow(shell))
     record = world.record()
     assert shell in quiet.slowed_of(record) and record["cards"] == ["12345678"]
