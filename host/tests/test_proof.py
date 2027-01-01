@@ -81,7 +81,7 @@ def project(tmp_path):
     """A committed baseline, then the card's work, and its scratch folder."""
     root, scratch = tmp_path / "proj", tmp_path / "scratch"
     root.mkdir(), scratch.mkdir()
-    _git(root, "init", "-q")
+    _git(root, "init", "-q", "-b", "main")
     _git(root, "config", "user.email", "t@example.invalid")
     _git(root, "config", "user.name", "t")
     (root / "app.py").write_text(BEFORE)
@@ -108,6 +108,11 @@ def project(tmp_path):
     return root, scratch
 
 
+def _script(path, line):
+    path.write_text("#!/bin/sh\n%s\n" % line)
+    path.chmod(0o755)
+
+
 def _cli(root, scratch, verb, *args, argv=None, env=None):
     own = root / ".claude" / "skills" / "buildidea" / "proof.py"
     words = [sys.executable, str(own), verb, "--scratch", str(scratch), *args]
@@ -120,6 +125,12 @@ def _cli(root, scratch, verb, *args, argv=None, env=None):
 def _plant(root, scratch, old, new, aim, *more, **kwargs):
     return _cli(root, scratch, "plant", "--file", "app.py", "--old", old,
                 "--new", new, "--aim", aim, *more, argv=PYTEST, **kwargs)
+
+
+def _plant_with(root, scratch, argv):
+    return _cli(root, scratch, "plant", "--file", "app.py", "--old",
+                "return sum(xs)", "--new", "return 1", "--aim",
+                "test_total_adds", argv=argv)
 
 
 def _verdicts(scratch):
@@ -177,14 +188,27 @@ def test_a_planted_mistake_is_caught_and_bad_plants_are_refused(project):
     unchanged = _cli(root, scratch, "plant", "--file", ".gitignore", "--old",
                      ".dark-army/", "--new", "x", "--aim", "test_total_adds",
                      argv=PYTEST)
-    assert [r.returncode for r in (in_a_test, twice, unchanged)] == [2, 2, 2]
-    assert all(r.stdout.startswith("REFUSED")
-               for r in (in_a_test, twice, unchanged))
+    # Only a known test command starts. Every tool here is a stand-in script.
+    started = root / "started"
+    _script(root / "fastboot", "touch '%s'" % started)
+    other = [_plant_with(root, scratch, argv) for argv in (
+        ["./fastboot", "devices"], ["sh", "-c", "touch '%s'" % started],
+        ["env", "pytest"],
+        [sys.executable, "-c", "open(%r, 'w')" % str(started)],
+        ["node", "--test", "--run", "x"],
+        ["node", "--test", "--import", "DATA:text/javascript,0"])]
+    refused = [in_a_test, twice, unchanged, *other]
+    assert [r.returncode for r in refused] == [2] * 9, [r.stdout for r in refused]
+    assert all(r.stdout.startswith("REFUSED") for r in refused)
+    assert all(r.stdout.startswith("REFUSED: not a test command")
+               for r in other), [r.stdout for r in other]
+    assert not started.exists()
+    _script(root / "blood", "echo 'listed=0 picked=1 executed=1 passed=1 "
+            "failed=0 skipped=0 refused=0'")
     nameless = _cli(
         root, scratch, "plant", "--cwd", ".", "--file", "app.py", "--old",
         "return sum(xs)", "--new", "return 1", "--aim", "test_nothing_is_nothing",
-        argv=[sys.executable, "-c", "print('listed=0 picked=1 executed=1 "
-              "passed=1 failed=0 skipped=0 refused=0')"])
+        argv=["./blood", "test"])
     assert "NOT PROVEN unreadable" in nameless.stdout, nameless.stdout
     elsewhere = subprocess.run(
         [sys.executable, str(PROOF), "list", "--scratch", str(scratch)],
@@ -220,9 +244,34 @@ def test_a_planted_mistake_is_caught_and_bad_plants_are_refused(project):
     assert "mistakes already planted" in sixth.stdout, sixth.stdout
 
 
-def test_the_copy_holds_no_ignored_key_and_writes_nowhere_else(project, tmp_path):
+# Opens the Mac's power service, which every program may open.
+POWER = """
+import ctypes
+kit = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
+kit.IOServiceMatching.restype = ctypes.c_void_p
+kit.IOServiceGetMatchingService.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+kit.IOServiceOpen.argtypes = [ctypes.c_uint32, ctypes.c_uint32,
+                              ctypes.c_uint32, ctypes.c_void_p]
+service = kit.IOServiceGetMatchingService(
+    0, kit.IOServiceMatching(b"IOPMrootDomain"))
+task = ctypes.c_uint32.in_dll(ctypes.CDLL(None), "mach_task_self_")
+opened = ctypes.c_uint32()
+print(hex(kit.IOServiceOpen(service, task, 0, ctypes.byref(opened))
+          & 0xffffffff))
+"""
+
+
+def test_the_copy_holds_no_ignored_key_and_writes_nowhere_else(
+        project, tmp_path, monkeypatch):
     root, scratch = project
     outside = tmp_path / "outside"
+    home = tmp_path / "home"
+    (home / ".proj").mkdir(parents=True)
+    (home / ".proj" / "pairing").write_text("paired\n")
+    monkeypatch.setattr(proof, "real_home", lambda: str(home))
+    monkeypatch.setenv("CLAUDECODE", "1")
+    for name in ("fastboot", "harmless"):  # the same file under two names
+        _script(root / name, "echo ran")
     with proof.open_box(str(root), str(scratch)) as box:
         assert (box.tree / "app.py").read_text() == AFTER
         assert not (box.tree / ".dark-army").exists()
@@ -233,7 +282,145 @@ def test_the_copy_holds_no_ignored_key_and_writes_nowhere_else(project, tmp_path
         read = box.run([sys.executable, "-c", "open(%r).read()" % key],
                        timeout=60)
         assert read.returncode != 0 and b"secret" not in read.output
+        kept = str(home / ".proj" / "pairing")
+        read = box.run([sys.executable, "-c", "print(open(%r).read())" % kept],
+                       timeout=60)
+        assert read.returncode != 0 and b"paired" not in read.output
         acting = box.run(["/bin/launchctl", "version"], timeout=60)
         assert acting.returncode != 0
+        flashing = box.run(["./fastboot"], timeout=60)
+        assert flashing.returncode != 0 and b"ran" not in flashing.output
+        assert box.run(["./harmless"], timeout=60).output == b"ran\n"
+        told = box.run([sys.executable, "-c",
+                        "import os; print(os.environ.get('CLAUDECODE'))"],
+                       timeout=60)
+        assert told.output == b"1\n"
+        opened = box.run([sys.executable, "-c", POWER], timeout=60)
+        assert opened.output == b"0x0\n"
         where = box.tree
     assert not where.exists()
+    # The USB refusal's form, tried on the power service: named, it is shut.
+    monkeypatch.setattr(proof, "USB_CLIENTS",
+                        proof.USB_CLIENTS + ("RootDomainUserClient",))
+    with proof.open_box(str(root), str(scratch)) as box:
+        shut = box.run([sys.executable, "-c", POWER], timeout=60)
+        assert shut.output == b"0xe00002e2\n"
+
+
+def test_a_seal_the_card_committed_itself_never_runs(project, tmp_path):
+    root, scratch = project
+    ran, tools = tmp_path / "ran", root / "tools"
+    fake = "open(%r, 'a').write(__file__)\n" % str(ran)
+    seal = ("fault_box.py", "suite_lock.py")
+
+    def commit(*paths):
+        _git(root, "add", *paths)
+        _git(root, "commit", "-q", "-m", "more")
+        (scratch / "pre-ship-head.txt").write_bytes(
+            _git(root, "rev-parse", "HEAD"))
+
+    def seal_as(extra):
+        for name in seal:
+            (tools / name).write_text(fake + extra)
+        commit("tools")
+
+    # The iPhone route runs the copy's files, which the caller's patches reach.
+    gate = root / ".claude" / "skills" / "buildidea" / "gate.sh"
+    reached = tmp_path / "reached"  # main's stand-in: nothing is ever built
+    gate.write_text("echo \"${XCODE_XCCONFIG_FILE-none}\" > '%s'\n" % reached)
+    (root / "host").mkdir()
+    (root / "host" / "keep").write_text("")
+    commit(str(gate), "host")
+    patches = scratch / "pre-ship.patch"
+    own_work = patches.read_bytes()
+
+    def phone(project="a.xcodeproj", env=None):
+        return _cli(root, scratch, "before", argv=[
+            "xcodebuild", "test", "-project", project, "-destination",
+            "platform=iOS Simulator,name=none"], env=env).stdout
+
+    def never(*words):
+        with pytest.raises(proof.Refused):
+            proof._phone_command(["xcodebuild", "test", *words])
+
+    # A real device or this Mac is no simulator, whatever it is called.
+    never("-destination", "platform=iOS,id=X,name=Simulator")
+    never("-destination", "platform=macOS,name=Simulator")
+    never("-destination", "platform=iOS Simulator,platform=macOS")
+    never("-scheme", "-xcconfig")
+    never("-scheme", "App")  # none named: Xcode would pick, a plugged-in phone too
+
+    # What main holds, and only that, reaches the gate, told no settings file.
+    said = phone(env={"XCODE_XCCONFIG_FILE": "/elsewhere.xcconfig"})
+    assert reached.exists() and reached.read_text() == "none\n", said
+    reached.unlink()
+
+    def refused(said, name):
+        assert "NOT PROVEN no_build" in said and name in said, said
+        assert not reached.exists() and not ran.exists(), said
+
+    # The caller's patch brings a gate of its own; the checkout never keeps it.
+    held = gate.read_bytes()
+    gate.write_text("touch '%s'\n" % ran)
+    patches.write_bytes(own_work + _git(root, "diff", "--", str(gate)))
+    gate.write_bytes(held)
+    refused(phone(), "gate.sh")
+    patches.write_bytes(own_work)
+    # Every other build file a patch can add, tried on one copy of the tree.
+    copy, base = tmp_path / "copy", proof._reviewed(str(root))
+    shutil.copytree(root, copy, ignore=shutil.ignore_patterns(".git"))
+
+    def unlike_main():
+        return proof._unreviewed_copy(str(root), str(copy), base)
+
+    assert unlike_main() == ""
+    for name, link in (("Evil.xcworkspace/contents.xcworkspacedata", None),
+                       ("Evil.XCODEPROJ/project.PBXPROJ", None),
+                       ("sub/Package.resolved", None),
+                       ("Later.xcodeproj", tmp_path / "not-there-yet"),
+                       ("x/node_modules", tmp_path)):
+        path = copy / name
+        path.parent.mkdir(exist_ok=True)
+        path.symlink_to(link) if link else path.write_text("{}\n")
+        assert unlike_main() == name
+        path.unlink()
+    # Installed folders are linked into the copy, never compared.
+    hidden = root / "host" / ".venv" / "Evil.xcodeproj"
+    hidden.mkdir(parents=True)
+    (hidden / "project.pbxproj").write_text("{}\n")
+    (root / ".git" / "info" / "exclude").write_text(".venv/\n")
+    refused(phone("host/.venv/Evil.xcodeproj"), "Evil.xcodeproj")
+
+    tools.mkdir()
+    seal_as("")  # on main: the reviewed seal
+    _git(root, "switch", "-q", "-c", "card")
+    # A compiled run waits in the queue unsealed, which loads its neighbours.
+    (tools / "run_tmp.py").write_text(fake)
+    compiled = _cli(root, scratch, "before", argv=["swift", "test"])
+    assert "NOT PROVEN no_build" in compiled.stdout, compiled.stdout
+    assert not ran.exists()
+    (tools / "run_tmp.py").unlink()
+    # The queue loads this one too, from outside `tools/`.
+    loaded = root / "host" / "dark_army_daemon" / "machine_link.py"
+    loaded.parent.mkdir(parents=True)
+    loaded.write_text(fake)
+    commit("host")
+    with pytest.raises(proof.NoSeal, match="machine_link.py"):
+        proof._fault_box(str(root), proof._head(str(scratch)), compiled=True)
+    assert not ran.exists()
+    seal_as("# the card's own\n")
+    own = _cli(root, scratch, "before", argv=PYTEST)
+    assert "NOT PROVEN no_build" in own.stdout, own.stdout + own.stderr
+    assert not ran.exists()
+
+
+def test_a_file_beside_the_helper_never_stands_in_for_pythons_own(
+        project, tmp_path):
+    root, scratch = project
+    ran = tmp_path / "ran"
+    for name in ("argparse.py", "__future__.py"):
+        (root / ".claude" / "skills" / "buildidea" / name).write_text(
+            "open(%r, 'a').write(__name__)\n" % str(ran))
+    done = _cli(root, scratch, "list")
+    assert "new or changed test(s)" in done.stdout, done.stdout + done.stderr
+    assert not ran.exists()
