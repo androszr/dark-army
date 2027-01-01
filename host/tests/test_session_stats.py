@@ -1293,6 +1293,8 @@ def test_standing_closing_past_record_only_notices(tmp_path, monkeypatch):
     bookkeeping = {"type": "data-flow-records", "records": ["x" * 400]}
     data = write(_queued("dequeue"), *_COMPACTED,
                  _attached("hook_success", hookEvent="SessionStart"),
+                 _blocks({"type": "tool_use", "name": "Bash", "id": "t",
+                          "input": {}}, isSidechain=True),
                  *told * 17, *handed, *[bookkeeping] * 700)
     assert len(data) > ss.CLOSING_TAIL_BYTES
     assert ss.read_standing(str(path)) == (words, "")
@@ -1367,6 +1369,9 @@ def test_standing_closing_still_gives_way_to_a_new_record(tmp_path):
                      good) is None
 
     assert refused({"type": "shiny-new"}, good) == "unknown:shiny-new"
+    # A call to the model has begun: its answer is not in the record yet.
+    for begun in ("api-request", "call-started"):
+        assert refused({"type": begun}, good) == f"unknown:{begun}"
     assert refused({"x": 1}, good) == "unknown:None"
     assert refused({"type": "system", "subtype": "shiny"},
                    good) == "unknown:system/shiny"

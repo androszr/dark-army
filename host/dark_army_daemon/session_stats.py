@@ -1709,9 +1709,8 @@ TURN_CLOSINGS_BYTES = 32 * 1024 * 1024
 
 def turn_closings(transcript_path: str,
                   limit: int = TURN_CLOSINGS_BYTES) -> Optional[list]:
-    """The closing message of every ended turn of the whole transcript, by
-    `standing_closing`'s record rules, or `None` when that cannot prove what
-    was asked: the file is missing, longer than `limit`, holds a line that
+    """The closing message of every ended turn of the whole transcript, or
+    `None` when it cannot prove what was asked: the file is missing, longer than `limit`, holds a line that
     does not parse or an assistant record whose content is not a list, or
     holds an `AskUserQuestion` call or one that parks a card's question."""
     if not transcript_path:
