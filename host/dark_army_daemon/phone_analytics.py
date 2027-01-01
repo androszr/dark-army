@@ -207,6 +207,8 @@ PHONE_EVENTS: dict = {
     "comm_newest_pressed": {"surface": frozenset({"phone"}),
                             "kind": frozenset({"plain", "new", "needs_ok"}),
                             "distance": frozenset({"near", "far"})},
+    # **Load more** over a chat, the phone's side of the Mac's event.
+    "comm_earlier_pressed": {"surface": frozenset({"phone"}), "page": (1, 20)},
     # The message field taken to full height, and a message that did not go.
     "phone_field_full_height": {"surface": frozenset({"chief", "lead", "agent"})},
     # A chat found a keyboard's room kept with nobody typing.

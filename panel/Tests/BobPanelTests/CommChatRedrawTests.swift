@@ -332,6 +332,66 @@ final class CommChatRedrawTests: XCTestCase {
         #if DEBUG
         XCTAssertEqual(MissionChatPane.bodyEvaluations, 0, reading("same queue"))
         #endif
+        try assertOnlyWhatChangedIsDrawnAndRead(client, host)
+    }
+
+    /// The pane may run for any fact; a message is drawn again only when
+    /// something it shows changed, and a new step reads only what was said
+    /// since the person's last words.
+    private func assertOnlyWhatChangedIsDrawnAndRead(
+        _ client: DaemonClient, _ host: NSHostingView<MissionChatPane>) throws {
+        #if DEBUG
+        var list = turns(4)
+        list[3].text += "\n\nSee 3c4112cd."
+        list[3].names = [CommChat.NameRef(code: "3c4112cd", id: "c2", name: "Lark")]
+        var title = "Old heron"
+        var question = 0
+        func push() throws {
+            question += 1
+            let ask = try JSONDecoder().decode(ChiefAsk.self, from: Data(
+                #"{"id": "q\#(question)", "question": "Which \#(question)?", "options": []}"#.utf8))
+            let card = try JSONDecoder().decode(BoardCard.self, from: Data(
+                #"{"id": "c2", "title": "\#(title)"}"#.utf8))
+            frames += 1
+            var snap = Snapshot()
+            snap.generatedAt = Double(frames)
+            snap.agents.running = [agent(session), agent(other)]
+            snap.board.cards = [card]
+            snap.mission.chiefAsks = [ask]
+            client.apply(snap, normalized: "frame-\(frames)-facts", via: "test")
+        }
+        func drawn(_ what: String, _ rows: Int, _ change: () throws -> Void) throws {
+            settle(host, nil, "the chat never held still before \(what)")
+            MissionChatPane.rowsDrawn = 0
+            CommChat.turnsRead = 0
+            try change()
+            settle(host, nil, "the chat never held still after \(what)")
+            XCTAssertEqual(MissionChatPane.rowsDrawn, rows, what)
+        }
+        try push()
+        CommChatFeed.shared.adopt(turns: list, session: session)
+        try drawn("another fact of the chat", 0) { try push() }
+        try drawn("a tool step", 0) {
+            list.append(CommChat.Turn(seq: 8, kind: "tool", ts: 8, text: "", tool: "Read"))
+            CommChatFeed.shared.adopt(turns: list, session: session)
+        }
+        // The person's last words are turn 6: it and the two after it.
+        XCTAssertEqual(CommChat.turnsRead, 3, "a tool step read the whole conversation")
+        try drawn("a changed message", 1) {
+            list[5].text += "\n\nAnd one more line."
+            CommChatFeed.shared.adopt(turns: list, session: session)
+        }
+        try drawn("a renamed card", 1) {
+            title = "New heron"
+            try push()
+        }
+        XCTAssertTrue(words(in: host).contains { $0.contains("New heron") },
+                      "the renamed card's new name is not shown")
+        #endif
+    }
+
+    private func words(in view: NSView) -> [String] {
+        ((view as? NSTextView).map { [$0.string] } ?? []) + view.subviews.flatMap(words(in:))
     }
 
     // MARK: - The draft on disk

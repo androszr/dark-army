@@ -322,13 +322,8 @@ final class ChatHoldsStillTests: XCTestCase {
         let chat = open()
         scrollUp(chat)
         assertHolds(chat, "a new message") { adopt(plus(turns(45), 1)) }
-    }
-
-    func testTenMessagesInARowLeaveTheWordsWhereTheyAre() {
-        let chat = open()
-        scrollUp(chat)
         assertHolds(chat, "ten in a row") {
-            for n in 1...10 {
+            for n in 2...11 {
                 adopt(plus(turns(45), n))
                 settle(chat.host, 3)
             }
@@ -479,14 +474,18 @@ final class ChatHoldsStillTests: XCTestCase {
     }
 
     func testAfterShowEarlierANewMessageLeavesTheWordsWhereTheyAre() throws {
-        let chat = open()
-        // To the top: the earlier messages load there.
-        wheel(chat, 30_000)
+        let chat = open(75)
+        // To the top: nothing loads by itself there.
+        wheel(chat, 60_000)
         settle(chat.host, 30)
-        XCTAssertNotNil(place("M0.", chat), "the earlier messages were never drawn")
+        XCTAssertNotNil(place("M45.", chat), "the chat does not open on its newest 30")
+        XCTAssertNil(place("M44.", chat), "older messages loaded without a press")
+        assertHolds(chat, "Load more") { pressLoadMore(chat) }
+        XCTAssertNotNil(place("M15.", chat), "the press did not load 30 older messages")
+        XCTAssertNil(place("M14.", chat), "the press loaded more than 30")
         wheel(chat, -300)
         settle(chat.host, 20)
-        assertHolds(chat, "after Show earlier") { adopt(plus(turns(45), 1)) }
+        assertHolds(chat, "after Load more") { adopt(plus(turns(75), 1)) }
     }
 
     func testABarAboveTheChatMovesTheInnerScrollNotTheWords() {
@@ -594,6 +593,18 @@ final class ChatHoldsStillTests: XCTestCase {
     private static let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
 
     private func button(_ chat: Chat) -> AnyObject? {
+        element(chat, Self.isNewest)
+    }
+
+    private func pressLoadMore(_ chat: Chat, file: StaticString = #filePath,
+                               line: UInt = #line) {
+        XCTAssertTrue(PumpWait.until {
+            self.element(chat) { $0 == "Load more" }?.accessibilityPerformPress?() == true
+        }, "no Load more to press", file: file, line: line)
+        settle(chat.host, 30)
+    }
+
+    private func element(_ chat: Chat, _ matches: (String) -> Bool) -> AnyObject? {
         if NSApp.accessibilityAttributeValue(Self.enhanced) as? Bool != true {
             NSApp.accessibilitySetValue(true, forAttribute: Self.enhanced)
             addTeardownBlock { @MainActor in
@@ -606,7 +617,7 @@ final class ChatHoldsStillTests: XCTestCase {
         while !queue.isEmpty, seen < 20_000 {
             let element = queue.removeFirst()
             seen += 1
-            if Self.isNewest(spoken(element)) { return element }
+            if matches(spoken(element)) { return element }
             queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
         }
         return nil
@@ -839,6 +850,32 @@ final class ChatHoldsStillTests: XCTestCase {
         settle(chat.host, 20)
         assertFollows(chat, "after release") { adopt(plus(turns(45), 6)) }
         XCTAssertNil(place("M15.", chat), "released: the oldest rows are trimmed")
+
+        // A loaded page folds back once they rest at the newest, but not
+        // while words are marked. The new messages came hours later, so the
+        // first window is the newest ten: from M41.
+        scrollUp(chat)
+        pressLoadMore(chat)
+        XCTAssertNotNil(place("M11.", chat), "the press loaded no older page")
+        let marked = texts(chat).last
+        marked?.setSelectedRange(NSRange(location: 0, length: 4))
+        #if DEBUG
+        MissionChatPane.foldLooks = 0
+        wheel(chat, -60_000)
+        XCTAssertTrue(PumpWait.until { MissionChatPane.foldLooks > 0 },
+                      "nobody looked whether the page may fold")
+        settle(chat.host, 10)
+        #endif
+        XCTAssertNotNil(place("M11.", chat), "folded while words were marked")
+        marked?.setSelectedRange(NSRange(location: 0, length: 0))
+        scrollUp(chat, 200)
+        wheel(chat, -60_000)
+        settle(chat.host, 5)
+        assertHolds(chat, "folding back") {
+            XCTAssertTrue(PumpWait.until { self.place("M11.", chat) == nil },
+                          "the loaded page never folded away")
+        }
+        atNewest(chat.scroll, "folded at the end")
     }
 
     // MARK: - Follows
