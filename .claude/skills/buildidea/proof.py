@@ -30,11 +30,28 @@ document text is never proven by being red before: it needs one harmless change
 that leaves it green and one mistake that turns it red, unless the text is
 itself the promise (`--promise`).
 
+It starts only test runners it knows (`known_command`); anything else, a shell
+or a script included, is refused. The sealed copy opens no USB device or
+serial port, starts no flashing tool and cannot read the project's own data
+folder in the home folder. Code that must run unsealed (the project's seal and
+its queue) has to be what `main` already holds.
+
 Standard library only, Python 3.9. The pack ships this file byte for byte, so
 it carries no double brace.
 """
 
-from __future__ import annotations
+import sys
+
+if __name__ == "__main__":
+    # Before any other import: a file beside this one must not stand in for a
+    # part of Python, and no cached compiled file is read. `os` is loaded
+    # already; no `from __future__` line, which would import first.
+    import os
+    _here = os.path.dirname(os.path.realpath(__file__))
+    sys.path[:] = [p for p in sys.path
+                   if os.path.realpath(p or ".") != _here]
+    sys.dont_write_bytecode = True
+    sys.pycache_prefix = os.devnull
 
 import argparse
 import ast
@@ -49,7 +66,6 @@ import shutil
 import signal
 import statistics
 import subprocess
-import sys
 import tempfile
 import textwrap
 import time
@@ -89,7 +105,12 @@ EPHEMERAL = 49152
 PRIVATE_HOME = (".dark-army", ".bob-companion", ".ssh", "Library/Keychains",
                 ".codex", ".grok", ".aws", ".netrc", ".config/gh", ".gnupg",
                 ".npmrc", ".git-credentials", ".docker", ".kube",
-                ".config/gcloud")
+                ".config/gcloud", ".fly", ".cargo/credentials.toml")
+#: The one script the iPhone route and the queue start.
+GATE = ".claude/skills/buildidea/gate.sh"
+#: What the queue loads or starts unsealed from outside `tools/`.
+QUEUE_LOADS = ("host/dark_army_daemon/machine_link.py",
+               "host/dark_army_daemon/machine_projects.py", GATE)
 #: The refusals of Dark Army's `tools/fault_box.py`, for a project without one.
 FORBIDDEN_PROGRAMS = ("/bin/launchctl", "/usr/bin/osascript", "/usr/bin/open",
                       "/usr/bin/security", "/usr/bin/pkill", "/usr/bin/killall",
@@ -107,6 +128,54 @@ KEEP_ENV = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME", "SHELL",
             "TERM", "DEVELOPER_DIR", "SDKROOT", "CI")
 
 
+#: The USB doors, by Apple's class names. The seal takes an unknown name
+#: without a word, so a new macOS needs these checked (`ioclasscount`).
+USB_CLIENTS = (
+    "AppleUSBHostDeviceUserClient", "AppleUSBHostInterfaceUserClient",
+    "AppleUSBHostUserClient", "AppleUSBHostFrameworkClient",
+    "AppleUSBHostFrameworkDeviceClient",
+    "AppleUSBHostFrameworkInterfaceClient", "IOUSBDeviceUserClientV2",
+    "IOUSBInterfaceUserClientV2", "IOUSBInterfaceUserClientV3",
+    "AppleUSBSerialUserClient")
+#: Flashing tools, by the last part of their path.
+FLASHING_TOOLS = r"adb|fastboot|mtk|mtkclient|mtk_gui|mtk\.py|mtk_gui\.py"
+
+_PYTHON = re.compile(r"python(3(\.\d+)?)?")
+#: The word a runner's program must be followed by.
+_TEST_WORDS = {"swift": ("test", "build"), "cargo": ("test",),
+               "blood": ("test",), "xcodebuild": ("test",)}
+#: Code on a `node` command line, never a test file: `--run` starts a
+#: `package.json` shell script, and a `data:` URL is code in any case.
+_NODE_CODE = re.compile(
+    r"^-(?:e|p|pe)$|^--(?:eval|print|run)(?:=|$)|(?:^|=)(?i:data):")
+RUNNERS = ("pytest, python -m pytest or -m unittest, swift test or build, "
+           "cargo test, blood test, xcodebuild test, node --test, vitest, "
+           "and npm, pnpm or yarn test")
+
+
+def known_command(argv):
+    """Whether this starts a test runner the helper knows, judged by the last
+    part of the program's path and the words right after it. A test may itself
+    start programs: the seal is the wall, this only keeps the helper from being
+    a launcher for anything."""
+    if not argv:
+        return False
+    name, rest = os.path.basename(argv[0]), list(argv[1:])
+    if name in ("pytest", "vitest"):
+        return True
+    if _PYTHON.fullmatch(name):
+        return rest[:2] in (["-m", "pytest"], ["-m", "unittest"])
+    if name in _TEST_WORDS:
+        return bool(rest) and rest[0] in _TEST_WORDS[name]
+    if name == "node":
+        return rest[:1] == ["--test"] \
+            and not any(_NODE_CODE.search(w.strip()) for w in rest)
+    if name in ("npm", "pnpm", "yarn"):
+        return rest[:1] == ["test"] \
+            or rest[:2] in (["run", "test"], ["exec", "vitest"])
+    return False
+
+
 class Refused(Exception):
     """The request breaks a rule of the proof; nothing ran."""
 
@@ -119,7 +188,9 @@ class NoSeal(Exception):
 
 def _git(root, *args, check=False):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    done = subprocess.run(["git", "-C", root, "-c", "core.quotePath=false"]
+    # A replace ref would let a comparison with main answer for another file.
+    done = subprocess.run(["git", "-C", root, "--no-replace-objects",
+                           "-c", "core.quotePath=false"]
                           + list(args), capture_output=True, env=env, timeout=120)
     if done.returncode and check:
         raise Refused("git %s failed: %s" % (
@@ -311,9 +382,25 @@ def real_home():
     return pwd.getpwuid(os.getuid()).pw_dir
 
 
+def _device_rules():
+    """No USB device, serial port, phone-tool server or flashing tool."""
+    return "\n".join((
+        "(deny iokit-open-user-client (iokit-user-client-class %s))"
+        % " ".join('"%s"' % n for n in USB_CLIENTS),
+        "(deny iokit-open-service (iokit-registry-entry-class"
+        " \"IOUSBHostDevice\" \"IOUSBHostInterface\"))",
+        # A run's own terminals are `/dev/ttysN` and are not named here.
+        "(deny file-read* file-write* file-ioctl"
+        " (regex #\"^/dev/(cu|tty)\\.\"))",
+        "(deny network-outbound (remote ip \"localhost:5037\"))",
+        "(deny process-exec (regex #\"(^|/)(%s)$\"))" % FLASHING_TOOLS)) + "\n"
+
+
 def _source_rules(source):
-    """No key and no `.env` of the checkout being proved, its main checkout
-    and its card folders included."""
+    """What both seals add, last, so these refusals win: no key and no `.env`
+    of the checkout being proved (its main checkout and card folders
+    included), not the project's data folder in the home folder, and no
+    device."""
     roots = {os.path.realpath(source)}
     common = _git(source, "rev-parse", "--git-common-dir").decode().strip()
     if os.path.basename(common) == ".git":
@@ -324,7 +411,15 @@ def _source_rules(source):
         top = "^%s/(.*/)?" % re.sub(r'([.^$*+?()\[\]{}|\\])', r"\\\1", root)
         rules += ['(regex #"%s(\\.dark-army|\\.bob-companion)(/|$)")' % top,
                   '(regex #"%s\\.env[^/]*(/|$)")' % top]
-    return "(deny file-read* file-write* %s)\n" % " ".join(rules)
+        # `~/.<project>`. A name with rules of its own is left to them: a
+        # later refusal would close the fault box's opening in `.dark-army`.
+        name = "." + os.path.basename(root)
+        if name not in PRIVATE_HOME + TOOLCHAINS:
+            data = os.path.join(real_home(), name)
+            rules += ["(subpath %s)" % _quoted(p)
+                      for p in sorted({data, os.path.realpath(data)})]
+    return "(deny file-read* file-write* %s)\n%s" % (" ".join(rules),
+                                                     _device_rules())
 
 
 def _listening_ports():
@@ -506,19 +601,125 @@ class _Plain:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
-def _fault_box(root, head):
+def _reviewed(root):
+    """Where HEAD left main (else master): what a review has already passed.
+    The caller names no part of it."""
+    for branch in ("main", "master"):
+        ref = "refs/heads/" + branch
+        if _git(root, "rev-parse", "--verify", "--quiet", ref):
+            base = _git(root, "merge-base", "HEAD", ref).decode().strip()
+            if base:
+                return base
+            break
+    raise NoSeal("no main branch to check this card's unsealed code against")
+
+
+def _as_held(root, folder, base, name):
+    """Whether `folder/name` is, byte for byte and with no link on the way,
+    what `base` holds; absent from both counts as the same."""
+    path = os.path.join(folder, name)
+    if not _git(root, "ls-tree", "--name-only", base, "--", name):
+        return not os.path.lexists(path)
+    return (os.path.realpath(path)
+            == os.path.join(os.path.realpath(folder), name)
+            and _read(path) == _git(root, "show", "%s:%s" % (base, name)))
+
+
+def _unreviewed_queue(root, base):
+    """A file the queue can load or start that is not as `base` has it, or "":
+    all of `tools/` and `QUEUE_LOADS`. The bytes are compared too: git can be
+    told not to see a change."""
+    changed = [p for p in _delta(root, base) if p in QUEUE_LOADS
+               or p == "tools" or p.startswith("tools/")]
+    tools = os.path.join(root, "tools")
+    if changed or os.path.islink(tools):
+        return changed[0] if changed else "tools"
+    held = {os.fsdecode(n) for n in _git(
+        root, "ls-tree", "-r", "-z", "--name-only", base, "--", "tools",
+        check=True).split(b"\0") if n}
+    for name in sorted(held | set(QUEUE_LOADS)):
+        if not _as_held(root, root, base, name):
+            return name
+    for folder, folders, files in os.walk(tools):
+        folders[:] = [f for f in folders if f != "__pycache__"]
+        for entry in folders + files:
+            path = os.path.join(folder, entry)
+            name = os.path.relpath(path, root)
+            if name not in held and (os.path.islink(path)
+                                     or entry.endswith((".py", ".pyc", ".so"))):
+                return name
+    return ""
+
+
+def _unreviewed_copy(root, tree, base):
+    """A file the iPhone route would run from the copy that is not as `base`
+    has it, or "": `gate.sh` and every build file, whatever the checkout says,
+    since the caller's patches were applied to the copy alone."""
+    def runs(name):
+        return name == GATE or bool(_BUILD_FILE.search(name))
+
+    names = {GATE} | {name for name in (os.fsdecode(n) for n in _git(
+        root, "ls-tree", "-r", "-z", "--name-only", base,
+        check=True).split(b"\0")) if runs(name)}
+    for folder, folders, files in os.walk(tree):
+        folders[:] = [f for f in folders if f != ".git"]
+        for entry in folders + files:
+            path = os.path.join(folder, entry)
+            name = os.path.relpath(path, tree)
+            # A linked folder could bring a project from anywhere. Only the
+            # link the copy made to the checkout's installed folder passes.
+            if entry in folders and os.path.islink(path) and not (
+                    entry in _INSTALLED and os.path.realpath(path)
+                    == os.path.realpath(os.path.join(root, name))):
+                return name
+            if entry in files and runs(name):
+                names.add(name)
+    for name in sorted(names):
+        if not _as_held(root, tree, base, name):
+            return name
+    return ""
+
+
+def _unreal_place(tree, cwd, words):
+    """The run folder, or a named project or workspace, that is not a folder of
+    the copy's own: reached through a link, outside it, or inside an installed
+    or git folder. "" when all are."""
+    tree = os.path.realpath(tree)
+    folder = os.path.normpath(os.path.join(tree, cwd))
+    named = [folder] + [
+        os.path.normpath(os.path.join(folder, words[i + 1]))
+        for i, word in enumerate(words) if word in ("-project", "-workspace")]
+    for path in named:
+        name = os.path.relpath(path, tree)
+        parts = {part.lower() for part in name.split(os.sep)}
+        if parts & {"..", ".git", *_INSTALLED} or os.path.realpath(path) != path:
+            return name
+    return ""
+
+
+def _fault_box(root, head, compiled=False):
     """The project's own `tools/fault_box.py`, only while it is the file the
-    commit before the card and `HEAD` both hold. A card that changed its seal
-    gets no weaker one in its place."""
+    commit before the card, `HEAD` and main all hold. A card that changed its
+    seal gets no weaker one in its place. A compiled run also waits in the
+    queue, which loads project files unsealed: all of them must be main's."""
+    try:
+        base = _reviewed(root)
+    except NoSeal:
+        base = None
     had = any(_git(root, "show", "%s:tools/fault_box.py" % rev)
-              for rev in (head, "HEAD"))
+              for rev in (head, "HEAD", base) if rev)
     if not had and _read(os.path.join(root, "tools", "fault_box.py")) is None:
         return None
+    base = base or _reviewed(root)
     for name in ("tools/fault_box.py", "tools/suite_lock.py"):
         data = _read(os.path.join(root, name))
         if data is None or any(_git(root, "show", "%s:%s" % (rev, name)) != data
-                               for rev in (head, "HEAD")):
+                               for rev in (head, "HEAD", base)):
             raise NoSeal("this card changed the project's own seal (%s)" % name)
+    changed = compiled and _unreviewed_queue(root, base)
+    if changed:
+        raise NoSeal("this card changed what a compiled run loads unsealed (%s)"
+                     % changed)
     return _sibling("fault_box", os.path.join(root, "tools", "fault_box.py"))
 
 
@@ -537,15 +738,18 @@ class open_box:
     """A sealed copy: the tree as it stands, or as `commit` has it. `.tree`,
     `.run(argv, cwd, env, timeout)`, `.write(path, bytes)`; gone on exit."""
 
-    def __init__(self, root, scratch, commit=None):
+    def __init__(self, root, scratch, commit=None, compiled=False):
         self.source, self.scratch, self.commit = root, scratch, commit
+        self.compiled = compiled
+        #: Set once the copy was found fit for an unsealed run.
+        self.compared = False
 
     def __enter__(self):
         if not os.path.exists(SANDBOX):
             raise NoSeal("sandbox-exec is not here")
         head = _head(self.scratch)
         self._box = None
-        fault = _fault_box(self.source, head)
+        fault = _fault_box(self.source, head, self.compiled)
         try:
             if fault is not None:
                 fault.require_proof(out=None, parent=_parent(self.scratch))
@@ -620,6 +824,9 @@ class open_box:
                 # The copy's own code first, whatever is installed editable.
                 "PYTHONPATH": os.pathsep.join(
                     [os.path.normpath(os.path.join(tree, cwd)), tree])}
+        # A tool may refuse to act for an assistant: it still has to see one.
+        if "CLAUDECODE" in os.environ:
+            full["CLAUDECODE"] = os.environ["CLAUDECODE"]
         full.update(env or {})
         return self._box.run(_inside(argv, self.source, tree), cwd=cwd,
                              env=full, timeout=timeout)
@@ -675,8 +882,14 @@ _PHONE_VALUE = ("-project", "-workspace", "-scheme", "-destination",
                 "-parallel-testing-enabled")
 _UNSAFE_PHONE = re.compile(r"send|delet|stop|sign|pair", re.I)
 #: What says how a build runs: a card that changed one gets no unsealed run.
+#: Every file inside a project or workspace folder counts, and case never does:
+#: the disk does not tell `project.PBXPROJ` from `project.pbxproj`.
 _BUILD_FILE = re.compile(r"\.(?:pbxproj|xcscheme|xcconfig|xctestplan)$"
-                         r"|(?:^|/)Package(?:@[^/]*)?\.swift$")
+                         r"|(?:^|/)Package(?:@[^/]*)?\.swift$"
+                         r"|(?:^|/)Package\.resolved$"
+                         r"|\.(?:xcodeproj|xcworkspace)(?:/|$)", re.I)
+#: Folders a copy links or clones rather than compares.
+_INSTALLED = (".venv", "node_modules")
 
 
 def _phone_command(argv):
@@ -690,10 +903,18 @@ def _phone_command(argv):
         word = words[i]
         if word in _PHONE_VALUE and i + 1 < len(words):
             value = words[i + 1]
+            if value.startswith("-"):
+                raise Refused("%s takes a value" % word)
             if word in ("-project", "-workspace") and (
-                    os.path.isabs(value) or ".." in value.split("/")):
+                    os.path.isabs(value) or ".." in value.split("/")
+                    or not value.rstrip("/").lower().endswith(
+                        ".xc" + ("odeproj" if word == "-project"
+                                 else "workspace"))):
                 raise Refused("the project is named inside the copy")
-            if word == "-destination" and "Simulator" not in value:
+            # `name=Simulator` does not make a device or this Mac one.
+            if word == "-destination" and (
+                    not value.startswith("platform=iOS Simulator,")
+                    or value.lower().count("platform=") != 1):
                 raise Refused("an iPhone run is on a simulator")
             out += [word, value]
             i += 2
@@ -709,19 +930,37 @@ def _phone_command(argv):
 def _run(box, argv, cwd, root, head, seconds):
     """One run of the tests in the copy: `(done, read)`."""
     if _phone(argv):
-        gate = ".claude/skills/buildidea/gate.sh"
-        if _read(os.path.join(root, gate)) != _git(root, "show",
-                                                   "%s:%s" % (head, gate)):
+        since = (head, _reviewed(root))
+        data = _read(os.path.join(root, GATE))
+        if any(data != _git(root, "show", "%s:%s" % (rev, GATE))
+               for rev in since):
             raise NoSeal("this card changed gate.sh, so no iPhone run")
-        if any(_BUILD_FILE.search(p) for p in _delta(root, head)):
+        if any(_BUILD_FILE.search(p) for rev in since
+               for p in _delta(root, rev)):
             raise NoSeal("this card changed how the app is built, so no "
                          "iPhone run")
         words = _phone_command(argv) + [
             "-derivedDataPath", os.path.join(box.root, "derived")]
         with tempfile.TemporaryFile() as log:
+            # Last thing before this copy first runs unsealed: what it holds
+            # and where the run is pointed. A later run follows one that could
+            # already write anything, and Xcode writes into the project.
+            if not box.compared:
+                place = _unreal_place(box.tree.path, cwd, words)
+                if place:
+                    raise NoSeal("%s is not a folder of the copy's own, so no "
+                                 "iPhone run" % place)
+                changed = _unreviewed_copy(root, box.tree.path, since[1])
+                if changed:
+                    raise NoSeal("the copy's %s is not what main holds, so no "
+                                 "iPhone run" % changed)
+                box.compared = True
             proc = subprocess.Popen(
-                ["bash", os.path.join(box.tree.path, gate), "simulator", "--"]
+                ["bash", os.path.join(box.tree.path, GATE), "simulator", "--"]
                 + words, cwd=os.path.join(box.tree.path, cwd), stdout=log,
+                # A settings file named in the environment is compared nowhere.
+                env={k: v for k, v in os.environ.items()
+                     if k != "XCODE_XCCONFIG_FILE"},
                 stderr=subprocess.STDOUT, start_new_session=True)
             timed_out = False
             try:
@@ -892,7 +1131,8 @@ def cmd_before(args, out):
         out("no new or changed test")
         return 0
     try:
-        with open_box(root, args.scratch, commit=head) as box:
+        with open_box(root, args.scratch, commit=head,
+                      compiled=_compiled(argv)) as box:
             tree = box.tree.path
             for name in ("pre-ship-staged.patch", "pre-ship.patch"):
                 patch = os.path.join(os.path.realpath(args.scratch), name)
@@ -974,7 +1214,7 @@ def cmd_plant(args, out):
         return _unproven(state, args, aimed, "time", out,
                          " (%d mistakes already planted)" % MISTAKES)
     try:
-        with open_box(root, args.scratch) as box:
+        with open_box(root, args.scratch, compiled=_compiled(argv)) as box:
             done, read = _timed(state, box, argv, cwd, root, head)
             if done is None or done.timed_out:
                 return _unproven(state, args, aimed, "time", out)
@@ -1156,20 +1396,33 @@ def main(argv=None, out=print):
             "the pack's copy")
         return 2
     try:
+        # Before anything runs, the queue included. An empty command is
+        # `_setup`'s to refuse.
+        command = getattr(args, "argv", [])
+        command = command[1:] if command[:1] == ["--"] else command
+        if command and not known_command(command):
+            raise Refused("not a test command proof.py knows: name the runner "
+                          "itself, not a script (%s)" % RUNNERS)
         # A compiled build waits its turn like any other (`tools/suite_lock.py`).
         if args.cmd in ("before", "plant") and _compiled(args.argv) \
                 and not os.environ.get("PROOF_LOCKED"):
             root = _root()
             try:
-                fault = _fault_box(root, _head(args.scratch))
+                fault = _fault_box(root, _head(args.scratch), compiled=True)
             except NoSeal:
                 fault = None  # the verb itself reports it
             if fault is not None:
                 waiting = subprocess.Popen(
-                    [sys.executable, os.path.join(root, "tools", "suite_lock.py"),
+                    # Unsealed: nothing but the compared files and Python's
+                    # own folders, and no cached compiled file.
+                    [sys.executable, "-I", "-B", "-X",
+                     "pycache_prefix=" + os.devnull,
+                     os.path.join(root, "tools", "suite_lock.py"),
                      "--label", "proof", "--", sys.executable,
                      os.path.abspath(__file__)] + words,
-                    env=dict(os.environ, PROOF_LOCKED="1"))
+                    env=dict(os.environ, PROOF_LOCKED="1", PYTHONSAFEPATH="1",
+                             PYTHONDONTWRITEBYTECODE="1",
+                             PYTHONPYCACHEPREFIX=os.devnull))
                 try:
                     return waiting.wait()
                 finally:

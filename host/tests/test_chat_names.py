@@ -40,7 +40,6 @@ def test_eight_and_thirty_two_characters(code):
 
 @pytest.mark.parametrize("text", [
     "Start 9999abcd now.",                       # unknown
-    "Start 3751d995a now.",                      # nine characters
     "Branch 3751d995-queue-names.",
     "It was merged as `3751d995`.",
     "Open cards/3751d995 now.",

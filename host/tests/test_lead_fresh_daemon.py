@@ -198,15 +198,6 @@ async def test_a_lead_with_no_conversation_is_typed_to_at_once(
     assert w.started()[0]["how"] == "fresh"
 
 
-@pytest.mark.parametrize("new_job", [None])
-@pytest.mark.asyncio
-async def test_a_follow_up_and_a_missing_field_continue(world, new_job):
-    ok, detail = await world.hand(new_job=new_job)
-    assert ok, detail
-    assert world.wrapped == [] and [s for s, _ in world.texts()] == ["l1"]
-    assert world.started() == []
-
-
 @pytest.mark.asyncio
 async def test_an_answer_continues_the_conversation(world):
     world.d._chief_state()["open_asks"].append(

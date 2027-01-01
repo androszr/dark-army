@@ -525,7 +525,8 @@ after a confirmed press per project.
   pinned by `test_tests_first.py`, allow row
   `Bash(python3 .claude/skills/buildidea/tests_first.py:*)`). Two more files
   ship: `skills/buildidea/proof.py` (byte copy of Dark Army's, allow row
-  `Bash(python3 .claude/skills/buildidea/proof.py:*)`) and the page
+  `Bash(python3 .claude/skills/buildidea/proof.py:*)`; it starts only known
+  test commands, `docs/agents.md`, *Test proof*) and the page
   `skills/buildidea/references/good-tests.md`, at most 2,000 bytes; the
   template's `AGENTS.md` sends writers to it. A project without the page gets
   the rule in Dark Army's words at Start (`dispatch.GOOD_TESTS_ORDERS`), and
