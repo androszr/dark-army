@@ -16,8 +16,8 @@ Not spawned by a build since 31 Dec 2026; kept to go back to.
 > reading files. Returns a per-criterion PASS/FAIL/MANUAL table and
 > a `VERIFY VERDICT`.
 >
-> **When I run:** Straight after the build, before any other checker looks at it
-> (`/buildidea` Phase 6f).
+> **When I run:** On demand only. In a build `promises.py` and the one checker
+> do this work, and the checker follows `## Test proof` below.
 >
 > **What I may touch:** Nothing — the `tools:` frontmatter line enforces
 > that.

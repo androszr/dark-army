@@ -16,9 +16,9 @@ by `/integration-pass`.
 > and downgrades, and the panel launch contract. Returns BLOCK/WARN/NOTE findings
 > and a verdict.
 >
-> **When I run:** Last, before release — automatically in `/buildidea` Phase 6.8 when
-> the diff touches packaging (installing, hooks, the pack), saved data or a press
-> that ends or deletes something, and on demand via `/integration-pass`.
+> **When I run:** On demand, via `/integration-pass`. In a build the one checker
+> reads this brief's questions when the diff touches packaging (installing,
+> hooks, the pack), saved data or a press that ends or deletes something.
 >
 > **What I may touch:** Nothing. It reads, searches and runs commands, and
 > never edits a file — the `tools:` line in this file's frontmatter is what

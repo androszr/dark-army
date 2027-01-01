@@ -7,7 +7,7 @@ tools: Read, Glob, Grep, Bash
 
 Not spawned by a build since 31 Dec 2026; kept to go back to.
 
-> **TL;DR:** Independent verifier. Called by `/buildidea` Phase 6f. You are given the
+> **TL;DR:** Independent verifier, run on demand only. You are given the
 > plan path and nothing the implementer said about its own work — that blindness
 > is the point. Verify by running commands and reading files.
 >

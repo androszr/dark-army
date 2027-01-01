@@ -226,14 +226,6 @@ def test_verifier_and_implementer_name_reuse():
     assert "independent by design" not in _flat(IMPLEMENTER)
 
 
-def test_the_closing_run_is_named_in_the_full_run_phase():
-    text = _flat(IMPLEMENT)
-    section = text[text.index("### Phase 6.10: the last check"):text.index("## Gates")]
-    assert "gate.sh run pytest-full <last dispatch> --closing" in section
-    assert "promises.py run --closing" in section
-    assert "--closing" not in _flat(IMPLEMENTER)
-
-
 def test_the_canonical_phone_command_matches_the_builders_words():
     text = GATE.read_text(encoding="utf-8")
     canon = next(l.split("=", 1)[1].strip()[1:-1] for l in text.splitlines() if l.startswith("CANON_PHONE="))
@@ -251,9 +243,12 @@ def test_the_builder_never_runs_a_whole_app_suite_of_its_own():
     assert "gate.sh run phone-targeted" in rows["Phone, affected (`phone-targeted`)"]
 
 
-def test_a_repair_after_the_full_run_starts_no_second_whole_suite():
+def test_the_closing_run_is_named_once_and_a_repair_starts_no_second_one():
     text = _flat(IMPLEMENT)
     section = text[text.index("### Phase 6.10: the last check"):text.index("## Gates")]
+    assert "gate.sh run pytest-full <last dispatch> --closing" in section
+    assert "promises.py run --closing" in section
+    assert "--closing" not in _flat(IMPLEMENTER)
     for words in ("**On a `card/` branch no whole suite runs**", "nothing lands without it",
                   "gate.sh reuse pytest-touched", "each whole suite runs once", "run swift", "run phone",
                   "**No whole suite runs twice**"):

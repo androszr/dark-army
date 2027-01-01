@@ -247,6 +247,10 @@ def test_a_repair_is_proven_only_by_a_command_seen_red_first(tmp_path):
     assert "NOT PROVEN" in proof("test -f README.md").stdout
     ledger = root.parent / "scratch/promises/proofs.jsonl"
     assert len(ledger.read_text().splitlines()) == 4
+    # Nor is a green on the very files that were red: nothing was repaired.
+    assert "red" in proof("test -f fake/late").stdout
+    (root / "fake/late").write_text("")
+    assert "NOT PROVEN" in proof("test -f fake/late").stdout
     # A command that could not look is not red; another red needs a reader.
     for command in ("grep x nope", "python3 -m unittest tmod"):
         assert "did not run" in proof(command).stdout, command

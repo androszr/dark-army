@@ -154,7 +154,7 @@ def second_command(item):
     """Another backticked command between the first and `now:` or `after:`."""
     command = parts_of(item)[0]
     rest = item[item.find("`%s" % command) + len(command) + 2:] if command else ""
-    return bool(re.search(r"`[^`]+`", re.split(r"\b(?:now|after):", rest, 1)[0]))
+    return bool(re.search(r"`[^`]+`", re.split(r"\b(?:now|after):", rest, maxsplit=1)[0]))
 
 
 def tokens(command):

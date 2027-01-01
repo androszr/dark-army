@@ -9,10 +9,9 @@ Not spawned by a build since 31 Dec 2026: the one checker reads this brief for
 its questions. Run on demand by `/integration-pass` where the project has it.
 
 > **TL;DR:** Answers one question — does it survive leaving the checkout.
-> Fires automatically in `/buildidea` Phase 6.8 when the diff matches its row in the
-> Reviewers table of `docs/context.md` — build files, manifests, configuration,
-> migrations, CI — and on judgment when a change reaches something the tests
-> cannot see.
+> In a build the one checker reads this brief's questions when the diff matches
+> its row in the Reviewers table of `docs/context.md` — build files, manifests,
+> configuration, migrations, CI — or reaches something the tests cannot see.
 >
 > **Codename:** Watch — the question is only whether it survives contact with
 > the real install. `/buildidea` pastes your banner before every spawn; the codename

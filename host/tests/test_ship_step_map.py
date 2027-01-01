@@ -241,13 +241,19 @@ def test_next_from_empty_path_is_the_modes_start(tmp_path):
     assert code == 0 and any(ln.startswith("NEXT: lane (script)") for ln in lines)
 
 
-def test_next_after_a_panel_member_lists_the_rest(tmp_path):
+def test_next_after_a_check_lists_the_rest_or_names_the_repair(tmp_path):
     p = _path(tmp_path, [{"step": "verify", "verdict": "pass"},
                          {"step": "audit", "verdict": "pass"}])
     code, lines = _run("next", "--mode", "implement", "--path", p)
     text = "\n".join(lines)
     assert code == 0 and "NEXT: security" in text
     assert "NEXT: audit" not in text
+    p = _path(tmp_path, [{"step": "verify", "verdict": "block"}])
+    code, lines = _run("next", "--mode", "implement", "--path", p)
+    assert code == 0 and any(ln.startswith("NEXT: repair") for ln in lines)
+    code, lines = _run("next", "--mode", "plan", "--path",
+                       str(FIXTURES / "legal-plan-clean.json"))
+    assert code == 0 and any(ln.startswith("NEXT: attach") for ln in lines)
 
 
 def test_the_full_run_is_reached_from_the_fast_lane_and_from_the_panel():
@@ -261,15 +267,6 @@ def test_the_full_run_is_reached_from_the_fast_lane_and_from_the_panel():
     assert steps["full_run"]["outcomes"]["green"]["next"] == "handoff"
     assert steps["full_run"]["outcomes"]["red"]["next"] == "verify"
     assert not steps["full_run"].get("recorded")
-
-
-def test_next_after_a_verify_block_names_the_repair(tmp_path):
-    p = _path(tmp_path, [{"step": "verify", "verdict": "block"}])
-    code, lines = _run("next", "--mode", "implement", "--path", p)
-    assert code == 0 and any(ln.startswith("NEXT: repair") for ln in lines)
-    code, lines = _run("next", "--mode", "plan", "--path",
-                       str(FIXTURES / "legal-plan-clean.json"))
-    assert code == 0 and any(ln.startswith("NEXT: attach") for ln in lines)
 
 
 def test_step_map_parses_as_python_39_and_imports_stdlib_only():
