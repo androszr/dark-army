@@ -670,7 +670,7 @@ def one(argv, cwd, stdin, deadline, env):
             pass
         # A grandchild in its own session can hold the pipe for ever.
         try:
-            out, err = child.communicate(timeout=5)
+            out, err = child.communicate(timeout=min(5, limit()))
         except subprocess.TimeoutExpired:
             for pipe in (child.stdin, child.stdout, child.stderr):
                 pipe.close()

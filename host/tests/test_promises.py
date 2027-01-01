@@ -1,12 +1,16 @@
 """`promises.py` runs a plan's promises for a build. A doubt is never a pass."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 PROMISES = REPO / ".claude/skills/buildidea/promises.py"
@@ -21,8 +25,7 @@ case "$1" in
     reuse) [ -f "fake/reuse-$2" ] && { echo "REUSE fake/log"; exit 0; }
            echo "RERUN no run recorded"; exit 1 ;;
     touched) echo "TOUCHED: full" ;;
-    classify) shift; word=$(cat fake/classify 2>/dev/null || echo YOURS)
-              for id; do echo "$word $id (fake)"; done ;;
+    classify) shift; for id; do echo "${id##*::} $id (fake)"; done ;;
     venv) echo "$PWD/host/.venv" ;;
 esac
 """
@@ -64,10 +67,10 @@ def checkout(tmp_path):
         "die.py": "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n",
         "move.py": "open('README.md', 'a').write('moved')\n",
         "deploy_site.py": "open('README.md', 'a').write('deployed')\n",
-        "host/.venv/bin/pytest": "#!/bin/sh\ncat ../fake/out\nexit $(cat ../fake/rc)\n",
+        "host/.venv/bin/pytest": "#!/bin/sh\n"
+                                 "echo \"FAILED $2 - boom\"; echo 1 failed in 0.10s; exit 1\n",
         "host/tests/test_a.py": "",
-        "fake/out": "FAILED tests/test_a.py::test_x - boom\n1 failed in 0.10s\n",
-        "fake/rc": "1\n",
+        "fake/keep": "",
     }
     for name, body in files.items():
         path = root / name
@@ -83,11 +86,20 @@ def checkout(tmp_path):
     return root
 
 
-def promises(root, *argv, timeout="60"):
-    env = dict(os.environ, PROMISES_TIMEOUT=timeout)
-    env.pop("SCRATCH", None)
+def program(root, *argv):
+    """The script as a build starts it."""
     return subprocess.run([sys.executable, str(PROMISES), *argv], cwd=root,
-                          env=env, capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120)
+
+
+def promises(root, *argv, timeout="60"):
+    """The same entry, called here: one Python less to start each time."""
+    said = io.StringIO()
+    with (mock.patch.dict(os.environ, PROMISES_TIMEOUT=timeout),
+          contextlib.chdir(root), contextlib.redirect_stdout(said)):
+        os.environ.pop("SCRATCH", None)
+        code = load().main(list(argv))
+    return SimpleNamespace(returncode=code, stdout=said.getvalue())
 
 
 def run(root, lines, *extra, **kw):
@@ -112,16 +124,15 @@ def wrong(rows, table):
 
 def test_each_expectation_gets_its_verdict(tmp_path):
     table = LINES["verdicts"]
-    done, rows = run(checkout(tmp_path), [line for _, line, _ in table])
+    root = checkout(tmp_path)
+    line = "`python3 say.py '2 passed in 0.31s'` — after: the helper speaks"
+    done, rows = run(root, [line for _, line, _ in table] + [line])
     assert wrong(rows, table) == []
     assert done.returncode == 1
     assert done.stdout.strip().splitlines()[-1].startswith("PROMISES: ")
     # A second run says a judged row printed what it printed before.
-    root = tmp_path / "checkout"
-    line = "`python3 say.py '2 passed in 0.31s'` — after: the helper speaks"
-    _, first = run(root, [line])
     _, second = run(root, [line])
-    assert "unchanged" not in first[line]["note"]
+    assert "unchanged" not in rows[line]["note"]
     assert "unchanged" in second[line]["note"]
 
 
@@ -129,15 +140,15 @@ def test_what_could_not_be_told_is_never_a_pass(tmp_path):
     root = checkout(tmp_path)
     table = LINES["never_a_pass"]
     started = time.monotonic()
-    done, rows = run(root, [line for _, line, _ in table], timeout="1")
+    done, rows = run(root, [line for _, line, _ in table], timeout="0.3")
     assert time.monotonic() - started < 20
     assert wrong(rows, table) == []
     assert done.returncode == 0, done.stdout
     # No section at all, and a tree that moved under the run: no verdicts.
     plan = root.parent / "empty.md"
     plan.write_text("## What this does\n")
-    out = promises(root, "run", "--plan", str(plan), "--scratch",
-                   str(root.parent / "s2"))
+    out = program(root, "run", "--plan", str(plan), "--scratch",
+                  str(root.parent / "s2"))
     assert out.returncode == 2 and "PROMISES:" not in out.stdout
     moved, _ = run(root, ["`python3 move.py` — after: exits 0"])
     assert moved.returncode == 3 and "TREE MOVED" in moved.stdout
@@ -201,12 +212,12 @@ def test_real_lines_from_past_plans_take_their_recorded_route(tmp_path):
 
 def test_a_red_test_fails_only_when_it_is_this_cards(tmp_path):
     root = checkout(tmp_path)
-    line = "`cd host && .venv/bin/pytest -q tests/test_a.py` — after: exits 0"
-    for word, verdict in (("YOURS", "FAIL"), ("PRE-EXISTING", "JUDGE"),
-                          ("IN-FLIGHT", "JUDGE"), ("UNAVAILABLE", "HAND")):
-        (root / "fake/classify").write_text(word)
-        _, rows = run(root, [line])
-        assert rows[line]["verdict"] == verdict, word
+    # The stand-in gate classes a red test by the word it is named after.
+    _, rows = run(root, [
+        "`cd host && .venv/bin/pytest -q tests/test_a.py::%s` — after: exits 0"
+        % word for word in ("YOURS", "PRE-EXISTING", "IN-FLIGHT", "UNAVAILABLE")])
+    assert [row["verdict"] for row in rows.values()] == [
+        "FAIL", "JUDGE", "JUDGE", "HAND"]
 
 
 def test_a_whole_suite_waits_unless_its_run_still_stands(tmp_path):
@@ -217,13 +228,12 @@ def test_a_whole_suite_waits_unless_its_run_still_stands(tmp_path):
     assert rows[line]["verdict"] == "AT THE FULL RUN"
     assert "at the full run" in done.stdout.splitlines()[-1]
     (root / "fake/reuse-pytest-full").write_text("")
-    _, rows = run(root, [line])
-    assert rows[line]["verdict"] == "PASS"
     # Only one bare suite or build may stand on a recorded run.
     (root / "fake/reuse-swift").write_text("")
     table = LINES["whole_runs"]
     for extra in ((), ("--closing",)):
-        _, rows = run(root, [line for _, line, _ in table], *extra)
+        _, rows = run(root, [line] + [row for _, row, _ in table], *extra)
+        assert rows[line]["verdict"] == "PASS"
         assert wrong(rows, table) == []
 
 
