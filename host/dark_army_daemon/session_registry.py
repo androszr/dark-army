@@ -6,7 +6,12 @@ and rewrites it as the session's status changes:
     {"pid": 41588, "sessionId": "78be5105-…", "kind": "interactive",
      "cwd": "/…/dark-army", "status": "busy", "version": "2.1.232",
      "name": "dark-army-6c", "nameSource": "derived",
-     "messagingSocketPath": "/tmp/cc-socks/41588.sock"}
+     "messagingSocketPath": "/tmp/cc-socks/41588.sock",
+     "waitingFor": "permission prompt", "statusUpdatedAt": 1798758470000}
+
+``waitingFor`` (beside ``status: waiting``) says what the session is stopped
+on and ``statusUpdatedAt`` (milliseconds) since when; `unheard_ask` reads both.
+A version that writes neither reads as ``""`` and 0.0.
 
 Three things Dark Army wants are in there and nowhere else:
 
@@ -33,6 +38,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import stat
 from dataclasses import dataclass
@@ -64,6 +70,8 @@ class RegistryEntry:
     cwd: str = ""
     socket_path: str = ""
     version: str = ""
+    waiting_for: str = ""          # e.g. "permission prompt"
+    status_at: float = 0.0         # epoch seconds; 0.0 where unknown
 
     @property
     def named_by_user(self) -> bool:
@@ -76,6 +84,17 @@ class RegistryEntry:
     def addressable(self) -> bool:
         """Whether another agent's SendMessage could reach this session."""
         return bool(self.socket_path)
+
+
+def _seconds(value) -> float:
+    """A millisecond stamp as epoch seconds; 0.0 for anything else."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    try:
+        seconds = value / 1000.0
+    except OverflowError:
+        return 0.0
+    return seconds if math.isfinite(seconds) else 0.0
 
 
 def _entry_from(raw: dict) -> Optional[RegistryEntry]:
@@ -93,6 +112,8 @@ def _entry_from(raw: dict) -> Optional[RegistryEntry]:
         cwd=str(raw.get("cwd") or ""),
         socket_path=str(raw.get("messagingSocketPath") or ""),
         version=str(raw.get("version") or ""),
+        waiting_for=str(raw.get("waitingFor") or ""),
+        status_at=_seconds(raw.get("statusUpdatedAt")),
     )
 
 
