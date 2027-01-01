@@ -252,21 +252,45 @@ struct BoardSelectRowFacts: Equatable {
     var leaving: Bool
 }
 
-/// One card of the choosing page. `toggle` is left out of `==`: it works on
-/// the ticks as they are when pressed, so an older one is still right.
-struct BoardSelectRow: View, Equatable {
+/// What one row is drawn from, the same object for as long as its facts are
+/// the same. `toggle` works on the ticks as they are when pressed, so an
+/// older one is still right.
+final class BoardSelectRowHeld {
     let facts: BoardSelectRowFacts
     let toggle: () -> Void
 
-    static func == (a: BoardSelectRow, b: BoardSelectRow) -> Bool {
-        a.facts == b.facts
+    init(facts: BoardSelectRowFacts, toggle: @escaping () -> Void) {
+        self.facts = facts
+        self.toggle = toggle
     }
+}
+
+/// The page's rows, by card. Comparing here, not with `.equatable()`: for the
+/// first seconds on a busy phone SwiftUI does not ask `==`, and a new closure
+/// then redraws every row at each check-in.
+final class BoardSelectRows: ObservableObject {
+    private var held: [String: BoardSelectRowHeld] = [:]
+
+    func row(_ facts: BoardSelectRowFacts,
+             toggle: @escaping () -> Void) -> BoardSelectRowHeld {
+        if let kept = held[facts.card.id], kept.facts == facts { return kept }
+        let new = BoardSelectRowHeld(facts: facts, toggle: toggle)
+        held[facts.card.id] = new
+        return new
+    }
+}
+
+/// One card of the choosing page. It holds one object and nothing else, so a
+/// row whose facts stand is the same value and is not drawn again.
+struct BoardSelectRow: View {
+    let held: BoardSelectRowHeld
 
     var body: some View {
         BoardSelectView.countRow()
+        let facts = held.facts
         let card = facts.card
         let tick = facts.tick
-        return DecryptButton(action: toggle) {
+        return DecryptButton(action: held.toggle) {
             BoardTile(facts: BoardTileFacts(
                 card: card, reading: facts.reading, stage: facts.stage,
                 note: facts.why, leaving: facts.leaving, tick: tick))
@@ -300,6 +324,7 @@ struct BoardSelectView: View {
     @State private var refusal = ""
     @State private var pendingTool: String?
     @StateObject private var sortMemos = PhoneSortMemos()
+    @StateObject private var rows = BoardSelectRows()
     @Environment(\.dismiss) private var dismiss
 
     /// Counted for the tests: rows built, and walks of the board.
@@ -411,7 +436,7 @@ struct BoardSelectView: View {
             : ""
         let ticks = $selection
         let id = card.id
-        return BoardSelectRow(facts: BoardSelectRowFacts(
+        return BoardSelectRow(held: rows.row(BoardSelectRowFacts(
             card: card, reading: client.boardReading(card), stage: stage,
             tick: tick, why: why, leaving: client.cardLeaving(card.id))) {
             if let index = ticks.wrappedValue.firstIndex(of: id) {
@@ -419,8 +444,7 @@ struct BoardSelectView: View {
             } else if tick == .open {
                 ticks.wrappedValue.append(id)
             }
-        }
-        .equatable()
+        })
     }
 
     private func press() {

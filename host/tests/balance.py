@@ -120,8 +120,9 @@ def scheduling(base):
                 self._reschedule(other)
             return crashed[1]
 
-        def add_node_collection(self, node, collection):
-            super().add_node_collection(node, collection)
+        def add_node_collection(self, node, collection, *group_names):
+            # xdist 3.9.0 hands over the group names as well; 3.8.0 does not.
+            super().add_node_collection(node, collection, *group_names)
             if node not in self.registered_collections:  # it could be given nothing
                 raise RuntimeError("a replacement worker found other tests than the first ones")
 
